@@ -70,6 +70,31 @@ def _spec(name: str) -> SapTableSpec:
     return load_all(SPEC_DIR)[name]
 
 
+# Real fields per table in the SAP data model (the ``.INCLUDE`` marker rows are not fields).
+FIELD_COUNTS = {
+    "BUT000": 11,
+    "BUT020": 4,
+    "ADRC": 10,
+    "BUT100": 4,
+    "BUT0BK": 7,
+    "BP001": 2,
+    "BP1010": 2,
+    "VDARL": 171,
+    "VDGPO": 22,
+    "VDZV": 26,
+}
+
+
+def test_every_table_has_all_the_fields_the_data_model_lists() -> None:
+    specs = load_all(SPEC_DIR)
+    assert {name: len(spec.fields) for name, spec in specs.items()} == FIELD_COUNTS
+
+
+def test_vdarl_keeps_all_four_key_parts_including_the_archiving_indicator() -> None:
+    assert _spec("VDARL").key == ("mandt", "bukrs", "sarchiv", "ranl")
+    assert _spec("VDGPO").key == ("mandt", "snumobj", "sobjekt", "partnr", "roletyp", "dtrans")
+
+
 def test_sap_keys_keep_the_composite_keys_of_the_data_model() -> None:
     assert _spec("BUT000").key == ("client", "partner")
     assert _spec("ADRC").key == ("client", "addrnumber", "date_from", "nation")

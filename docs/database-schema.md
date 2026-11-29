@@ -84,6 +84,9 @@ A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held 
 | `but0bk` | Partner bank details | client, partner, bkvid | 0011 |
 | `bp001` | FS-specific partner attributes | client, partner | 0011 |
 | `bp1010` | Partner credit standing | client, partner | 0011 |
+| `vdarl` | Loan header / contract master (one row per loan contract) | mandt, bukrs, sarchiv, ranl | 0012 |
+| `vdgpo` | Partner and role assignment to the loan (borrower, co-borrower, payee) | mandt, snumobj, sobjekt, partnr, roletyp, dtrans | 0012 |
+| `vdzv` | Payment details of the loan (house bank, method, mandate) | mandt, bukrs, rfha, ssign, waers, dzverb, sbewart | 0012 |
 
 ## 7. Deferred to phase 2
 
@@ -103,6 +106,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | D7 (built, migration 0009) | Credit tables | credit_scores, tradelines, credit_inquiries | Feature 4 kept (no decision to cut was recorded) |
 | SAP (built, migration 0010) | `sap` schema | none yet (the empty schema) | 0009 |
 | SAP (built, migration 0011) | Business partner | `but000`, `but020`, `adrc`, `but100`, `but0bk`, `bp001`, `bp1010` | 0010 |
+| SAP (built, migration 0012) | Loan core | `vdarl`, `vdgpo`, `vdzv` | 0011 |
 
 ## Open questions
 

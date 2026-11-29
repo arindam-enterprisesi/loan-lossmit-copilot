@@ -193,8 +193,8 @@ def main() -> None:
     migration = (
         BACKEND / "app" / "db" / "migrations" / "versions" / f"{group.revision}_{group.slug}.py"
     )
-    model.write_text(model_source(group, specs), encoding="utf-8")
-    migration.write_text(migration_source(group, specs), encoding="utf-8")
+    model.write_text(model_source(group, specs), encoding="utf-8", newline="\n")
+    migration.write_text(migration_source(group, specs), encoding="utf-8", newline="\n")
     print(f"wrote {model.relative_to(BACKEND)} and {migration.relative_to(BACKEND)}")
 
 

@@ -89,6 +89,11 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   the model (`app/db/models/sap_*.py`, built with `models/_sap.py`) and the migration, and
   `tests/db/test_sap_tables.py` compares the database with the specs. `test_reset_demo` now reads
   the head revision from Alembic instead of a hard-coded number.
+- A3 (migration 0012): `vdarl` (171 fields), `vdgpo` (22) and `vdzv` (26). `vdarl`'s key keeps all
+  four parts (`mandt`, `bukrs`, `sarchiv`, `ranl`), so a loan is never identified by `ranl` alone.
+  `sarchiv` is blank for live loans, so the loader must store an empty string, not NULL.
+  `vdgpo.sobjekt` is `varchar(13)` but `vdarl.sobjekt` is `varchar(10)`: the join between them is
+  kept loose (indexes, no foreign key), as the data model says to confirm how the key is built.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).
