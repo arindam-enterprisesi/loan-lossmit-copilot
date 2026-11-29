@@ -30,6 +30,14 @@ from app.db.models.fields import ExtractionRun, Field
 from app.db.models.flags import Flag
 from app.db.models.hardship import HardshipProfile
 from app.db.models.jobs import Job
+from app.db.models.loans import (
+    CaseLoan,
+    CaseParticipant,
+    Loan,
+    LoanFinancialSnapshot,
+    LoanParty,
+    LoanSourceLink,
+)
 from app.db.models.parties import Party, PartyAddress, PartyIdentifier, Tenant
 from app.db.models.reports import AgentRun, Condition, Finding, Report, SignOff
 from app.db.models.rules import LenderView, WaterfallResult
@@ -43,6 +51,8 @@ __all__ = [
     "BudgetLine",
     "Calculation",
     "Case",
+    "CaseLoan",
+    "CaseParticipant",
     "CompletenessResult",
     "Condition",
     "ConfigVersion",
@@ -58,8 +68,12 @@ __all__ = [
     "Job",
     "LenderView",
     "Line",
+    "Loan",
+    "LoanFinancialSnapshot",
+    "LoanParty",
     "LoanRecord",
     "LoanScenario",
+    "LoanSourceLink",
     "Obligation",
     "Page",
     "Party",

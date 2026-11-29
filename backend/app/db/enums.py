@@ -309,3 +309,47 @@ class PartyType(StrEnum):
     INDIVIDUAL = "individual"
     ORGANIZATION = "organization"
     GROUP = "group"
+
+
+class LoanPartyRelationship(StrEnum):
+    """``loan_parties.relationship_type``: how a party relates to a loan."""
+
+    BORROWER = "borrower"
+    CO_BORROWER = "co_borrower"
+    GUARANTOR = "guarantor"
+    PAYEE = "payee"
+    OTHER = "other"
+
+
+class ParticipantRole(StrEnum):
+    """``case_participants.participant_role``: a party's role in a mortgage case."""
+
+    BORROWER = "borrower"
+    CO_BORROWER = "co_borrower"
+    GUARANTOR = "guarantor"
+
+
+class CaseLoanRelationship(StrEnum):
+    """``case_loans.relationship_type``: the loan a case is about, or one related to it."""
+
+    PRIMARY = "primary"
+    RELATED = "related"
+
+
+class FinancialType(StrEnum):
+    """``loan_financial_snapshots.financial_type``. One meaning per value, never a bare amount."""
+
+    ORIGINAL_AMOUNT = "original_amount"
+    COMMITMENT_AMOUNT = "commitment_amount"
+    CURRENT_LOAN_AMOUNT = "current_loan_amount"
+    OUTSTANDING_PRINCIPAL = "outstanding_principal"
+    SCHEDULED_PAYMENT = "scheduled_payment"
+    ARREARS_AMOUNT = "arrears_amount"
+
+
+class VerificationStatus(StrEnum):
+    """``loan_financial_snapshots.verification_status``: a person's check, not a decision."""
+
+    PENDING = "pending"
+    VERIFIED = "verified"
+    DISPUTED = "disputed"

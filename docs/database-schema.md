@@ -120,6 +120,14 @@ One canonical identity per borrower, loan and case, so SAP and the copilot talk 
 | `parties` | One canonical borrower or business partner (`users` stays separate: application users are not borrowers) | id, tenant_id, party_type (individual, organization, group), first_name, last_name, full_name, date_of_birth, created_by, updated_by, updated_at | Abhay | 0017 |
 | `party_identifiers` | Every id a source system gave a party. The same id never maps to two parties; an SAP partner number is only unique inside its client, so the identity includes a `scope` | id, party_id, source_system, source_table, source_record_key (jsonb), identifier_type, scope, identifier_value | Abhay | 0017 |
 | `party_addresses` | A party's addresses and where each came from | id, party_id, address_type, address_line_1, address_line_2, city, state, postal_code, country_code, valid_from, valid_to, source_system, source_table, source_record_key | Abhay | 0017 |
+| `loans` | The canonical loan identity. SAP's loan and the copilot's `loan_records` both connect to it; neither replaces the other | id, tenant_id, display_ref, updated_at | Abhay | 0018 |
+| `loan_parties` | Who is on a loan, in which role, and when. One current primary party per loan; the same party in the same role from the same date is one row | id, loan_id, party_id, relationship_type (borrower, co_borrower, guarantor, payee, other), is_primary, effective_from, effective_to | Abhay | 0018 |
+| `loan_source_links` | Ties a canonical loan to one original record. The SAP key is kept whole: client, company code, archiving indicator (`sarchiv`) and loan number. One link per source record | id, loan_id, source_system, source_table, source_record_key (jsonb), sap_client, company_code, sarchiv, sap_loan_number | Abhay | 0018 |
+| `loan_financial_snapshots` | Normalised figures for comparison, each with one meaning, a currency, a date and a source. Not a replacement for the SAP records | id, loan_id, financial_type (original_amount, commitment_amount, current_loan_amount, outstanding_principal, scheduled_payment, arrears_amount), amount (`NUMERIC(14,2)`), currency_code, as_of_date, source_system, source_table, source_record_key, verification_status (pending, verified, disputed) | Abhay | 0018 |
+| `case_loans` | The loans a case is about. A loan can have many cases over time and a case several loans; one primary loan per case | id, case_id, loan_id, relationship_type (primary, related), effective_from, effective_to | Abhay | 0018 |
+| `case_participants` | The people in a case; replaces the free-text `cases.borrower_names` list (which stays until the services read this table) | id, case_id, party_id, participant_role (borrower, co_borrower, guarantor), is_primary, position | Abhay | 0018 |
+
+Links to loans and parties are `ON DELETE RESTRICT`; links from a case are `CASCADE`, like the case's other children.
 
 ## 8. Deferred to phase 2
 
@@ -145,6 +153,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | SAP (built, migration 0015) | Customizing | `tzpa`, `tzpab`, `tzc37`, `tzb0a` | 0014 |
 | SAP (built, migration 0016) | Finance | `t001`, `ska1`, `skb1`, `t012`, `t012k`, `bkpf`, `bseg`, `acdoca` | 0015 |
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
+| Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 
 ## Open questions
 

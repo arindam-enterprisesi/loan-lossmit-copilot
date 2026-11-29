@@ -122,6 +122,13 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   an SAP partner number is only unique inside its client; foreign keys to parties are RESTRICT.
   Migrations from here on name their enum CHECKs with `op.f(...)`: `env.py` now passes a list of
   metadata to Alembic, which cannot read a naming convention from a list.
+- B2 (migration 0018): `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`,
+  `case_loans`, `case_participants`. **Choices not in the comparison doc (flagged for review):**
+  `loans` itself (its ER diagram uses it but its table list omits it); `sarchiv` in the SAP key of
+  `loan_source_links`; `loan_financial_snapshots.amount` is `NUMERIC(14,2)` (the project's money
+  type), not the doc's `NUMERIC(20,6)`, and `financial_type` is a closed list so a bare "amount"
+  has no meaning; `case_participants.position` keeps the order of the old `borrower_names`.
+  `cases.borrower_names` and `loan_records` are untouched until later steps.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).
