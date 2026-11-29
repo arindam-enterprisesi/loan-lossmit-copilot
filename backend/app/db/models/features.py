@@ -33,6 +33,7 @@ from app.db.models._common import (
     currency_check,
     currency_code_column,
     enum_type,
+    tenant_id_column,
     uuid_pk,
 )
 
@@ -68,6 +69,7 @@ class LoanScenario(Base):
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
     currency_code: Mapped[str] = currency_code_column()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -104,6 +106,7 @@ class LoanRecord(Base):
         server_default=LoanRecordSource.SYNTHETIC.value,
     )
     currency_code: Mapped[str] = currency_code_column()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -201,6 +204,7 @@ class Obligation(Base):
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
     currency_code: Mapped[str] = currency_code_column()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 

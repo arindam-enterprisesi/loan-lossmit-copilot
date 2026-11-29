@@ -11,7 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.enums import EmploymentType, Pillar
-from app.db.models._common import created_at_column, enum_type, uuid_pk
+from app.db.models._common import created_at_column, enum_type, tenant_id_column, uuid_pk
 
 
 class Case(Base):
@@ -27,9 +27,9 @@ class Case(Base):
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
-    # Present now so Row-Level Security can be switched on in phase 2 without touching every
-    # table. No foreign key and no index until then.
-    tenant_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid, nullable=True)
+    # The tenant (lender) the case belongs to. Every table with a case_id carries the same value,
+    # filled from here by a trigger, so Row-Level Security can be switched on without a join.
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     # Human reference such as LP-0001. Assigned by app.services.cases from a sequence per prefix.
     case_ref: Mapped[str] = mapped_column(sa.String(32), unique=True)
     pillar: Mapped[Pillar] = mapped_column(enum_type(Pillar, "pillar"))

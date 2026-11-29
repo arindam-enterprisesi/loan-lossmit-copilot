@@ -21,6 +21,7 @@ from app.db.models._common import (
     created_at_column,
     currency_check,
     currency_code_column,
+    tenant_id_column,
     uuid_pk,
 )
 
@@ -50,6 +51,7 @@ class CreditScore(Base):
     line_refs: Mapped[list[str]] = mapped_column(
         ARRAY(sa.Text), default=list, server_default=sa.text("'{}'")
     )
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -100,6 +102,7 @@ class Tradeline(Base):
     )
     derogatory: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     currency_code: Mapped[str] = currency_code_column()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -128,4 +131,5 @@ class CreditInquiry(Base):
     line_refs: Mapped[list[str]] = mapped_column(
         ARRAY(sa.Text), default=list, server_default=sa.text("'{}'")
     )
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()

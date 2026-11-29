@@ -18,7 +18,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.enums import FlagSeverity, FlagStatus
-from app.db.models._common import created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    created_at_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
 
 
 class Flag(Base):
@@ -74,4 +79,5 @@ class Flag(Base):
     # NULL while open, or when the system closed it because its check now passes.
     resolved_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()

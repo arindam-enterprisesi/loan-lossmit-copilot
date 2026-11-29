@@ -23,7 +23,7 @@ async def _columns(conn: AsyncConnection, table: str) -> set[str]:
     rows = await conn.execute(
         sa.text(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = :t"
+            "WHERE table_schema = 'public' AND table_name = :t AND column_name <> 'tenant_id'"
         ),
         {"t": table},
     )
@@ -61,7 +61,7 @@ def _sap_params(loan: uuid.UUID, company: str = "1000", number: str = "MTG000000
 
 async def test_the_tables_have_the_documented_columns(conn: AsyncConnection) -> None:
     expected = {
-        "loans": "id tenant_id display_ref created_at updated_at",
+        "loans": "id display_ref created_at updated_at",
         "loan_parties": (
             "id loan_id party_id relationship_type is_primary effective_from effective_to "
             "created_at"

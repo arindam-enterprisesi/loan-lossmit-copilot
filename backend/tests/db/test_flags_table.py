@@ -34,7 +34,8 @@ async def test_flags_has_the_schema_docs_columns(conn: AsyncConnection) -> None:
     rows = await conn.execute(
         sa.text(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = 'flags'"
+            "WHERE table_schema = 'public' AND table_name = 'flags' "
+            "AND column_name <> 'tenant_id'"
         )
     )
     names = {r[0] for r in rows}

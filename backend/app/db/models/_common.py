@@ -48,3 +48,10 @@ def currency_code_column() -> Mapped[str]:
 
 def currency_check() -> sa.CheckConstraint:
     return sa.CheckConstraint("currency_code ~ '^[A-Z]{3}$'", name="currency_code_format")
+
+
+def tenant_id_column() -> Mapped[uuid.UUID | None]:
+    """The tenant (lender) a row belongs to. Filled from the row's case by a trigger."""
+    return mapped_column(
+        sa.ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=True, index=True
+    )

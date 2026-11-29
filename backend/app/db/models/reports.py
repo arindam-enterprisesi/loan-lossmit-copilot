@@ -31,7 +31,13 @@ from app.db.enums import (
     ReportStatus,
     ReviewPriority,
 )
-from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    TIMESTAMPTZ,
+    created_at_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
 
 
 class Report(Base):
@@ -66,6 +72,7 @@ class Report(Base):
         default=ReportSource.AGENTS,
         server_default=ReportSource.AGENTS.value,
     )
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -156,6 +163,7 @@ class SignOff(Base):
     role: Mapped[str] = mapped_column(sa.String(32))
     signed_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=sa.func.now())
     note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 

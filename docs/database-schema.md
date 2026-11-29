@@ -11,7 +11,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 - Every foreign key column is indexed, except the "who did it" columns that point at `users` (`created_by`, `updated_by`, `decided_by` ...): users are never deleted and nobody filters by them. `tests/db/test_foreign_key_indexes.py` enforces it.
 - Nothing is overwritten: a correction keeps `original_value`, and every change also writes a row to `audit_events`.
 - Every analysis is stored as an `analysis_runs` row; "latest" means the newest run for that case and feature.
-- `cases.tenant_id` is present now so Row-Level Security can be switched on in phase 2 without a migration of every table.
+- `cases.tenant_id` is a foreign key to `tenants`, and every table with a `case_id` (except the append-only `audit_events`) carries the same `tenant_id`, filled from the case by a trigger when a row is inserted, so Row-Level Security can be written against the row without a join. Tables that reach a case only through a parent (pages, lines, fields, findings ...) are scoped through that parent. The tenant is set when the case is created.
 - Files live in S3; tables store only the S3 key.
 
 ## 1. Identity, settings, platform
@@ -141,7 +141,7 @@ Links to loans and parties are `ON DELETE RESTRICT`; links from a case are `CASC
 ## 8. Deferred to phase 2
 
 - `drafts` and `draft_versions` for Feature 9 letters (template version, sections, check results, approval).
-- Row-Level Security policies on every case-scoped table, keyed on `cases.tenant_id`.
+- Row-Level Security policies on every case-scoped table, keyed on `tenant_id` (the column and its trigger exist since migration 0030; the policies and the way the app tells the database which tenant is asking do not).
 
 ## Migrations by day
 
@@ -164,6 +164,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C10 (built, migration 0030) | `tenant_id` (foreign key, indexed) on 19 case-scoped tables, filled from the case | no new tables | 0029 |
 | C11 (built, migration 0029) | `documents.s3_key` is unique (the content hash deliberately is not) | no new tables | 0028 |
 | C13 (built, migration 0028) | Table comments on `transactions` and `review_conditions` (not SAP's look-alikes) | no new tables | 0027 |
 | C12 (built, migration 0027) | `loan_records.common_loan_id` and the `sap_replica` source | no new tables | 0026 |

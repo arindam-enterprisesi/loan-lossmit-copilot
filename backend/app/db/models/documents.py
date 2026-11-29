@@ -12,7 +12,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.enums import Certainty, DocTypeSource, DocumentStatus, ReadBy
-from app.db.models._common import created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    created_at_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
 
 
 class Document(Base):
@@ -58,6 +63,7 @@ class Document(Base):
     period_start: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     period_end: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     summary: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 

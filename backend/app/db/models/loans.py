@@ -27,7 +27,12 @@ from app.db.enums import (
     ParticipantRole,
     VerificationStatus,
 )
-from app.db.models._common import created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    created_at_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
 
 MONEY = sa.Numeric(14, 2)
 _KEY_IS_OBJECT = "source_record_key IS NULL OR jsonb_typeof(source_record_key) = 'object'"
@@ -207,6 +212,7 @@ class CaseLoan(Base):
     )
     effective_from: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     effective_to: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -240,4 +246,5 @@ class CaseParticipant(Base):
     )
     is_primary: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     position: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()

@@ -196,6 +196,13 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   Document Intelligence design accepts a repeated file and flags it ("Keep it anyway?", DI-W206),
   and the model says so ("Not unique"). So `(case_id, sha256)` stays non-unique, and what is
   unique is the storage identity, which every upload already gets fresh.
+- C10 (migration 0030): `cases.tenant_id` is a real foreign key to `tenants`, and 19 tables with a
+  `case_id` carry `tenant_id` too (nullable, indexed, RESTRICT, backfilled from the case), filled
+  on insert by a trigger so no service changed. `audit_events` is left out (append-only; its
+  tenant follows from its case); tables reached through a parent are scoped through it.
+  `test_constraints` no longer says a tenant is "a plain uuid with no foreign key": that was the
+  old design, changed at your request. **Not done:** Row-Level Security policies (D3) and moving
+  a case to another tenant (its rows would have to move with it).
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

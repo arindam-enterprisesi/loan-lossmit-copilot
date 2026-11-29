@@ -35,6 +35,7 @@ from app.db.models._common import (
     currency_check,
     currency_code_column,
     enum_type,
+    tenant_id_column,
     uuid_pk,
 )
 
@@ -88,6 +89,7 @@ class AnalysisRun(Base):
     started_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=sa.func.now())
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -112,6 +114,7 @@ class Calculation(Base):
     working: Mapped[str] = mapped_column(sa.Text)
     # Where each input came from: [{"document_id", "field", "line_ids"}] (rule 2).
     evidence: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -170,6 +173,7 @@ class CompletenessResult(Base):
     )
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 

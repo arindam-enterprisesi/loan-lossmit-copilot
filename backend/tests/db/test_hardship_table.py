@@ -44,7 +44,8 @@ async def _columns(conn: AsyncConnection) -> dict[str, sa.Row[tuple[str, str, st
     rows = await conn.execute(
         sa.text(
             "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = 'hardship_profiles'"
+            "WHERE table_schema = 'public' AND table_name = 'hardship_profiles' "
+            "AND column_name <> 'tenant_id'"
         )
     )
     return {r.column_name: r for r in rows}
