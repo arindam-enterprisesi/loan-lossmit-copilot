@@ -301,3 +301,11 @@ class DocumentType(StrEnum):
     EXPENSE_BILL = "expense_bill"
     HARDSHIP_LETTER = "hardship_letter"
     UNRECOGNIZED = "unrecognized"
+
+
+class PartyType(StrEnum):
+    """``parties.party_type``: what kind of party it is (SAP ``BUT000.TYPE`` 1, 2 and 3)."""
+
+    INDIVIDUAL = "individual"
+    ORGANIZATION = "organization"
+    GROUP = "group"

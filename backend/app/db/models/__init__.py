@@ -30,6 +30,7 @@ from app.db.models.fields import ExtractionRun, Field
 from app.db.models.flags import Flag
 from app.db.models.hardship import HardshipProfile
 from app.db.models.jobs import Job
+from app.db.models.parties import Party, PartyAddress, PartyIdentifier, Tenant
 from app.db.models.reports import AgentRun, Condition, Finding, Report, SignOff
 from app.db.models.rules import LenderView, WaterfallResult
 from app.db.models.users import User
@@ -61,8 +62,12 @@ __all__ = [
     "LoanScenario",
     "Obligation",
     "Page",
+    "Party",
+    "PartyAddress",
+    "PartyIdentifier",
     "Report",
     "SignOff",
+    "Tenant",
     "Tradeline",
     "Transaction",
     "User",

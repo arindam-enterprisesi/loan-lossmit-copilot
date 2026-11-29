@@ -116,6 +116,12 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   dictionary listing), so these eight carry just those fields; add columns to the spec if the
   replica holds more that the copilot needs. **That completes the SAP schema: 30 tables** (the
   data model's README says 29; its catalog lists 30).
+- B1 (migration 0017): `tenants`, `parties`, `party_identifiers`, `party_addresses`. **Choices not
+  in the comparison doc (flagged for review):** `tenants` exists so `tenant_id` has a table to
+  point at; `party_identifiers` has a `scope` column (the SAP client) in its unique key, because
+  an SAP partner number is only unique inside its client; foreign keys to parties are RESTRICT.
+  Migrations from here on name their enum CHECKs with `op.f(...)`: `env.py` now passes a list of
+  metadata to Alembic, which cannot read a naming convention from a list.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

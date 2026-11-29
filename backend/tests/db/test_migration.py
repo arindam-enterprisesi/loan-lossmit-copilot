@@ -48,6 +48,11 @@ D1_TABLES = {
     "credit_scores",
     "tradelines",
     "credit_inquiries",
+    # Common layer (migration 0017): parties.
+    "tenants",
+    "parties",
+    "party_identifiers",
+    "party_addresses",
 }
 # Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
 SAP_TABLES: set[str] = {

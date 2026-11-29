@@ -110,7 +110,18 @@ A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held 
 
 That is 30 SAP tables (the data model's README says 29, its catalog lists 30). SAP accounting records are the official books: the copilot reads them and never writes to them.
 
-## 7. Deferred to phase 2
+## 7. Common mortgage layer (shared by SAP and the copilot)
+
+One canonical identity per borrower, loan and case, so SAP and the copilot talk about the same people and loans. Nothing here replaces an SAP or AI table, and the AI side never writes to the SAP replica.
+
+| Table | Purpose | Key columns | Owner | Migration |
+|---|---|---|---|---|
+| `tenants` | An enterprise customer (a lender). Not an SAP client, company code or source system. | id, name | Abhay | 0017 |
+| `parties` | One canonical borrower or business partner (`users` stays separate: application users are not borrowers) | id, tenant_id, party_type (individual, organization, group), first_name, last_name, full_name, date_of_birth, created_by, updated_by, updated_at | Abhay | 0017 |
+| `party_identifiers` | Every id a source system gave a party. The same id never maps to two parties; an SAP partner number is only unique inside its client, so the identity includes a `scope` | id, party_id, source_system, source_table, source_record_key (jsonb), identifier_type, scope, identifier_value | Abhay | 0017 |
+| `party_addresses` | A party's addresses and where each came from | id, party_id, address_type, address_line_1, address_line_2, city, state, postal_code, country_code, valid_from, valid_to, source_system, source_table, source_record_key | Abhay | 0017 |
+
+## 8. Deferred to phase 2
 
 - `drafts` and `draft_versions` for Feature 9 letters (template version, sections, check results, approval).
 - Row-Level Security policies on every case-scoped table, keyed on `cases.tenant_id`.
@@ -133,6 +144,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | SAP (built, migration 0014) | Flows | `vdbobepp`, `vdbepp`, `vdbeki`, `vdbepi`, `vdausz` | 0013 |
 | SAP (built, migration 0015) | Customizing | `tzpa`, `tzpab`, `tzc37`, `tzb0a` | 0014 |
 | SAP (built, migration 0016) | Finance | `t001`, `ska1`, `skb1`, `t012`, `t012k`, `bkpf`, `bseg`, `acdoca` | 0015 |
+| Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 
 ## Open questions
 
