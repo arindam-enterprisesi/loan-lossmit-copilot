@@ -99,6 +99,16 @@ A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held 
 | `tzpab` | Product types, company-code level | mandt, bukrs, gsart | 0015 |
 | `tzc37` | Contract status definitions | mandt, bukrs, gsart, statu | 0015 |
 | `tzb0a` | Flow type definitions (posting behaviour) | mandt, rantyp, sbewart | 0015 |
+| `t001` | Company codes | mandt, bukrs | 0016 |
+| `ska1` | G/L account master (chart of accounts) | mandt, ktopl, saknr | 0016 |
+| `skb1` | G/L account master (company code) | mandt, bukrs, saknr | 0016 |
+| `t012` | House banks | mandt, bukrs, hbkid | 0016 |
+| `t012k` | House bank accounts | mandt, bukrs, hbkid, hktid | 0016 |
+| `bkpf` | FI document header | mandt, bukrs, belnr, gjahr | 0016 |
+| `bseg` | FI document line items | mandt, bukrs, belnr, gjahr, buzei | 0016 |
+| `acdoca` | Universal journal (S/4HANA primary line items) | rclnt, rldnr, rbukrs, gjahr, belnr, docln | 0016 |
+
+That is 30 SAP tables (the data model's README says 29, its catalog lists 30). SAP accounting records are the official books: the copilot reads them and never writes to them.
 
 ## 7. Deferred to phase 2
 
@@ -122,6 +132,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | SAP (built, migration 0013) | Conditions | `vzzkoko`, `vzzkopo`, `vzzkopa` | 0012 |
 | SAP (built, migration 0014) | Flows | `vdbobepp`, `vdbepp`, `vdbeki`, `vdbepi`, `vdausz` | 0013 |
 | SAP (built, migration 0015) | Customizing | `tzpa`, `tzpab`, `tzc37`, `tzb0a` | 0014 |
+| SAP (built, migration 0016) | Finance | `t001`, `ska1`, `skb1`, `t012`, `t012k`, `bkpf`, `bseg`, `acdoca` | 0015 |
 
 ## Open questions
 

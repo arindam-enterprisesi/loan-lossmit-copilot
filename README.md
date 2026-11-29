@@ -13,7 +13,7 @@ installed by default: `winget install GnuWin32.Make`, or run the command beside 
 | --- | --- | --- | --- |
 | 1 | `cp .env.example .env` | your settings; add keys for a model provider, and `S3_BUCKET` plus AWS credentials to upload documents | seconds |
 | 2 | `make up` (`docker compose up -d --build`) | web, api, worker, postgres with pgvector, redis | first build: minutes, not timed here |
-| 3 | `make migrate` (`docker compose exec api alembic upgrade head`) | the schema, migrations 0001 to 0015 | not timed here |
+| 3 | `make migrate` (`docker compose exec api alembic upgrade head`) | the schema, migrations 0001 to 0016 | not timed here |
 | 4 | `make data` (`cd backend && uv run python ../data/synthetic/generate.py`) | renders the two borrowers' documents into `data/synthetic/rendered/` | 7 s |
 | 5 | `make reset-demo ARGS="--upload --fake-reader"` | empties the local database and files, seeds the demo, uploads and reads every document | 30 s without `--upload` |
 

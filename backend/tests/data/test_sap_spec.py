@@ -94,12 +94,34 @@ FIELD_COUNTS = {
     "TZPAB": 72,
     "TZC37": 21,
     "TZB0A": 42,
+    "T001": 7,
+    "SKA1": 5,
+    "SKB1": 5,
+    "T012": 5,
+    "T012K": 6,
+    "BKPF": 13,
+    "BSEG": 16,
+    "ACDOCA": 13,
 }
 
 
 def test_every_table_has_all_the_fields_the_data_model_lists() -> None:
     specs = load_all(SPEC_DIR)
     assert {name: len(spec.fields) for name, spec in specs.items()} == FIELD_COUNTS
+
+
+def test_all_thirty_tables_of_the_catalog_are_specified() -> None:
+    """The data model's catalog lists 30 tables (its README says 29): 6 loan and condition, 7
+    business partner, 5 flows, 4 customizing and 8 finance."""
+    assert len(FIELD_COUNTS) == 30
+    assert set(load_all(SPEC_DIR)) == set(FIELD_COUNTS)
+
+
+def test_finance_tables_are_keyed_as_the_data_model_says() -> None:
+    assert _spec("BKPF").key == ("mandt", "bukrs", "belnr", "gjahr")
+    assert _spec("BSEG").key == (*_spec("BKPF").key, "buzei")
+    assert _spec("ACDOCA").key == ("rclnt", "rldnr", "rbukrs", "gjahr", "belnr", "docln")
+    assert _spec("T012K").key == (*_spec("T012").key, "hktid")
 
 
 def test_vdarl_keeps_all_four_key_parts_including_the_archiving_indicator() -> None:

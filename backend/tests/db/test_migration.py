@@ -78,6 +78,15 @@ SAP_TABLES: set[str] = {
     "tzpab",
     "tzc37",
     "tzb0a",
+    # migration 0016: finance
+    "t001",
+    "ska1",
+    "skb1",
+    "t012",
+    "t012k",
+    "bkpf",
+    "bseg",
+    "acdoca",
 }
 # loan_scenarios is keyed by its case, as docs/database-schema.md says, so it has no `id` column.
 NO_ID_COLUMN = {"loan_scenarios"}

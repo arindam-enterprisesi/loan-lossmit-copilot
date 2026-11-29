@@ -111,6 +111,11 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   model's samples are placeholders, so no code may rely on them. Keys are the ones the catalog
   names (`tzpa`: mandt, gsart; `tzpab`: mandt, bukrs, gsart; `tzc37` adds statu; `tzb0a`:
   mandt, rantyp, sbewart).
+- A7 (migration 0016): `t001`, `ska1`, `skb1`, `t012`, `t012k`, `bkpf`, `bseg`, `acdoca`. The data
+  model lists only the key and loan-relevant fields of these standard tables (not a full
+  dictionary listing), so these eight carry just those fields; add columns to the spec if the
+  replica holds more that the copilot needs. **That completes the SAP schema: 30 tables** (the
+  data model's README says 29; its catalog lists 30).
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).
