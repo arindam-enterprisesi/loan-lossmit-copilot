@@ -83,6 +83,15 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   `include_schemas` and ignores any other schema. `tests/db/test_migration.py` has a `SAP_TABLES`
   set next to `D1_TABLES`. The order of work: the SAP FS-CML tables, then the common
   layer (parties, loans, links), then changes to existing tables, then reconciliation.
+- A2 (migration 0011): the seven business partner tables (`but000`, `but020`, `adrc`, `but100`,
+  `but0bk`, `bp001`, `bp1010`). The pipeline for every SAP group: a spec per table in
+  `data/sap/spec/*.spec` (read by `app/db/sap_spec.py`), `backend/scripts/gen_sap_tables.py` writes
+  the model (`app/db/models/sap_*.py`, built with `models/_sap.py`) and the migration, and
+  `tests/db/test_sap_tables.py` compares the database with the specs. `test_reset_demo` now reads
+  the head revision from Alembic instead of a hard-coded number.
+- **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
+  `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
+  once the replica's real column definitions are checked (plan risk 1).
 - **Decision (from Abhay, 2026-11-29):** the whole program goes in one branch and one PR
   (`feat/abhay/sap-schema-mapping`), as a series of small commits that each pass CI. This departs
   from CLAUDE.md's "a DB migration goes in its own small PR, merged first". Status: Decision.

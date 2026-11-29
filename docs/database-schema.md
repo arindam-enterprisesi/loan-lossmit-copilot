@@ -73,7 +73,17 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 
 ## 6. SAP replica (Postgres schema `sap`)
 
-A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held in Supabase by another AI project. They live in their own schema, keep SAP's (lower-cased) table and column names and composite keys, and have no foreign keys between them (SAP joins in the application). Only `app.services.sap_sync` writes to them; the copilot's own tables never replace them. Created from migration 0010; the tables arrive group by group in the migrations after it (see *Migrations by day*).
+A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held in Supabase by another AI project. They live in their own schema, keep SAP's (lower-cased) table and column names and composite keys, and have no foreign keys between them (SAP joins in the application). Only `app.services.sap_sync` writes to them; the copilot's own tables never replace them. Created from migration 0010; the tables arrive group by group in the migrations after it (see *Migrations by day*). The column lists are the specs in `data/sap/spec/*.spec` (one file per table, transcribed from the SAP FS-CML data model); `backend/scripts/gen_sap_tables.py` turns them into the models and migrations, and `tests/db/test_sap_tables.py` checks the database against them. Types: CHAR, NUMC, CLNT, LANG and CUKY become `varchar(n)` (leading zeros survive), DATS a `date`, TIMS a `time`, CURR and DEC an unconstrained `numeric` (never a float). Every SAP table also has `synced_at` and `source_hash`, which the loader fills.
+
+| Table | Purpose | Key | Migration |
+|---|---|---|---|
+| `but000` | Business partner general data | client, partner | 0011 |
+| `but020` | Partner to address assignment | client, partner, addrnumber | 0011 |
+| `adrc` | Addresses | client, addrnumber, date_from, nation | 0011 |
+| `but100` | Partner roles | client, partner, rltyp | 0011 |
+| `but0bk` | Partner bank details | client, partner, bkvid | 0011 |
+| `bp001` | FS-specific partner attributes | client, partner | 0011 |
+| `bp1010` | Partner credit standing | client, partner | 0011 |
 
 ## 7. Deferred to phase 2
 
@@ -92,6 +102,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | D6 (built) | 0007 Feature tables | loan_scenarios, loan_records, transactions, obligations, budget_lines | 0005 (`analysis_runs`), 0006 |
 | D7 (built, migration 0009) | Credit tables | credit_scores, tradelines, credit_inquiries | Feature 4 kept (no decision to cut was recorded) |
 | SAP (built, migration 0010) | `sap` schema | none yet (the empty schema) | 0009 |
+| SAP (built, migration 0011) | Business partner | `but000`, `but020`, `adrc`, `but100`, `but0bk`, `bp001`, `bp1010` | 0010 |
 
 ## Open questions
 

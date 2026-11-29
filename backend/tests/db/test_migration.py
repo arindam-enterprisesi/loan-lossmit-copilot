@@ -50,7 +50,16 @@ D1_TABLES = {
     "credit_inquiries",
 }
 # Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
-SAP_TABLES: set[str] = set()
+SAP_TABLES: set[str] = {
+    # migration 0011: business partner
+    "but000",
+    "but020",
+    "adrc",
+    "but100",
+    "but0bk",
+    "bp001",
+    "bp1010",
+}
 # loan_scenarios is keyed by its case, as docs/database-schema.md says, so it has no `id` column.
 NO_ID_COLUMN = {"loan_scenarios"}
 SEQUENCES = {"case_ref_lp_seq", "case_ref_lm_seq"}

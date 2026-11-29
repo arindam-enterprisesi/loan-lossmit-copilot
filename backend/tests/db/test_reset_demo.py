@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from alembic.script import ScriptDirectory
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -23,7 +24,7 @@ from app.db.seed import case_id
 from app.services.ingestion_config import get_ingestion_config
 from app.storage import Storage
 from tests.conftest import Rendered
-from tests.db.conftest import S3_PREFIX, s3_keys
+from tests.db.conftest import S3_PREFIX, alembic_config, s3_keys
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
@@ -153,7 +154,8 @@ def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
     )
     # findings, conditions, options, lender views, agent runs, budget lines (Angela's, five)
     assert tuple(after["report_parts"][0]) == (8, 6, 6, 1, 6, 5)
-    assert after["revision"][0][0] == "0010"  # at the newest migration
+    head = ScriptDirectory.from_config(alembic_config(fresh_db_url)).get_current_head()
+    assert after["revision"][0][0] == head  # at the newest migration
     assert (summary.users, summary.cases, summary.documents) == (3, 2, 0)
     assert summary.hardship_profile_seeded
     assert summary.reports_seeded == 2 and summary.budget_computed

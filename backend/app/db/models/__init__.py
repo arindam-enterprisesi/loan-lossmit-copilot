@@ -1,5 +1,8 @@
 """Importing this package registers every table on ``Base.metadata`` (Alembic needs that)."""
 
+from app.db.models import (  # noqa: F401  (the replicated SAP tables, schema ``sap``)
+    sap_business_partner,
+)
 from app.db.models.analysis import (
     AnalysisRun,
     Calculation,
