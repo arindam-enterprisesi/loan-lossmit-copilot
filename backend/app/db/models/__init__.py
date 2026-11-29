@@ -41,7 +41,7 @@ from app.db.models.loans import (
 )
 from app.db.models.parties import Party, PartyAddress, PartyIdentifier, Tenant
 from app.db.models.reports import AgentRun, Finding, Report, ReviewCondition, SignOff
-from app.db.models.rules import LenderView, WaterfallResult
+from app.db.models.rules import LenderView, LenderViewCalculation, WaterfallResult
 from app.db.models.users import User
 
 __all__ = [
@@ -69,6 +69,7 @@ __all__ = [
     "IntegrationEvent",
     "Job",
     "LenderView",
+    "LenderViewCalculation",
     "Line",
     "Loan",
     "LoanFinancialSnapshot",

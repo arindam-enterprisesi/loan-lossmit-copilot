@@ -57,6 +57,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 |---|---|---|---|---|---|
 | `waterfall_results` | Each loss mitigation option and its status | id, run_id, rule_set_version, order_no, option (repayment_plan, forbearance, payment_deferral, loan_modification, short_sale, deed_in_lieu; one result per run and option), status (after overrides: met, not_met, not_evaluable, not_reached, needs_confirmation), original_status (what the rules alone found, kept beside an override), conditions (jsonb: values used, passage ids, each condition's own status and override), overridden, override_reason, overridden_by, overridden_at (an override needs a reason and a person) | 8 | Abhay | D6 (built, migration 0008) |
 | `lender_views` | Option cost against foreclosure | id, run_id (one per run), foreclosure_loss, modification_cost, advantage, settings (jsonb), calculation_ids (uuid[]) | 8 | Abhay | D6 (built, migration 0008) |
+| `lender_view_calculations` | The relational form of `lender_views.calculation_ids`: which stored calculations hold a view's figures (and working), in order, with real foreign keys. The array stays until every reader has moved | lender_view_id, calculation_id (together the key), position | 8 | Abhay | C3 (migration 0022) |
 | `agent_runs` | One row per Researcher, Writer or Critic attempt | id, run_id, agent (researcher, writer, critic), attempt (one row per run, agent and attempt), status (queued, running, succeeded, failed), provider, model, prompt_id, output (jsonb), error, started_at, finished_at | 6, 8 | Arindam (shape), Abhay (migration) | D6 (built, migration 0008) |
 | `reports` | Draft underwriting or recommendation report | id, run_id, case_id, kind (underwriting, lm_recommendation), version (from 1; one row per run and version), sections (jsonb), guardrail_results (jsonb), status (draft, in_review, signed_off), source (agents, seeded_sample) | 6, 8 | Arindam (shape), Abhay (migration) | D6 (built, migration 0008) |
 | `findings` | Findings in a report, each with evidence | id, report_id, priority (significant, attention, information: review order, never eligibility), title, detail, evidence (jsonb), flag_id | 6 | Abhay | D6 (built, migration 0008) |
@@ -159,6 +160,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C3 (built, migration 0022) | `lender_view_calculations` (backfilled from the array) | `lender_view_calculations` | 0021 |
 | C2 (built, migration 0021) | Rename `conditions` to `review_conditions` | no new tables | 0020 |
 | C1 (built, migration 0020) | Backfill `parties` and `case_participants` from `cases.borrower_names` | no new tables (data only) | 0019 |
 

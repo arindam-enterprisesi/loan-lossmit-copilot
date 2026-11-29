@@ -74,3 +74,29 @@ class LenderView(Base):
     # The stored calculations that hold each figure's working.
     calculation_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(sa.Uuid), default=list)
     created_at: Mapped[datetime] = created_at_column()
+
+
+class LenderViewCalculation(Base):
+    """Which stored calculations hold a lender view's figures (and their working), in order.
+
+    The relational form of ``lender_views.calculation_ids``, which stays until every reader has
+    moved. Keyed by the pair, so a figure cannot be listed twice.
+    """
+
+    __tablename__ = "lender_view_calculations"
+    __table_args__ = (
+        sa.CheckConstraint("position >= 0", name="position_non_negative"),
+        sa.UniqueConstraint(
+            "lender_view_id", "position", name="uq_lender_view_calculations_position"
+        ),
+        sa.Index("ix_lender_view_calculations_calculation_id", "calculation_id"),
+    )
+
+    lender_view_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("lender_views.id", ondelete="CASCADE"), primary_key=True
+    )
+    calculation_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("calculations.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(sa.Integer)
+    created_at: Mapped[datetime] = created_at_column()

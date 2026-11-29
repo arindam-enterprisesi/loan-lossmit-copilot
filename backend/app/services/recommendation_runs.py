@@ -44,7 +44,7 @@ from app.db.models import (
     LoanRecord,
     WaterfallResult,
 )
-from app.services import audit, budget_runs, hardship, hardship_runs, report_writer
+from app.services import audit, budget_runs, hardship, hardship_runs, lender_views, report_writer
 from app.services.calculations import Calc, Evidence, cents
 from app.services.case_facts import DocFacts, load_case_documents
 from app.services.config_versions import record_config_versions
@@ -259,16 +259,16 @@ async def run_recommendation_rules(
     await session.flush()
     if outcome.lender_figures:
         by_name = {c.name: c.value for c in outcome.calcs}
-        session.add(
-            LenderView(
-                run_id=run.id,
-                foreclosure_loss=by_name["foreclosure_loss"],
-                modification_cost=by_name["modification_cost"],
-                advantage=by_name["modification_advantage"],
-                settings=outcome.lender_settings,
-                calculation_ids=[stored[name].id for name in outcome.lender_figures],
-            )
+        lender_view = LenderView(
+            run_id=run.id,
+            foreclosure_loss=by_name["foreclosure_loss"],
+            modification_cost=by_name["modification_cost"],
+            advantage=by_name["modification_advantage"],
+            settings=outcome.lender_settings,
+            calculation_ids=[stored[name].id for name in outcome.lender_figures],
         )
+        session.add(lender_view)
+        await lender_views.link_calculations(session, lender_view)
     await report_writer.finish_run(session, run, AnalysisStatus.SUCCEEDED)
     await audit.record(
         session,

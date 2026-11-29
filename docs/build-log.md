@@ -147,6 +147,12 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   (0001 to 0009) would have lost its `ck_<table>_` name on a fresh database. `env.py` now passes
   a list subclass that carries the convention, and `test_every_check_constraint_is_named_after_its_table`
   fails without it.
+- C3 (migration 0022): `lender_view_calculations` holds `lender_views.calculation_ids` as rows
+  with real foreign keys; existing views are backfilled in array order. **Choice (flagged for
+  review): expand only.** Both writers (`recommendation_runs`, the seeded demo) fill the array and
+  the table through `services/lender_views.link_calculations`; readers still use the array, which
+  is dropped later. The doc's `guideline_questions` array is not built yet, so its junction comes
+  with that table.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

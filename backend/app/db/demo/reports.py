@@ -39,7 +39,7 @@ from app.db.models import (
     Report,
     WaterfallResult,
 )
-from app.services import report_writer
+from app.services import lender_views, report_writer
 from app.services.report_writer import ConditionDraft, FindingDraft, ReportDraft
 from app.services.waterfall_status import recompute
 
@@ -174,16 +174,16 @@ async def seed_lm_recommendation(session: AsyncSession, case_id: uuid.UUID) -> R
         await session.flush()
         ids.append(calc.id)
     figures = {f["name"]: Decimal(f["value"]) for f in data["lender_view"]["figures"]}
-    session.add(
-        LenderView(
-            run_id=run.id,
-            foreclosure_loss=figures["foreclosure_loss"],
-            modification_cost=figures["modification_cost"],
-            advantage=figures["modification_advantage"],
-            settings=data["lender_view"]["settings"],
-            calculation_ids=ids,
-        )
+    lender_view = LenderView(
+        run_id=run.id,
+        foreclosure_loss=figures["foreclosure_loss"],
+        modification_cost=figures["modification_cost"],
+        advantage=figures["modification_advantage"],
+        settings=data["lender_view"]["settings"],
+        calculation_ids=ids,
     )
+    session.add(lender_view)
+    await lender_views.link_calculations(session, lender_view)
     report = await report_writer.write_report(
         session,
         run,
