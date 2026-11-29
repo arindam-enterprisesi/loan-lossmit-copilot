@@ -177,6 +177,12 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   come from documents or configuration; source-system names are per integration). **Choice
   (flagged for review):** rather than invent CHECKs, a test requires every status, type, kind or
   role column to have one or to be on an allow-list with its reason, so a new one cannot slip in.
+- C9 (migration 0026): 16 foreign key columns had no index (`calculations.case_id`,
+  `tradelines.document_id`, `findings.flag_id` ...), so cascades and "everything for this case"
+  scanned the child. They are indexed now. **Choice (flagged for review):** the 19 "who did it"
+  columns pointing at `users` (`created_by`, `updated_by`, `decided_by` ...) stay unindexed on
+  purpose (users are never deleted, nobody filters by them); the rule is "the first column of
+  every foreign key leads an index", enforced by `tests/db/test_foreign_key_indexes.py`.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

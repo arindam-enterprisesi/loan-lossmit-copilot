@@ -81,7 +81,7 @@ class Finding(Base):
     # Where it came from (document line IDs, calculation IDs, rule IDs): rule 2.
     evidence: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     flag_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("flags.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("flags.id", ondelete="SET NULL"), nullable=True, index=True
     )
     created_at: Mapped[datetime] = created_at_column()
 
@@ -139,7 +139,9 @@ class SignOff(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     report_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("reports.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     # Not in the schema doc: which version of the report the person reviewed.
     report_version: Mapped[int] = mapped_column(sa.Integer)
     signed_by: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"))

@@ -8,6 +8,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 - Money is `NUMERIC(14,2)` and ratios `NUMERIC(9,6)`; never floats. One exception: `calculations.value` is `NUMERIC(20,6)`, because one column holds money, ratios and counts and must not round early; its `unit` says which, and screens round for display.
 - Every table with a money column also has `currency_code` (ISO 4217, three capital letters, default `USD`; `loan_financial_snapshots` has no default because a snapshot must say), checked by `tests/db/test_currency_codes.py`.
 - A status, type, kind or role column is either a VARCHAR with a CHECK (`enum_type`) or is listed, with its reason, as a deliberately open vocabulary in `tests/db/test_status_columns.py` (document types, source-system names and the like). A new such column cannot be added without choosing.
+- Every foreign key column is indexed, except the "who did it" columns that point at `users` (`created_by`, `updated_by`, `decided_by` ...): users are never deleted and nobody filters by them. `tests/db/test_foreign_key_indexes.py` enforces it.
 - Nothing is overwritten: a correction keeps `original_value`, and every change also writes a row to `audit_events`.
 - Every analysis is stored as an `analysis_runs` row; "latest" means the newest run for that case and feature.
 - `cases.tenant_id` is present now so Row-Level Security can be switched on in phase 2 without a migration of every table.
@@ -163,6 +164,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C9 (built, migration 0026) | Indexes on 16 foreign keys that had none | no new tables | 0025 |
 | C6 (built, migration 0025) | `currency_code` on the eight tables with money columns | no new tables | 0024 |
 | C5 (built, migration 0024) | Subject foreign keys on `flags` | no new tables | 0023 |
 | C4 (built, migration 0023) | `analysis_run_config_versions` (backfilled; kept in step by a trigger) | `analysis_run_config_versions` | 0022 |

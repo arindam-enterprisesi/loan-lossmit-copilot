@@ -148,7 +148,7 @@ class Transaction(Base):
     needs_review: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     # The pay stub field this deposit was matched to, when it is a payroll deposit.
     payroll_match_field_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("fields.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("fields.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # A person marked the deposit as sourced, with a note (not verification: Feature Design 3.1).
     sourced: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
@@ -172,7 +172,9 @@ class Obligation(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     creditor: Mapped[str] = mapped_column(sa.Text)
     kind: Mapped[str] = mapped_column(sa.String(32))  # revolving, installment, ...
     monthly_payment: Mapped[Decimal] = mapped_column(MONEY)

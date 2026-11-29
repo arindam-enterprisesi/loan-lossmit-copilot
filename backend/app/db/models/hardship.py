@@ -38,7 +38,7 @@ class HardshipProfile(Base):
     case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
     # The letter the line IDs belong to. Kept if the profile outlives the file.
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # Each of these holds the profile item as read: {"quote", "lines", ...its own fields...} plus
     # "verified" and "check_flags", which code adds after checking the quote against the lines.

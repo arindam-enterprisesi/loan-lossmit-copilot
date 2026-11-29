@@ -78,7 +78,7 @@ class AnalysisRun(Base):
         server_default=AnalysisStatus.QUEUED.value,
     )
     job_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # {kind: {"name", "version", "label", "hash"}}: the settings this run used.
     config_versions: Mapped[dict[str, Any]] = mapped_column(
@@ -99,7 +99,9 @@ class Calculation(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     name: Mapped[str] = mapped_column(sa.String(100))
     # Exact (never a float). NUMERIC(20,6) holds money, ratios and counts without rounding early;
     # `unit` says which, and the formatters round for display.
@@ -141,7 +143,7 @@ class IncomeComponent(Base):
     # A person's reason for including or excluding (NULL until someone does), with updated_by/at.
     review_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     calculation_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("calculations.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("calculations.id", ondelete="SET NULL"), nullable=True, index=True
     )
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)

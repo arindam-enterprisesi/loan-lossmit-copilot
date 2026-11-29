@@ -127,7 +127,7 @@ class ReconciliationResult(Base):
     )
     # The calculation that produced the difference (so its working can be shown, rule 1).
     calculation_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("calculations.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("calculations.id", ondelete="SET NULL"), nullable=True, index=True
     )
     entity_type: Mapped[str] = mapped_column(sa.String(64))
     field_name: Mapped[str] = mapped_column(sa.String(64))

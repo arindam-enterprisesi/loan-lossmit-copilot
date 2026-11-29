@@ -36,9 +36,11 @@ class CreditScore(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     bureau: Mapped[str] = mapped_column(sa.String(64))
     score: Mapped[int] = mapped_column(sa.Integer)
@@ -64,9 +66,11 @@ class Tradeline(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # The row's place on the report (the ``NNN`` of ``tradeline_NNN_creditor``).
     position: Mapped[int] = mapped_column(sa.Integer)
@@ -108,16 +112,18 @@ class CreditInquiry(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     position: Mapped[int] = mapped_column(sa.Integer)
     creditor: Mapped[str] = mapped_column(sa.Text)
     inquired_on: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     in_window: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     matched_tradeline_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("tradelines.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("tradelines.id", ondelete="SET NULL"), nullable=True, index=True
     )
     line_refs: Mapped[list[str]] = mapped_column(
         ARRAY(sa.Text), default=list, server_default=sa.text("'{}'")
