@@ -94,6 +94,11 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   `sarchiv` is blank for live loans, so the loader must store an empty string, not NULL.
   `vdgpo.sobjekt` is `varchar(13)` but `vdarl.sobjekt` is `varchar(10)`: the join between them is
   kept loose (indexes, no foreign key), as the data model says to confirm how the key is built.
+- A4 (migration 0013): `vzzkoko` (81 fields), `vzzkopo` (112) and `vzzkopa` (20). The data model
+  lists the key fields of `vzzkopo` and `vzzkopa` but not their order, so the primary keys here
+  run from the header key down (`mandt, bukrs, sanlf, rkey1, [rkey2, rkey3,] dguel_kk, nlfd_ang`,
+  then the item parts): a header's items are one index range. **Choice (flagged for review):**
+  key order only; the key columns themselves are as the data model lists them.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

@@ -28,7 +28,9 @@ depends_on: str | Sequence[str] | None = None
 SCHEMA = "sap"
 TEXT = {"CLNT", "CHAR", "NUMC", "LANG", "CUKY"}
 # (table, primary key, (column, SAP type, SAP length) ..., indexes over non-key join columns)
-TABLES = (
+TABLES: tuple[
+    tuple[str, tuple[str, ...], tuple[tuple[str, str, int], ...], tuple[tuple[str, ...], ...]], ...
+] = (
     (
         "vdarl",
         ("mandt", "bukrs", "sarchiv", "ranl"),

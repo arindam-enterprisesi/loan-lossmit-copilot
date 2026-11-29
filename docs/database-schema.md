@@ -87,6 +87,9 @@ A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held 
 | `vdarl` | Loan header / contract master (one row per loan contract) | mandt, bukrs, sarchiv, ranl | 0012 |
 | `vdgpo` | Partner and role assignment to the loan (borrower, co-borrower, payee) | mandt, snumobj, sobjekt, partnr, roletyp, dtrans | 0012 |
 | `vdzv` | Payment details of the loan (house bank, method, mandate) | mandt, bukrs, rfha, ssign, waers, dzverb, sbewart | 0012 |
+| `vzzkoko` | Condition header: one version of the offer / contract terms (term, commitment, notice, effective interest) | mandt, bukrs, sanlf, rkey1, dguel_kk, nlfd_ang | 0013 |
+| `vzzkopo` | Condition items (interest, repayment, fees) with validity and level | the header key, then skoart, dguel_kp, nstufe (with rkey2, rkey3) | 0013 |
+| `vzzkopa` | Alternative condition items (formula / reference-rate variants) | the item key, then sformref, svarname | 0013 |
 
 ## 7. Deferred to phase 2
 
@@ -107,6 +110,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | SAP (built, migration 0010) | `sap` schema | none yet (the empty schema) | 0009 |
 | SAP (built, migration 0011) | Business partner | `but000`, `but020`, `adrc`, `but100`, `but0bk`, `bp001`, `bp1010` | 0010 |
 | SAP (built, migration 0012) | Loan core | `vdarl`, `vdgpo`, `vdzv` | 0011 |
+| SAP (built, migration 0013) | Conditions | `vzzkoko`, `vzzkopo`, `vzzkopa` | 0012 |
 
 ## Open questions
 

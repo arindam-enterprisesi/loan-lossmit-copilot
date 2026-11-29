@@ -82,6 +82,9 @@ FIELD_COUNTS = {
     "VDARL": 171,
     "VDGPO": 22,
     "VDZV": 26,
+    "VZZKOKO": 81,
+    "VZZKOPO": 112,
+    "VZZKOPA": 20,
 }
 
 
@@ -93,6 +96,15 @@ def test_every_table_has_all_the_fields_the_data_model_lists() -> None:
 def test_vdarl_keeps_all_four_key_parts_including_the_archiving_indicator() -> None:
     assert _spec("VDARL").key == ("mandt", "bukrs", "sarchiv", "ranl")
     assert _spec("VDGPO").key == ("mandt", "snumobj", "sobjekt", "partnr", "roletyp", "dtrans")
+
+
+def test_condition_items_carry_the_whole_header_key_so_a_version_is_never_ambiguous() -> None:
+    header = set(_spec("VZZKOKO").key)  # mandt bukrs sanlf rkey1 dguel_kk nlfd_ang
+    item = set(_spec("VZZKOPO").key)
+    alternative = set(_spec("VZZKOPA").key)
+    assert header <= item
+    assert item | {"sformref", "svarname"} == alternative
+    assert {"skoart", "dguel_kp", "nstufe"} <= item
 
 
 def test_sap_keys_keep_the_composite_keys_of_the_data_model() -> None:
