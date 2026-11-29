@@ -169,6 +169,14 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   `tradelines` and `transactions`; existing rows are USD. **Choice (flagged for review):** the
   default is USD because the demo and every existing row are US dollars; a test finds money
   columns in the real schema so a new one cannot miss its currency. Services do not set it yet.
+- C7 (no migration, `tests/db/test_status_columns.py`): the comparison doc asks for CHECKs on
+  free-text status and type columns. Almost every closed set already uses `enum_type`; what is
+  left as text is left on purpose (document types are administrator-managed configuration, as
+  `enums.DocumentType` says; `cases.status` and `flags.feature` are documented as free-form;
+  audit rows must never be refused over a label; bureaus, tradeline statuses and budget categories
+  come from documents or configuration; source-system names are per integration). **Choice
+  (flagged for review):** rather than invent CHECKs, a test requires every status, type, kind or
+  role column to have one or to be on an allow-list with its reason, so a new one cannot slip in.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

@@ -7,6 +7,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 - Primary keys are UUIDs; every row has `created_at`, and rows people change have `created_by` or `updated_by`.
 - Money is `NUMERIC(14,2)` and ratios `NUMERIC(9,6)`; never floats. One exception: `calculations.value` is `NUMERIC(20,6)`, because one column holds money, ratios and counts and must not round early; its `unit` says which, and screens round for display.
 - Every table with a money column also has `currency_code` (ISO 4217, three capital letters, default `USD`; `loan_financial_snapshots` has no default because a snapshot must say), checked by `tests/db/test_currency_codes.py`.
+- A status, type, kind or role column is either a VARCHAR with a CHECK (`enum_type`) or is listed, with its reason, as a deliberately open vocabulary in `tests/db/test_status_columns.py` (document types, source-system names and the like). A new such column cannot be added without choosing.
 - Nothing is overwritten: a correction keeps `original_value`, and every change also writes a row to `audit_events`.
 - Every analysis is stored as an `analysis_runs` row; "latest" means the newest run for that case and feature.
 - `cases.tenant_id` is present now so Row-Level Security can be switched on in phase 2 without a migration of every table.
