@@ -211,6 +211,17 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   review screens will write. `verified_by` and `verified_at` come as a pair and mean a person
   looked, not that anything was decided. `verified_by` joins the "who did it" columns exempt from
   the foreign key index rule.
+- D1 (`services/reconciliation.py`, `tests/golden/test_reconciliation_golden.py`,
+  `tests/db/test_reconciliation_service.py`): compares an SAP figure with a copilot figure in
+  `Decimal`, stores `{value, working}` with both original values, the evidence (SAP record key,
+  document line ids) and the settings version used, and keeps history (changed values add a row,
+  the old one stays). A person's review records who, when and why. **Choices (flagged for
+  review):** the tolerance reuses the existing cross-document settings (`tolerance_absolute`
+  1.00 and `tolerance_relative` 0.5%, both illustrative) instead of adding a new threshold; figures
+  in different currencies or as of different dates are not compared and stay `pending` with the
+  reason; `calculation_id` is left for a caller that has an analysis run (the working is stored in
+  `difference_details` either way). **Not built:** an API route or screen for it (the contract is
+  Arindam's; propose one in `docs/contract-proposal-d4.md` when the screen is wanted).
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).
