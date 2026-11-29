@@ -85,6 +85,11 @@ FIELD_COUNTS = {
     "VZZKOKO": 81,
     "VZZKOPO": 112,
     "VZZKOPA": 20,
+    "VDBOBEPP": 10,
+    "VDBEPP": 182,
+    "VDBEKI": 49,
+    "VDBEPI": 157,
+    "VDAUSZ": 61,
 }
 
 
@@ -96,6 +101,14 @@ def test_every_table_has_all_the_fields_the_data_model_lists() -> None:
 def test_vdarl_keeps_all_four_key_parts_including_the_archiving_indicator() -> None:
     assert _spec("VDARL").key == ("mandt", "bukrs", "sarchiv", "ranl")
     assert _spec("VDGPO").key == ("mandt", "snumobj", "sobjekt", "partnr", "roletyp", "dtrans")
+
+
+def test_flow_tables_are_keyed_as_the_data_model_says() -> None:
+    assert _spec("VDBEPP").key == ("mandt", "bukrs", "ranl", "dtrans", "ttrans", "ntrans")
+    # A drawing belongs to a planned disbursement flow record: the same key plus the drawing number.
+    assert _spec("VDAUSZ").key == (*_spec("VDBEPP").key, "nverf")
+    assert _spec("VDBEKI").key == ("mandt", "bukrs", "rbelkpfd")
+    assert _spec("VDBEPI").key == (*_spec("VDBEKI").key, "rposnr")
 
 
 def test_condition_items_carry_the_whole_header_key_so_a_version_is_never_ambiguous() -> None:

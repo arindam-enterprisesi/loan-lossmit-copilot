@@ -99,6 +99,12 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   run from the header key down (`mandt, bukrs, sanlf, rkey1, [rkey2, rkey3,] dguel_kk, nlfd_ang`,
   then the item parts): a header's items are one index range. **Choice (flagged for review):**
   key order only; the key columns themselves are as the data model lists them.
+- A5 (migration 0014): `vdbobepp` (10 fields), `vdbepp` (182), `vdbeki` (49), `vdbepi` (157) and
+  `vdausz` (61). **Stand-in:** the data model only lists ten assumed fields for `vdbobepp` and
+  keys it by `rbo` alone; replace the spec when the replica's real structure is checked (spec,
+  regenerate, new migration if it is already merged). `vdbeki.ranl` and `vdbepp`'s document
+  references (`ruzbel`, `rzebel`) are indexed, not keyed: the exact link from planned records to
+  posted documents is one the data model asks to confirm.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

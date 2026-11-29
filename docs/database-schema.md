@@ -90,6 +90,11 @@ A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held 
 | `vzzkoko` | Condition header: one version of the offer / contract terms (term, commitment, notice, effective interest) | mandt, bukrs, sanlf, rkey1, dguel_kk, nlfd_ang | 0013 |
 | `vzzkopo` | Condition items (interest, repayment, fees) with validity and level | the header key, then skoart, dguel_kp, nstufe (with rkey2, rkey3) | 0013 |
 | `vzzkopa` | Alternative condition items (formula / reference-rate variants) | the item key, then sformref, svarname | 0013 |
+| `vdbobepp` | Business operation: flow data before it becomes a planned record | rbo | 0014 |
+| `vdbepp` | Planned flow records (the interest and repayment schedule) | mandt, bukrs, ranl, dtrans, ttrans, ntrans | 0014 |
+| `vdbeki` | Actual flow: posted loan document header | mandt, bukrs, rbelkpfd | 0014 |
+| `vdbepi` | Actual flow: posted line items of a loan document | mandt, bukrs, rbelkpfd, rposnr | 0014 |
+| `vdausz` | Drawings on a disbursement (payout instructions per payee) | mandt, bukrs, ranl, dtrans, ttrans, ntrans, nverf | 0014 |
 
 ## 7. Deferred to phase 2
 
@@ -111,6 +116,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | SAP (built, migration 0011) | Business partner | `but000`, `but020`, `adrc`, `but100`, `but0bk`, `bp001`, `bp1010` | 0010 |
 | SAP (built, migration 0012) | Loan core | `vdarl`, `vdgpo`, `vdzv` | 0011 |
 | SAP (built, migration 0013) | Conditions | `vzzkoko`, `vzzkopo`, `vzzkopa` | 0012 |
+| SAP (built, migration 0014) | Flows | `vdbobepp`, `vdbepp`, `vdbeki`, `vdbepi`, `vdausz` | 0013 |
 
 ## Open questions
 
