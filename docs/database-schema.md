@@ -33,7 +33,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 | `lines` | Numbered text lines, the anchor for all evidence | id, document_id, page_id, line_ref (p1-L31), text, bbox (jsonb), confidence | 1 | Abhay | D1 |
 | `extraction_runs` | One run of the reader on a document; its fields belong to the run, and one run per document is active | id, document_id, doc_type, active, prompt_id, provider, model, signals (jsonb), created_at | 1 | Abhay | D3 (built) |
 | `fields` | Extracted values with evidence and review state | id, document_id, name, value, normalized_value, original_value, line_refs (text[]), certainty, review_status (pending, confirmed, corrected, rejected), reviewed_by, review_reason | 1 | Abhay | D1 |
-| `flags` | Every warning from every feature, in one place | id, case_id, feature, entity_type, entity_id, code, severity, message, evidence (jsonb), status (open, resolved, overridden), resolved_by, reason | All | Abhay | D3 |
+| `flags` | Every warning from every feature, in one place | id, case_id, feature, entity_type, entity_id, code, severity, message, evidence (jsonb), status (open, resolved, overridden), resolved_by, reason, document_id, field_id, run_id (the subject as real foreign keys: a document or field flag fills the first two, an analysis check fills `run_id`; a CHECK keeps them in agreement with entity_type) | All | Abhay | D3 |
 | `completeness_results` | Checklist result per run | id, run_id, case_id, items (jsonb: item_id, label, status satisfied/needs_review/partial/missing, reason, document_ids, override beside the computed status), overall_status (complete, incomplete, needs_review), updated_by, updated_at | 1 | Abhay | D4 (built) |
 
 ## 3. Analysis results
@@ -161,6 +161,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C5 (built, migration 0024) | Subject foreign keys on `flags` | no new tables | 0023 |
 | C4 (built, migration 0023) | `analysis_run_config_versions` (backfilled; kept in step by a trigger) | `analysis_run_config_versions` | 0022 |
 | C3 (built, migration 0022) | `lender_view_calculations` (backfilled from the array) | `lender_view_calculations` | 0021 |
 | C2 (built, migration 0021) | Rename `conditions` to `review_conditions` | no new tables | 0020 |

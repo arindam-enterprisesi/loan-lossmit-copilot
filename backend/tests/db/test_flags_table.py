@@ -53,6 +53,10 @@ async def test_flags_has_the_schema_docs_columns(conn: AsyncConnection) -> None:
         "resolved_by",
         "reason",
         "created_at",
+        # C5 (migration 0024): the subject as real foreign keys.
+        "document_id",
+        "field_id",
+        "run_id",
     }
 
 

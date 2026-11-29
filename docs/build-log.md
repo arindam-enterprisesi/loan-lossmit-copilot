@@ -159,6 +159,11 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   rather than editing the eight places that set `config_versions`; entries that match no
   recorded file (the agents' settings have no hash) are not listed. The trigger and the JSONB go
   together later, when the services write this table themselves.
+- C5 (migration 0024): `flags` gets `document_id`, `field_id` and `run_id` as real foreign keys
+  (CASCADE), backfilled where the row still exists; `entity_type` and `entity_id` stay. The
+  analysis checks (`asset_check`, `budget_check`, `credit_check`, `income_check`) use a derived
+  `entity_id` that is no row, so they fill `run_id` from their evidence. `flags.raise_flag` is the
+  one place flags are made. A CHECK keeps a filled column in agreement with `entity_type`.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).
