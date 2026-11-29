@@ -164,6 +164,11 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   analysis checks (`asset_check`, `budget_check`, `credit_check`, `income_check`) use a derived
   `entity_id` that is no row, so they fill `run_id` from their evidence. `flags.raise_flag` is the
   one place flags are made. A CHECK keeps a filled column in agreement with `entity_type`.
+- C6 (migration 0025): `currency_code` (three capital letters, default `USD`) on `budget_lines`,
+  `income_components`, `lender_views`, `loan_records`, `loan_scenarios`, `obligations`,
+  `tradelines` and `transactions`; existing rows are USD. **Choice (flagged for review):** the
+  default is USD because the demo and every existing row are US dollars; a test finds money
+  columns in the real schema so a new one cannot miss its currency. Services do not set it yet.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

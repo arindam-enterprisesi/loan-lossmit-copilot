@@ -67,7 +67,9 @@ async def test_income_components_have_the_docs_columns_and_three_that_keep_the_o
         "original_included original_exclusion_reason review_reason updated_by updated_at created_at"
     )
     # original_*: a person's include or exclude never overwrites the system's decision (rule 6).
-    assert await _columns(conn, "income_components") == set(doc.split()) | set(extra.split())
+    assert await _columns(conn, "income_components") - {"currency_code"} == set(doc.split()) | set(
+        extra.split()
+    )
 
 
 async def test_money_is_numeric_and_never_a_float(conn: AsyncConnection) -> None:

@@ -39,3 +39,12 @@ def uuid_pk() -> Mapped[uuid.UUID]:
 
 def created_at_column(**kwargs: Any) -> Mapped[datetime]:
     return mapped_column(TIMESTAMPTZ, server_default=sa.func.now(), nullable=False, **kwargs)
+
+
+def currency_code_column() -> Mapped[str]:
+    """ISO 4217 currency of a table's money columns. The demo is USD, so that is the default."""
+    return mapped_column(sa.String(3), default="USD", server_default="USD")
+
+
+def currency_check() -> sa.CheckConstraint:
+    return sa.CheckConstraint("currency_code ~ '^[A-Z]{3}$'", name="currency_code_format")

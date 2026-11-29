@@ -17,7 +17,12 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.models._common import created_at_column, uuid_pk
+from app.db.models._common import (
+    created_at_column,
+    currency_check,
+    currency_code_column,
+    uuid_pk,
+)
 
 MONEY = sa.Numeric(14, 2)
 
@@ -49,6 +54,7 @@ class CreditScore(Base):
 class Tradeline(Base):
     __tablename__ = "tradelines"
     __table_args__ = (
+        currency_check(),
         sa.CheckConstraint(
             "late_30 >= 0 AND late_60 >= 0 AND late_90 >= 0", name="late_counts_non_negative"
         ),
@@ -89,6 +95,7 @@ class Tradeline(Base):
         sa.Boolean, default=False, server_default=sa.false()
     )
     derogatory: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()
 
 

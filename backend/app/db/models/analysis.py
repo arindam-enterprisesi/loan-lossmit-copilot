@@ -29,7 +29,14 @@ from app.db.enums import (
     ConfigLabel,
     IncomeComponentKind,
 )
-from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    TIMESTAMPTZ,
+    created_at_column,
+    currency_check,
+    currency_code_column,
+    enum_type,
+    uuid_pk,
+)
 
 
 class ConfigVersion(Base):
@@ -109,6 +116,7 @@ class Calculation(Base):
 class IncomeComponent(Base):
     __tablename__ = "income_components"
     __table_args__ = (
+        currency_check(),
         # Excluding a component always carries its reason (Feature Design 2.2 step 4).
         sa.CheckConstraint("included OR exclusion_reason IS NOT NULL", name="excluded_has_reason"),
         sa.Index("ix_income_components_run_id", "run_id"),
@@ -137,6 +145,7 @@ class IncomeComponent(Base):
     )
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()
 
 

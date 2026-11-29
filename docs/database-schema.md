@@ -6,6 +6,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 
 - Primary keys are UUIDs; every row has `created_at`, and rows people change have `created_by` or `updated_by`.
 - Money is `NUMERIC(14,2)` and ratios `NUMERIC(9,6)`; never floats. One exception: `calculations.value` is `NUMERIC(20,6)`, because one column holds money, ratios and counts and must not round early; its `unit` says which, and screens round for display.
+- Every table with a money column also has `currency_code` (ISO 4217, three capital letters, default `USD`; `loan_financial_snapshots` has no default because a snapshot must say), checked by `tests/db/test_currency_codes.py`.
 - Nothing is overwritten: a correction keeps `original_value`, and every change also writes a row to `audit_events`.
 - Every analysis is stored as an `analysis_runs` row; "latest" means the newest run for that case and feature.
 - `cases.tenant_id` is present now so Row-Level Security can be switched on in phase 2 without a migration of every table.
@@ -161,6 +162,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C6 (built, migration 0025) | `currency_code` on the eight tables with money columns | no new tables | 0024 |
 | C5 (built, migration 0024) | Subject foreign keys on `flags` | no new tables | 0023 |
 | C4 (built, migration 0023) | `analysis_run_config_versions` (backfilled; kept in step by a trigger) | `analysis_run_config_versions` | 0022 |
 | C3 (built, migration 0022) | `lender_view_calculations` (backfilled from the array) | `lender_view_calculations` | 0021 |

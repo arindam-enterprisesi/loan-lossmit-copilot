@@ -81,7 +81,7 @@ async def test_the_tables_have_the_schema_docs_columns(conn: AsyncConnection) ->
         ),
     }
     for table, columns in expected.items():
-        assert await _columns(conn, table) == set(columns.split()), table
+        assert await _columns(conn, table) - {"currency_code"} == set(columns.split()), table
 
 
 # --- reports and findings -------------------------------------------------------------------

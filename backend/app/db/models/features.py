@@ -27,7 +27,14 @@ from app.db.enums import (
     TransactionCategory,
     TransactionDirection,
 )
-from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    TIMESTAMPTZ,
+    created_at_column,
+    currency_check,
+    currency_code_column,
+    enum_type,
+    uuid_pk,
+)
 
 MONEY = sa.Numeric(14, 2)
 
@@ -37,6 +44,7 @@ class LoanScenario(Base):
 
     __tablename__ = "loan_scenarios"
     __table_args__ = (
+        currency_check(),
         sa.CheckConstraint("property_value > 0", name="property_value_positive"),
         sa.CheckConstraint("loan_amount >= 0", name="loan_amount_non_negative"),
         sa.CheckConstraint(
@@ -59,6 +67,7 @@ class LoanScenario(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -67,6 +76,7 @@ class LoanRecord(Base):
 
     __tablename__ = "loan_records"
     __table_args__ = (
+        currency_check(),
         sa.UniqueConstraint("case_id", name="uq_loan_records_case_id"),
         sa.CheckConstraint("months_delinquent >= 0", name="months_delinquent_non_negative"),
         sa.CheckConstraint("arrears_amount >= 0", name="arrears_amount_non_negative"),
@@ -88,6 +98,7 @@ class LoanRecord(Base):
         default=LoanRecordSource.SYNTHETIC,
         server_default=LoanRecordSource.SYNTHETIC.value,
     )
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -100,6 +111,7 @@ class Transaction(Base):
 
     __tablename__ = "transactions"
     __table_args__ = (
+        currency_check(),
         sa.UniqueConstraint("document_id", "line_ref", name="uq_transactions_document_id_line_ref"),
         sa.CheckConstraint("line_ref ~ '^p[0-9]+-L[0-9]+$'", name="line_ref_format"),
         sa.CheckConstraint("amount >= 0", name="amount_non_negative"),
@@ -144,6 +156,7 @@ class Transaction(Base):
     review_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -152,6 +165,7 @@ class Obligation(Base):
 
     __tablename__ = "obligations"
     __table_args__ = (
+        currency_check(),
         sa.CheckConstraint("monthly_payment >= 0", name="monthly_payment_non_negative"),
         sa.Index("ix_obligations_run_id", "run_id"),
     )
@@ -172,6 +186,7 @@ class Obligation(Base):
     review_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -180,6 +195,7 @@ class BudgetLine(Base):
 
     __tablename__ = "budget_lines"
     __table_args__ = (
+        currency_check(),
         sa.UniqueConstraint("run_id", "category", name="uq_budget_lines_run_id_category"),
         # An adjustment always carries its reason (Feature Design 7.2).
         sa.CheckConstraint(
@@ -198,4 +214,5 @@ class BudgetLine(Base):
     flagged: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()
