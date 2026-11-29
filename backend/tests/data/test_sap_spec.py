@@ -90,6 +90,10 @@ FIELD_COUNTS = {
     "VDBEKI": 49,
     "VDBEPI": 157,
     "VDAUSZ": 61,
+    "TZPA": 53,
+    "TZPAB": 72,
+    "TZC37": 21,
+    "TZB0A": 42,
 }
 
 
@@ -109,6 +113,13 @@ def test_flow_tables_are_keyed_as_the_data_model_says() -> None:
     assert _spec("VDAUSZ").key == (*_spec("VDBEPP").key, "nverf")
     assert _spec("VDBEKI").key == ("mandt", "bukrs", "rbelkpfd")
     assert _spec("VDBEPI").key == (*_spec("VDBEKI").key, "rposnr")
+
+
+def test_customizing_tables_are_keyed_by_product_type_status_and_flow_type() -> None:
+    assert _spec("TZPA").key == ("mandt", "gsart")
+    assert _spec("TZPAB").key == ("mandt", "bukrs", "gsart")  # the same product type per company
+    assert _spec("TZC37").key == (*_spec("TZPAB").key, "statu")
+    assert _spec("TZB0A").key == ("mandt", "rantyp", "sbewart")
 
 
 def test_condition_items_carry_the_whole_header_key_so_a_version_is_never_ambiguous() -> None:

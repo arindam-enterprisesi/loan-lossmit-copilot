@@ -105,6 +105,12 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   regenerate, new migration if it is already merged). `vdbeki.ranl` and `vdbepp`'s document
   references (`ruzbel`, `rzebel`) are indexed, not keyed: the exact link from planned records to
   posted documents is one the data model asks to confirm.
+- A6 (migration 0015): `tzpa` (53 fields), `tzpab` (72), `tzc37` (21) and `tzb0a` (42). The data
+  model's README gives 43 for `tzb0a`, but its listing has 42 fields plus the `.INCLU-AP` marker
+  row; the spec follows the listing. The three flow types and the status numbers in the data
+  model's samples are placeholders, so no code may rely on them. Keys are the ones the catalog
+  names (`tzpa`: mandt, gsart; `tzpab`: mandt, bukrs, gsart; `tzc37` adds statu; `tzb0a`:
+  mandt, rantyp, sbewart).
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

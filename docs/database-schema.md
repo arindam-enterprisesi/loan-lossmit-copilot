@@ -95,6 +95,10 @@ A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held 
 | `vdbeki` | Actual flow: posted loan document header | mandt, bukrs, rbelkpfd | 0014 |
 | `vdbepi` | Actual flow: posted line items of a loan document | mandt, bukrs, rbelkpfd, rposnr | 0014 |
 | `vdausz` | Drawings on a disbursement (payout instructions per payee) | mandt, bukrs, ranl, dtrans, ttrans, ntrans, nverf | 0014 |
+| `tzpa` | Product types, client level | mandt, gsart | 0015 |
+| `tzpab` | Product types, company-code level | mandt, bukrs, gsart | 0015 |
+| `tzc37` | Contract status definitions | mandt, bukrs, gsart, statu | 0015 |
+| `tzb0a` | Flow type definitions (posting behaviour) | mandt, rantyp, sbewart | 0015 |
 
 ## 7. Deferred to phase 2
 
@@ -117,6 +121,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | SAP (built, migration 0012) | Loan core | `vdarl`, `vdgpo`, `vdzv` | 0011 |
 | SAP (built, migration 0013) | Conditions | `vzzkoko`, `vzzkopo`, `vzzkopa` | 0012 |
 | SAP (built, migration 0014) | Flows | `vdbobepp`, `vdbepp`, `vdbeki`, `vdbepi`, `vdausz` | 0013 |
+| SAP (built, migration 0015) | Customizing | `tzpa`, `tzpab`, `tzc37`, `tzb0a` | 0014 |
 
 ## Open questions
 

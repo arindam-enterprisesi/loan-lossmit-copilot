@@ -3,6 +3,7 @@
 from app.db.models import (  # noqa: F401  (the replicated SAP tables, schema ``sap``)
     sap_business_partner,
     sap_conditions,
+    sap_customizing,
     sap_flows,
     sap_loan,
 )
