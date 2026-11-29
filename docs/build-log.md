@@ -134,6 +134,12 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   `calculation_id` (the calculation holding the working, rule 1), `evidence` (rule 2) and
   `review_reason`, and refuses `resolved`/`rejected` without a reviewer, a time and a reason;
   `integration_events.error` holds the failure message (no document text).
+- C1 (migration 0020 and `services/case_participants.py`): `parties` and `case_participants` now
+  follow `cases.borrower_names`. The migration backfills existing cases; `set_profile` keeps them
+  in step on every save. **Choice (flagged for review): expand only.** The JSONB column is still
+  what the API and the ~40 readers use, so nothing visible changes; dropping it is a later step
+  once the readers move. Parties are not merged across cases (a name is not proof of a person),
+  and a party SAP knows (it has an identifier) is never deleted when its name leaves a case.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

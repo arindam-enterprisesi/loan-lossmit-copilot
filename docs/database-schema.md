@@ -125,7 +125,7 @@ One canonical identity per borrower, loan and case, so SAP and the copilot talk 
 | `loan_source_links` | Ties a canonical loan to one original record. The SAP key is kept whole: client, company code, archiving indicator (`sarchiv`) and loan number. One link per source record | id, loan_id, source_system, source_table, source_record_key (jsonb), sap_client, company_code, sarchiv, sap_loan_number | Abhay | 0018 |
 | `loan_financial_snapshots` | Normalised figures for comparison, each with one meaning, a currency, a date and a source. Not a replacement for the SAP records | id, loan_id, financial_type (original_amount, commitment_amount, current_loan_amount, outstanding_principal, scheduled_payment, arrears_amount), amount (`NUMERIC(14,2)`), currency_code, as_of_date, source_system, source_table, source_record_key, verification_status (pending, verified, disputed) | Abhay | 0018 |
 | `case_loans` | The loans a case is about. A loan can have many cases over time and a case several loans; one primary loan per case | id, case_id, loan_id, relationship_type (primary, related), effective_from, effective_to | Abhay | 0018 |
-| `case_participants` | The people in a case; replaces the free-text `cases.borrower_names` list (which stays until the services read this table) | id, case_id, party_id, participant_role (borrower, co_borrower, guarantor), is_primary, position | Abhay | 0018 |
+| `case_participants` | The people in a case; the same people as `cases.borrower_names`, kept in step by `set_profile` (migration 0020 backfilled existing cases; the JSONB column is still what the API and services read, and is dropped only once every reader has moved) | id, case_id, party_id, participant_role (borrower, co_borrower, guarantor), is_primary, position | Abhay | 0018 |
 
 | `document_source_links` | Ties an uploaded document to the SAP record it concerns | id, document_id, source_system, source_table, source_record_key (jsonb), loan_id, case_id, document_type | Abhay | 0019 |
 | `integration_events` | One copy of a record between systems. `event_id` is unique, so a delivery that arrives twice is processed once. Holds keys and counts, never document or borrower text | id, source_system, target_system, entity_type, source_record_key, event_type (insert, update, delete), event_id, payload, processing_status (pending, processing, completed, failed), retry_count, error, processed_at | Abhay | 0019 |
@@ -159,6 +159,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C1 (built, migration 0020) | Backfill `parties` and `case_participants` from `cases.borrower_names` | no new tables (data only) | 0019 |
 
 ## Open questions
 

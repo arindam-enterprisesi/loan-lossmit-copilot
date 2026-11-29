@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import EmploymentType, Pillar, Role
 from app.db.models import Case, Document
-from app.services import audit
+from app.services import audit, case_participants
 from app.services.security import CurrentUser
 
 ROLE_PILLARS: dict[Role, frozenset[Pillar]] = {
@@ -168,6 +168,8 @@ async def set_profile(
     case.employment_type = employment_type
     case.reference_date = reference_date
     await session.flush()
+    # The names stay on the case (what everything reads); the same people are written as parties.
+    await case_participants.sync_participants(session, case, borrower_names)
 
     await audit.record(
         session,
