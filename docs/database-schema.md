@@ -60,7 +60,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 | `agent_runs` | One row per Researcher, Writer or Critic attempt | id, run_id, agent (researcher, writer, critic), attempt (one row per run, agent and attempt), status (queued, running, succeeded, failed), provider, model, prompt_id, output (jsonb), error, started_at, finished_at | 6, 8 | Arindam (shape), Abhay (migration) | D6 (built, migration 0008) |
 | `reports` | Draft underwriting or recommendation report | id, run_id, case_id, kind (underwriting, lm_recommendation), version (from 1; one row per run and version), sections (jsonb), guardrail_results (jsonb), status (draft, in_review, signed_off), source (agents, seeded_sample) | 6, 8 | Arindam (shape), Abhay (migration) | D6 (built, migration 0008) |
 | `findings` | Findings in a report, each with evidence | id, report_id, priority (significant, attention, information: review order, never eligibility), title, detail, evidence (jsonb), flag_id | 6 | Abhay | D6 (built, migration 0008) |
-| `conditions` | Suggested conditions and the reviewer's decision | id, report_id, position, text (as written, never changed), priority, source (agent, user), decision (pending, accepted, edited, rejected), edited_text (required when edited), reason (required when edited or rejected), decided_by, decided_at (required for any decision) | 6 | Abhay | D6 (built, migration 0008) |
+| `review_conditions` | Suggested conditions and the reviewer's decision (renamed from `conditions` in migration 0021 so it is never confused with SAP's contractual loan conditions in `sap.vzzko*`; the API still calls them `conditions`) | id, report_id, position, text (as written, never changed), priority, source (agent, user), decision (pending, accepted, edited, rejected), edited_text (required when edited), reason (required when edited or rejected), decided_by, decided_at (required for any decision) | 6 | Abhay | D6 (built, migration 0008) |
 | `sign_offs` | Record that a person reviewed a report; never a decision | id, report_id, case_id, report_version (the version reviewed), signed_by, role, signed_at, note | 6, 8 | Abhay | D6 (built, migration 0008) |
 
 ## 5. Guideline search (RAG)
@@ -146,7 +146,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 |---|---|---|---|
 | D1 to D4 (built) | 0001 to 0005 | users, cases, documents, pages, lines, extraction_runs, fields, flags, jobs, audit_events; then config_versions, analysis_runs, calculations, income_components, completeness_results | None |
 | D5 (built) | 0006 Hardship profile | `hardship_profiles` | 0005 (`analysis_runs`); the v0.5 demo needs it |
-| D6 (built) | 0008 Shared agent and rules tables | reports, findings, agent_runs, waterfall_results, lender_views, conditions, sign_offs, plus Arindam's guideline_sources, rag_chunks, guideline_questions | The contract PR (report, finding, condition and agent-run shapes) merged first |
+| D6 (built) | 0008 Shared agent and rules tables | reports, findings, agent_runs, waterfall_results, lender_views, conditions (now `review_conditions`), sign_offs, plus Arindam's guideline_sources, rag_chunks, guideline_questions | The contract PR (report, finding, condition and agent-run shapes) merged first |
 | D6 (built) | 0007 Feature tables | loan_scenarios, loan_records, transactions, obligations, budget_lines | 0005 (`analysis_runs`), 0006 |
 | D7 (built, migration 0009) | Credit tables | credit_scores, tradelines, credit_inquiries | Feature 4 kept (no decision to cut was recorded) |
 | SAP (built, migration 0010) | `sap` schema | none yet (the empty schema) | 0009 |
@@ -159,6 +159,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C2 (built, migration 0021) | Rename `conditions` to `review_conditions` | no new tables | 0020 |
 | C1 (built, migration 0020) | Backfill `parties` and `case_participants` from `cases.borrower_names` | no new tables (data only) | 0019 |
 
 ## Open questions

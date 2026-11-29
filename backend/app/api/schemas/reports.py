@@ -30,7 +30,7 @@ from app.db.enums import (
     WaterfallOption,
     WaterfallStatus,
 )
-from app.db.models import AgentRun, Condition, Finding, SignOff, WaterfallResult
+from app.db.models import AgentRun, Finding, ReviewCondition, SignOff, WaterfallResult
 from app.services.reports import ReportView, WaterfallView
 from app.services.review_conditions import SIGN_OFF_STATEMENT
 from app.services.waterfall_status import effective_status
@@ -274,7 +274,7 @@ def finding_from_row(row: Finding) -> FindingOut:
     )
 
 
-def condition_from_row(row: Condition) -> ConditionOut:
+def condition_from_row(row: ReviewCondition) -> ConditionOut:
     return ConditionOut(
         id=row.id,
         position=row.position,

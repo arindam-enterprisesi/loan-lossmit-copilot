@@ -86,10 +86,10 @@ class Finding(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Condition(Base):
+class ReviewCondition(Base):
     """A suggested condition and what the reviewer did with it."""
 
-    __tablename__ = "conditions"
+    __tablename__ = "review_conditions"
     __table_args__ = (
         # A decision has a person and a time behind it.
         sa.CheckConstraint(
@@ -102,7 +102,7 @@ class Condition(Base):
             "decision NOT IN ('edited', 'rejected') OR reason IS NOT NULL",
             name="edit_or_reject_has_reason",
         ),
-        sa.Index("ix_conditions_report_id", "report_id"),
+        sa.Index("ix_review_conditions_report_id", "report_id"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()

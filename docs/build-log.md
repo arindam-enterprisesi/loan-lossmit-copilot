@@ -140,6 +140,13 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   what the API and the ~40 readers use, so nothing visible changes; dropping it is a later step
   once the readers move. Parties are not merged across cases (a name is not proof of a person),
   and a party SAP knows (it has an identifier) is never deleted when its name leaves a case.
+- C2 (migration 0021): `conditions` is now `review_conditions` (table, constraints and index;
+  model `Condition` is `ReviewCondition`). Database only: the API, the contract and the frontend
+  still say `conditions`. **Fix found on the way:** Alembic reads the naming convention from
+  `target_metadata`, and A1 had made that a plain list, so every older migration's enum CHECK
+  (0001 to 0009) would have lost its `ck_<table>_` name on a fresh database. `env.py` now passes
+  a list subclass that carries the convention, and `test_every_check_constraint_is_named_after_its_table`
+  fails without it.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

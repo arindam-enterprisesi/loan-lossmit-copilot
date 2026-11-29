@@ -29,7 +29,7 @@ from app.db.enums import (
     Role,
     WaterfallStatus,
 )
-from app.db.models import Condition, Report, SignOff, WaterfallResult
+from app.db.models import Report, ReviewCondition, SignOff, WaterfallResult
 from app.services import audit, reports
 from app.services.security import CurrentUser
 from app.services.waterfall_status import effective_status, override_summary, recompute
@@ -112,7 +112,7 @@ async def decide_condition(
     rejecting needs a reason. The agents' text is kept beside the edit."""
     _check_role(user, ReportKind.UNDERWRITING)
     report = await _latest(session, case_id, ReportKind.UNDERWRITING)
-    condition = await session.get(Condition, condition_id)
+    condition = await session.get(ReviewCondition, condition_id)
     if condition is None or condition.report_id != report.id:
         owner = await session.get(Report, condition.report_id) if condition else None
         if owner is not None and owner.case_id == case_id:
@@ -175,9 +175,11 @@ async def add_condition(
     if not text:
         raise ReviewError(422, "invalid_condition", "A condition needs text.")
     last = await session.scalar(
-        sa.select(sa.func.max(Condition.position)).where(Condition.report_id == report.id)
+        sa.select(sa.func.max(ReviewCondition.position)).where(
+            ReviewCondition.report_id == report.id
+        )
     )
-    condition = Condition(
+    condition = ReviewCondition(
         report_id=report.id,
         position=(last or 0) + 1,
         text=text,
@@ -333,9 +335,9 @@ async def sign_off(
     counts: dict[str, int] = {}
     if kind == ReportKind.UNDERWRITING:
         rows = await session.execute(
-            sa.select(Condition.decision, sa.func.count())
-            .where(Condition.report_id == report.id)
-            .group_by(Condition.decision)
+            sa.select(ReviewCondition.decision, sa.func.count())
+            .where(ReviewCondition.report_id == report.id)
+            .group_by(ReviewCondition.decision)
         )
         counts = {d.value: n for d, n in rows.all()}
     record = SignOff(

@@ -39,7 +39,7 @@ D1_TABLES = {
     # D6 (migration 0008).
     "reports",
     "findings",
-    "conditions",
+    "review_conditions",
     "sign_offs",
     "agent_runs",
     "waterfall_results",
@@ -124,6 +124,27 @@ async def test_sap_schema_exists_and_holds_only_the_sap_tables(conn: AsyncConnec
     assert schema.first() is not None
     result = await conn.execute(sa.text("SELECT tablename FROM pg_tables WHERE schemaname = 'sap'"))
     assert {row[0] for row in result} == SAP_TABLES
+
+
+async def test_every_check_constraint_is_named_after_its_table(conn: AsyncConnection) -> None:
+    """The naming convention reaches the migrations: an enum's CHECK is ``ck_<table>_<name>``.
+
+    Alembic reads the convention from ``target_metadata``; if it cannot, the CHECK of every
+    ``sa.Enum`` silently loses its prefix (``priority`` instead of ``ck_conditions_priority``).
+    """
+    rows = await conn.execute(
+        sa.text(
+            "SELECT c.relname AS table_name, k.conname FROM pg_constraint k "
+            "JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE k.contype = 'c' AND n.nspname = 'public'"
+        )
+    )
+    wrong = [
+        f"{r.table_name}.{r.conname}"
+        for r in rows
+        if not r.conname.startswith(f"ck_{r.table_name}_")
+    ]
+    assert wrong == []
 
 
 async def test_extensions_installed(conn: AsyncConnection) -> None:

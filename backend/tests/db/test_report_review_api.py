@@ -199,7 +199,9 @@ async def test_an_edit_keeps_the_agents_text_beside_the_reviewers(
     assert edited["current_text"] == edited["edited_text"]
     assert edited["decision"] == "edited" and edited["reason"].startswith("The bank record")
     stored = (
-        await rows(session, "SELECT text, edited_text FROM conditions WHERE id = :i", i=first["id"])
+        await rows(
+            session, "SELECT text, edited_text FROM review_conditions WHERE id = :i", i=first["id"]
+        )
     )[0]
     assert stored.text == first["text"] and stored.edited_text == edited["edited_text"]
     event = await audit_event(session, "underwriting.condition_edited")

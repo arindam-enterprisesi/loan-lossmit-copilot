@@ -30,7 +30,7 @@ from app.db.enums import (
     ReportSource,
     ReviewPriority,
 )
-from app.db.models import AgentRun, AnalysisRun, Condition, Finding, Report
+from app.db.models import AgentRun, AnalysisRun, Finding, Report, ReviewCondition
 
 
 @dataclass(frozen=True)
@@ -130,7 +130,7 @@ async def write_report(
         )
     for position, condition in enumerate(draft.conditions, start=1):
         session.add(
-            Condition(
+            ReviewCondition(
                 report_id=report.id,
                 position=position,
                 text=condition.text,

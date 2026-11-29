@@ -224,7 +224,7 @@ async def test_a_rerun_is_a_new_version_and_the_newest_is_the_one_reviewed(
     assert view["report"]["version"] == 2 and view["findings"][0]["title"] == "A finding, rewritten"
     old_condition = (
         await session.execute(
-            sa.text("SELECT id FROM conditions WHERE report_id = :r LIMIT 1"),
+            sa.text("SELECT id FROM review_conditions WHERE report_id = :r LIMIT 1"),
             {"r": first.id},
         )
     ).scalar_one()

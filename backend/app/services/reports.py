@@ -19,10 +19,10 @@ from app.db.models import (
     AgentRun,
     AnalysisRun,
     Calculation,
-    Condition,
     Finding,
     LenderView,
     Report,
+    ReviewCondition,
     SignOff,
     WaterfallResult,
 )
@@ -33,7 +33,7 @@ class ReportView:
     run: AnalysisRun
     report: Report
     findings: list[Finding]
-    conditions: list[Condition]
+    conditions: list[ReviewCondition]
     agent_runs: list[AgentRun]
     sign_offs: list[SignOff]
 
@@ -85,9 +85,9 @@ async def load_report_view(session: AsyncSession, report: Report) -> ReportView:
     conditions = (
         (
             await session.execute(
-                sa.select(Condition)
-                .where(Condition.report_id == report.id)
-                .order_by(Condition.position, Condition.created_at, Condition.id)
+                sa.select(ReviewCondition)
+                .where(ReviewCondition.report_id == report.id)
+                .order_by(ReviewCondition.position, ReviewCondition.created_at, ReviewCondition.id)
             )
         )
         .scalars()

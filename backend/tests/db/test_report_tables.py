@@ -62,7 +62,7 @@ async def test_the_tables_have_the_schema_docs_columns(conn: AsyncConnection) ->
             "id run_id case_id kind version sections guardrail_results status source created_at"
         ),
         "findings": "id report_id priority title detail evidence flag_id created_at",
-        "conditions": (
+        "review_conditions": (
             "id report_id position text priority source decision edited_text reason decided_by "
             "decided_at created_at"
         ),
@@ -153,7 +153,7 @@ async def test_deleting_a_case_removes_its_reports_and_everything_under_them(
     )
     await conn.execute(
         sa.text(
-            "INSERT INTO conditions (report_id, text, priority, source) "
+            "INSERT INTO review_conditions (report_id, text, priority, source) "
             "VALUES (:r, 't', 'attention', 'agent')"
         ),
         {"r": report},
@@ -168,7 +168,7 @@ async def test_deleting_a_case_removes_its_reports_and_everything_under_them(
 
     await conn.execute(sa.text("DELETE FROM cases WHERE id = :c"), {"c": case_id})
 
-    for table in ("reports", "findings", "conditions", "sign_offs", "analysis_runs"):
+    for table in ("reports", "findings", "review_conditions", "sign_offs", "analysis_runs"):
         assert (await conn.execute(sa.text(f"SELECT count(*) FROM {table}"))).scalar_one() == 0
 
 
@@ -182,7 +182,7 @@ async def test_a_condition_starts_pending_and_a_decision_needs_who_when_and_why(
     condition = (
         await conn.execute(
             sa.text(
-                "INSERT INTO conditions (report_id, text, priority, source) "
+                "INSERT INTO review_conditions (report_id, text, priority, source) "
                 "VALUES (:r, 'Document the 2,000.00 transfer', 'significant', 'agent') "
                 "RETURNING id"
             ),
@@ -191,15 +191,17 @@ async def test_a_condition_starts_pending_and_a_decision_needs_who_when_and_why(
     ).scalar_one()
     row = (
         await conn.execute(
-            sa.text("SELECT decision, edited_text, decided_by FROM conditions WHERE id = :c"),
+            sa.text(
+                "SELECT decision, edited_text, decided_by FROM review_conditions WHERE id = :c"
+            ),
             {"c": condition},
         )
     ).one()
     assert (row.decision, row.edited_text, row.decided_by) == ("pending", None, None)
 
     decide = (
-        "UPDATE conditions SET decision = :d, edited_text = :e, reason = :why, decided_by = :u, "
-        "decided_at = now() WHERE id = :c"
+        "UPDATE review_conditions SET decision = :d, edited_text = :e, reason = :why, "
+        "decided_by = :u, decided_at = now() WHERE id = :c"
     )
     # Accepted, edited (with the edit and a reason), rejected (with a reason): all recorded.
     for decision, edited, why in (
@@ -226,7 +228,9 @@ async def test_a_conditions_source_and_priority_are_closed_sets(
     conn: AsyncConnection, case_id: uuid.UUID
 ) -> None:
     report = await _report(conn, case_id)
-    insert = "INSERT INTO conditions (report_id, text, priority, source) VALUES (:r, 't', :p, :s)"
+    insert = (
+        "INSERT INTO review_conditions (report_id, text, priority, source) VALUES (:r, 't', :p, :s)"
+    )
     await conn.execute(sa.text(insert), {"r": report, "p": "attention", "s": "user"})
     await expect_db_error(conn, insert, r=report, p="urgent", s="agent")
     await expect_db_error(conn, insert, r=report, p="attention", s="robot")

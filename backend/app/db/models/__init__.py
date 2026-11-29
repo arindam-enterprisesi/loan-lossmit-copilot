@@ -40,7 +40,7 @@ from app.db.models.loans import (
     LoanSourceLink,
 )
 from app.db.models.parties import Party, PartyAddress, PartyIdentifier, Tenant
-from app.db.models.reports import AgentRun, Condition, Finding, Report, SignOff
+from app.db.models.reports import AgentRun, Finding, Report, ReviewCondition, SignOff
 from app.db.models.rules import LenderView, WaterfallResult
 from app.db.models.users import User
 
@@ -55,7 +55,6 @@ __all__ = [
     "CaseLoan",
     "CaseParticipant",
     "CompletenessResult",
-    "Condition",
     "ConfigVersion",
     "CreditInquiry",
     "CreditScore",
@@ -84,6 +83,7 @@ __all__ = [
     "PartyIdentifier",
     "ReconciliationResult",
     "Report",
+    "ReviewCondition",
     "SignOff",
     "Tenant",
     "Tradeline",

@@ -6,20 +6,32 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import MetaData, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 import app.db.models  # noqa: F401  (registers every table on Base.metadata and SapBase.metadata)
-from app.db.base import SAP_SCHEMA, Base, SapBase
+from app.db.base import NAMING_CONVENTION, SAP_SCHEMA, Base, SapBase
 from app.settings import get_settings
 
 config = context.config
 if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
+
+class _Metadatas(list[MetaData]):
+    """Both metadata objects, carrying the naming convention Alembic looks for on a single one.
+
+    Alembic reads ``target_metadata.naming_convention`` so that constraints made by ``op`` (the
+    CHECK of an ``sa.Enum``, say) get the same names as the models give them. A plain list has no
+    such attribute, and every enum CHECK would silently lose its ``ck_<table>_`` name.
+    """
+
+    naming_convention = NAMING_CONVENTION
+
+
 # Two metadata objects: the copilot's tables (public) and the SAP replica (schema ``sap``).
-target_metadata = [Base.metadata, SapBase.metadata]
+target_metadata = _Metadatas([Base.metadata, SapBase.metadata])
 _SCHEMAS = {None, SAP_SCHEMA}
 
 

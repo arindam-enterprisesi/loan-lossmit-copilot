@@ -64,7 +64,7 @@ def state(url: str) -> dict[str, Any]:
         ),
         "report_parts": query(
             url,
-            "SELECT (SELECT count(*) FROM findings), (SELECT count(*) FROM conditions), "
+            "SELECT (SELECT count(*) FROM findings), (SELECT count(*) FROM review_conditions), "
             "(SELECT count(*) FROM waterfall_results), (SELECT count(*) FROM lender_views), "
             "(SELECT count(*) FROM agent_runs), (SELECT count(*) FROM budget_lines)",
         ),
