@@ -71,7 +71,11 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 | `rag_chunks` | Passages with embeddings and full-text index | id, source_id, section_path, page, paragraph_ref, text, tsv (tsvector), embedding (vector(1024); size to be confirmed, see open questions), embedding_model | 5 | Arindam (shape), Abhay (migration) | D6 |
 | `guideline_questions` | Questions, answers, citations and feedback | id, user_id, case_id (nullable), question, source_set, answer (jsonb), retrieved_chunk_ids, removed_sentences, feedback (helpful, not_helpful, wrongly_cited) | 5 | Arindam (shape), Abhay (migration) | D6 |
 
-## 6. Deferred to phase 2
+## 6. SAP replica (Postgres schema `sap`)
+
+A copy of the SAP FS-CML mortgage tables, replicated from the SAP database held in Supabase by another AI project. They live in their own schema, keep SAP's (lower-cased) table and column names and composite keys, and have no foreign keys between them (SAP joins in the application). Only `app.services.sap_sync` writes to them; the copilot's own tables never replace them. Created from migration 0010; the tables arrive group by group in the migrations after it (see *Migrations by day*).
+
+## 7. Deferred to phase 2
 
 - `drafts` and `draft_versions` for Feature 9 letters (template version, sections, check results, approval).
 - Row-Level Security policies on every case-scoped table, keyed on `cases.tenant_id`.
@@ -87,6 +91,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | D6 (built) | 0008 Shared agent and rules tables | reports, findings, agent_runs, waterfall_results, lender_views, conditions, sign_offs, plus Arindam's guideline_sources, rag_chunks, guideline_questions | The contract PR (report, finding, condition and agent-run shapes) merged first |
 | D6 (built) | 0007 Feature tables | loan_scenarios, loan_records, transactions, obligations, budget_lines | 0005 (`analysis_runs`), 0006 |
 | D7 (built, migration 0009) | Credit tables | credit_scores, tradelines, credit_inquiries | Feature 4 kept (no decision to cut was recorded) |
+| SAP (built, migration 0010) | `sap` schema | none yet (the empty schema) | 0009 |
 
 ## Open questions
 

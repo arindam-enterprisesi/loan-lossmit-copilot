@@ -49,6 +49,8 @@ D1_TABLES = {
     "tradelines",
     "credit_inquiries",
 }
+# Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
+SAP_TABLES: set[str] = set()
 # loan_scenarios is keyed by its case, as docs/database-schema.md says, so it has no `id` column.
 NO_ID_COLUMN = {"loan_scenarios"}
 SEQUENCES = {"case_ref_lp_seq", "case_ref_lm_seq"}
@@ -60,6 +62,15 @@ async def test_only_the_expected_tables_exist(conn: AsyncConnection) -> None:
         sa.text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
     )
     assert {row[0] for row in result} == D1_TABLES | {"alembic_version"}
+
+
+async def test_sap_schema_exists_and_holds_only_the_sap_tables(conn: AsyncConnection) -> None:
+    schema = await conn.execute(
+        sa.text("SELECT 1 FROM information_schema.schemata WHERE schema_name = 'sap'")
+    )
+    assert schema.first() is not None
+    result = await conn.execute(sa.text("SELECT tablename FROM pg_tables WHERE schemaname = 'sap'"))
+    assert {row[0] for row in result} == SAP_TABLES
 
 
 async def test_extensions_installed(conn: AsyncConnection) -> None:
@@ -99,7 +110,7 @@ def test_models_match_migration(migrated_db_url: str) -> None:
     command.check(alembic_config(migrated_db_url))
 
 
-async def _objects(url: str) -> tuple[set[str], set[str], set[str]]:
+async def _objects(url: str) -> tuple[set[str], set[str], set[str], set[str], set[str]]:
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
@@ -110,7 +121,19 @@ async def _objects(url: str) -> tuple[set[str], set[str], set[str]]:
                 sa.text("SELECT proname FROM pg_proc WHERE proname = 'audit_events_block_mutation'")
             )
             sequences = await connection.execute(sa.text("SELECT sequencename FROM pg_sequences"))
-            return {r[0] for r in tables}, {r[0] for r in functions}, {r[0] for r in sequences}
+            sap_tables = await connection.execute(
+                sa.text("SELECT tablename FROM pg_tables WHERE schemaname = 'sap'")
+            )
+            schemas = await connection.execute(
+                sa.text("SELECT schema_name FROM information_schema.schemata")
+            )
+            return (
+                {r[0] for r in tables},
+                {r[0] for r in functions},
+                {r[0] for r in sequences},
+                {r[0] for r in sap_tables},
+                {r[0] for r in schemas},
+            )
     finally:
         await engine.dispose()
 
@@ -120,13 +143,17 @@ def test_downgrade_removes_everything_and_upgrade_repeats(fresh_db_url: str) -> 
     command.upgrade(config, "head")
     command.downgrade(config, "base")
 
-    tables, functions, sequences = asyncio.run(_objects(fresh_db_url))
+    tables, functions, sequences, sap_tables, schemas = asyncio.run(_objects(fresh_db_url))
     assert tables == {"alembic_version"}
     assert functions == set()
     assert not SEQUENCES & sequences
+    assert sap_tables == set()
+    assert "sap" not in schemas
 
     command.upgrade(config, "head")
-    tables, functions, sequences = asyncio.run(_objects(fresh_db_url))
+    tables, functions, sequences, sap_tables, schemas = asyncio.run(_objects(fresh_db_url))
     assert tables >= D1_TABLES
     assert functions == {"audit_events_block_mutation"}
     assert sequences >= SEQUENCES
+    assert sap_tables == SAP_TABLES
+    assert "sap" in schemas

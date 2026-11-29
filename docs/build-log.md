@@ -76,6 +76,19 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
 
 ## Entries
 
+### 2026-11-29, SAP replica and common mortgage layer: A1 (the `sap` schema)
+
+- Built: migration 0010 creates the empty `sap` Postgres schema. `app/db/base.py` gains `SapBase`
+  (metadata for schema `sap`); `app/db/migrations/env.py` now compares both metadata objects with
+  `include_schemas` and ignores any other schema. `tests/db/test_migration.py` has a `SAP_TABLES`
+  set next to `D1_TABLES`. The order of work: the SAP FS-CML tables, then the common
+  layer (parties, loans, links), then changes to existing tables, then reconciliation.
+- **Decision (from Abhay, 2026-11-29):** the whole program goes in one branch and one PR
+  (`feat/abhay/sap-schema-mapping`), as a series of small commits that each pass CI. This departs
+  from CLAUDE.md's "a DB migration goes in its own small PR, merged first". Status: Decision.
+- **Needs from others:** migration number 0010 is taken here. `docs/handover-abhay.md` expected
+  Arindam's guideline tables to be 0010; whichever lands second renumbers.
+
 ### 2026-11-24, D6 C6 to C8: review, guidelines, hardship reading and budget
 
 - Built: condition review and sign-off (`services/review_conditions.py`), the waterfall override
