@@ -103,6 +103,14 @@ class ReviewCondition(Base):
             name="edit_or_reject_has_reason",
         ),
         sa.Index("ix_review_conditions_report_id", "report_id"),
+        {
+            "comment": (
+                "Conditions found while reviewing a report (missing documents, review "
+                "requirements, suggested conditions) and the reviewer's decision on "
+                "each. Not SAP's contractual loan conditions: those are sap.vzzkoko, "
+                "sap.vzzkopo and sap.vzzkopa."
+            )
+        },
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()

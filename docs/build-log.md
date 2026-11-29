@@ -187,6 +187,10 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   new source value `sap_replica`. The existing text column `loan_id` keeps its meaning (the
   servicer's loan number), which is why the new column is not called `loan_id`. Existing rows
   stay `synthetic` with no link. Nothing writes `sap_replica` yet (D2).
+- C13 (migration 0028): comments only. `transactions` (bank statement lines read from borrower
+  documents) says it is not SAP's loan transaction data (`sap.vdbepp`, `sap.vdbepi`), and
+  `review_conditions` says it is not SAP's contractual conditions (`sap.vzzko*`). The comparison
+  doc says to keep `transactions` named as it is, so nothing is renamed.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

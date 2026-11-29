@@ -121,6 +121,13 @@ class Transaction(Base):
         sa.CheckConstraint("line_ref ~ '^p[0-9]+-L[0-9]+$'", name="line_ref_format"),
         sa.CheckConstraint("amount >= 0", name="amount_non_negative"),
         sa.Index("ix_transactions_document_id", "document_id"),
+        {
+            "comment": (
+                "Bank statement lines read from a borrower's uploaded documents, with a"
+                " label for each. Not SAP loan transactions: those are sap.vdbepp "
+                "(planned) and sap.vdbepi (posted)."
+            )
+        },
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
