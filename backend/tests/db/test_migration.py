@@ -60,6 +60,8 @@ D1_TABLES = {
     "loan_financial_snapshots",
     "case_loans",
     "case_participants",
+    # C4 (migration 0023): the relational form of analysis_runs.config_versions.
+    "analysis_run_config_versions",
     # C3 (migration 0022): the relational form of lender_views.calculation_ids.
     "lender_view_calculations",
     # Common layer (migration 0019): document links, sync events and reconciliation.
@@ -107,7 +109,7 @@ SAP_TABLES: set[str] = {
     "acdoca",
 }
 # loan_scenarios is keyed by its case, as docs/database-schema.md says, so it has no `id` column.
-NO_ID_COLUMN = {"loan_scenarios", "lender_view_calculations"}
+NO_ID_COLUMN = {"loan_scenarios", "lender_view_calculations", "analysis_run_config_versions"}
 SEQUENCES = {"case_ref_lp_seq", "case_ref_lm_seq"}
 
 

@@ -160,3 +160,28 @@ class CompletenessResult(Base):
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
     created_at: Mapped[datetime] = created_at_column()
+
+
+class AnalysisRunConfigVersion(Base):
+    """Which ``config_versions`` row a run used, one per kind: the relational form of the JSONB.
+
+    ``analysis_runs.config_versions`` (kind -> name, version, label, hash) is still what the API
+    returns. A trigger on ``analysis_runs`` keeps this table in step with it, matching each entry
+    to its ``config_versions`` row by kind, name, version and hash (an entry that matches no row,
+    such as the agents' settings, is not listed). The trigger goes when the JSONB does.
+    """
+
+    __tablename__ = "analysis_run_config_versions"
+    __table_args__ = (
+        sa.UniqueConstraint("run_id", "kind", name="uq_analysis_run_config_versions_kind"),
+        sa.Index("ix_analysis_run_config_versions_config_version_id", "config_version_id"),
+    )
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    config_version_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("config_versions.id", ondelete="RESTRICT"), primary_key=True
+    )
+    kind: Mapped[ConfigKind] = mapped_column(enum_type(ConfigKind, "kind"))
+    created_at: Mapped[datetime] = created_at_column()

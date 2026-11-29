@@ -10,6 +10,7 @@ from app.db.models import (  # noqa: F401  (the replicated SAP tables, schema ``
 )
 from app.db.models.analysis import (
     AnalysisRun,
+    AnalysisRunConfigVersion,
     Calculation,
     CompletenessResult,
     ConfigVersion,
@@ -47,6 +48,7 @@ from app.db.models.users import User
 __all__ = [
     "AgentRun",
     "AnalysisRun",
+    "AnalysisRunConfigVersion",
     "AppendOnlyError",
     "AuditEvent",
     "BudgetLine",

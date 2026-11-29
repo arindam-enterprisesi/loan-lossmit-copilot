@@ -153,6 +153,12 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   the table through `services/lender_views.link_calculations`; readers still use the array, which
   is dropped later. The doc's `guideline_questions` array is not built yet, so its junction comes
   with that table.
+- C4 (migration 0023): `analysis_run_config_versions` links each run to the `config_versions`
+  rows it used (one per kind, real foreign keys, RESTRICT so a used version is never deleted).
+  **Choice (flagged for review): expand only, kept in step by a trigger** on `analysis_runs`
+  rather than editing the eight places that set `config_versions`; entries that match no
+  recorded file (the agents' settings have no hash) are not listed. The trigger and the JSONB go
+  together later, when the services write this table themselves.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

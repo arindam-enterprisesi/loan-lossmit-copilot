@@ -41,6 +41,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 | Table | Purpose | Key columns | Feature | Owner | Due |
 |---|---|---|---|---|---|
 | `analysis_runs` | Parent row for every run of a feature | id, case_id, feature (income, assets, credit, hardship, underwriting, lm_recommendation, completeness), status, job_id, config_versions (jsonb), started_at, finished_at | 2 to 8 | Abhay | D4 |
+| `analysis_run_config_versions` | The relational form of `analysis_runs.config_versions`: which `config_versions` row a run used, one per kind, with real foreign keys (a version a run used cannot be deleted). A trigger on `analysis_runs` keeps it in step with the JSONB, matching each entry by kind, name, version and hash; an entry with no matching row, such as the agents' settings, is not listed | run_id, config_version_id (together the key), kind | 2 to 8 | Abhay | C4 (migration 0023) |
 | `calculations` | Every computed figure with its working ("Show working") | id, run_id, case_id, name, value, unit, formula, inputs (jsonb), working, evidence (jsonb) | 2, 3, 4, 7, 8 | Abhay | D4 |
 | `income_components` | Income by borrower, employer and component | id, run_id, borrower, employer, component (base, overtime, bonus, commission), current_period, ytd, monthly, included, exclusion_reason, original_included, original_exclusion_reason (what the system decided, kept when a person changes `included`), review_reason, calculation_id, updated_by, updated_at | 2 | Abhay | D4 (built) |
 | `transactions` | Bank statement lines with labels; one row per statement and line, not per run, so a later run never relabels a line a person changed | id, document_id, line_ref, account_last4, posted_on, description, amount (the size, never negative), direction (credit, debit), category (the 14 of Feature Design 3.5), counterparty, category_source (ai, user), original_category (what the system labelled, kept when a person reclassifies), needs_review, payroll_match_field_id, sourced, sourced_note, review_reason, updated_by, updated_at | 3 | Abhay | D6 (built, migration 0007) |
@@ -160,6 +161,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C4 (built, migration 0023) | `analysis_run_config_versions` (backfilled; kept in step by a trigger) | `analysis_run_config_versions` | 0022 |
 | C3 (built, migration 0022) | `lender_view_calculations` (backfilled from the array) | `lender_view_calculations` | 0021 |
 | C2 (built, migration 0021) | Rename `conditions` to `review_conditions` | no new tables | 0020 |
 | C1 (built, migration 0020) | Backfill `parties` and `case_participants` from `cases.borrower_names` | no new tables (data only) | 0019 |
