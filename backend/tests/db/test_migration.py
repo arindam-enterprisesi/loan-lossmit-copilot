@@ -60,6 +60,10 @@ D1_TABLES = {
     "loan_financial_snapshots",
     "case_loans",
     "case_participants",
+    # Common layer (migration 0019): document links, sync events and reconciliation.
+    "document_source_links",
+    "integration_events",
+    "reconciliation_results",
 }
 # Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
 SAP_TABLES: set[str] = {

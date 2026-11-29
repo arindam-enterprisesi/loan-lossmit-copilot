@@ -129,6 +129,11 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   type), not the doc's `NUMERIC(20,6)`, and `financial_type` is a closed list so a bare "amount"
   has no meaning; `case_participants.position` keeps the order of the old `borrower_names`.
   `cases.borrower_names` and `loan_records` are untouched until later steps.
+- B3 (migration 0019): `document_source_links`, `integration_events`, `reconciliation_results`.
+  **Choices not in the comparison doc (flagged for review):** `reconciliation_results` also has
+  `calculation_id` (the calculation holding the working, rule 1), `evidence` (rule 2) and
+  `review_reason`, and refuses `resolved`/`rejected` without a reviewer, a time and a reason;
+  `integration_events.error` holds the failure message (no document text).
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

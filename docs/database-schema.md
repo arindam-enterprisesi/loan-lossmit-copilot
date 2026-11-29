@@ -127,6 +127,10 @@ One canonical identity per borrower, loan and case, so SAP and the copilot talk 
 | `case_loans` | The loans a case is about. A loan can have many cases over time and a case several loans; one primary loan per case | id, case_id, loan_id, relationship_type (primary, related), effective_from, effective_to | Abhay | 0018 |
 | `case_participants` | The people in a case; replaces the free-text `cases.borrower_names` list (which stays until the services read this table) | id, case_id, party_id, participant_role (borrower, co_borrower, guarantor), is_primary, position | Abhay | 0018 |
 
+| `document_source_links` | Ties an uploaded document to the SAP record it concerns | id, document_id, source_system, source_table, source_record_key (jsonb), loan_id, case_id, document_type | Abhay | 0019 |
+| `integration_events` | One copy of a record between systems. `event_id` is unique, so a delivery that arrives twice is processed once. Holds keys and counts, never document or borrower text | id, source_system, target_system, entity_type, source_record_key, event_type (insert, update, delete), event_id, payload, processing_status (pending, processing, completed, failed), retry_count, error, processed_at | Abhay | 0019 |
+| `reconciliation_results` | An SAP value against a value the copilot read or calculated. Both stay; neither is overwritten. The difference is stored with its working, and a resolved or rejected one records who reviewed it, when and why (a record that a person looked, not a decision) | id, loan_id, case_id, calculation_id, entity_type, field_name, source_system, source_value, comparison_system, comparison_value, difference_details (jsonb `{value, working}`), evidence, reconciliation_status (pending, matched, mismatch, under_review, resolved, rejected), reviewed_by, reviewed_at, review_reason | Abhay | 0019 |
+
 Links to loans and parties are `ON DELETE RESTRICT`; links from a case are `CASCADE`, like the case's other children.
 
 ## 8. Deferred to phase 2
@@ -154,6 +158,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | SAP (built, migration 0016) | Finance | `t001`, `ska1`, `skb1`, `t012`, `t012k`, `bkpf`, `bseg`, `acdoca` | 0015 |
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
+| Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
 
 ## Open questions
 

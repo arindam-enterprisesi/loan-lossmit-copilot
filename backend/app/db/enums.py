@@ -353,3 +353,35 @@ class VerificationStatus(StrEnum):
     PENDING = "pending"
     VERIFIED = "verified"
     DISPUTED = "disputed"
+
+
+class IntegrationEventType(StrEnum):
+    """``integration_events.event_type``: what happened to the source record."""
+
+    INSERT = "insert"
+    UPDATE = "update"
+    DELETE = "delete"
+
+
+class ProcessingStatus(StrEnum):
+    """``integration_events.processing_status``."""
+
+    PENDING = "pending"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class ReconciliationStatus(StrEnum):
+    """``reconciliation_results.reconciliation_status``: where a SAP-versus-AI difference stands.
+
+    ``resolved`` and ``rejected`` record that a person reviewed the difference (who, when and
+    why). They are not decisions about the borrower or the loan.
+    """
+
+    PENDING = "pending"
+    MATCHED = "matched"
+    MISMATCH = "mismatch"
+    UNDER_REVIEW = "under_review"
+    RESOLVED = "resolved"
+    REJECTED = "rejected"

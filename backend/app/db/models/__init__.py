@@ -29,6 +29,7 @@ from app.db.models.features import (
 from app.db.models.fields import ExtractionRun, Field
 from app.db.models.flags import Flag
 from app.db.models.hardship import HardshipProfile
+from app.db.models.integration import DocumentSourceLink, IntegrationEvent, ReconciliationResult
 from app.db.models.jobs import Job
 from app.db.models.loans import (
     CaseLoan,
@@ -59,12 +60,14 @@ __all__ = [
     "CreditInquiry",
     "CreditScore",
     "Document",
+    "DocumentSourceLink",
     "ExtractionRun",
     "Field",
     "Finding",
     "Flag",
     "HardshipProfile",
     "IncomeComponent",
+    "IntegrationEvent",
     "Job",
     "LenderView",
     "Line",
@@ -79,6 +82,7 @@ __all__ = [
     "Party",
     "PartyAddress",
     "PartyIdentifier",
+    "ReconciliationResult",
     "Report",
     "SignOff",
     "Tenant",
