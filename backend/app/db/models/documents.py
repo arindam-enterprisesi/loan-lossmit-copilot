@@ -23,6 +23,8 @@ class Document(Base):
         # Not unique: the FSD warns about a duplicate upload ("Keep it anyway?", DI-W206); it
         # never blocks one.
         sa.Index("ix_documents_case_id_sha256", "case_id", "sha256"),
+        # What IS unique is the storage identity: every upload gets its own S3 key.
+        sa.UniqueConstraint("s3_key", name="uq_documents_s3_key"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()

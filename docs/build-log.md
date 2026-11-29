@@ -191,6 +191,11 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   documents) says it is not SAP's loan transaction data (`sap.vdbepp`, `sap.vdbepi`), and
   `review_conditions` says it is not SAP's contractual conditions (`sap.vzzko*`). The comparison
   doc says to keep `transactions` named as it is, so nothing is renamed.
+- C11 (migration 0029): `documents.s3_key` is now unique. **Departure from the comparison doc
+  (flagged for review):** the doc suggests a uniqueness rule against duplicate documents, but the
+  Document Intelligence design accepts a repeated file and flags it ("Keep it anyway?", DI-W206),
+  and the model says so ("Not unique"). So `(case_id, sha256)` stays non-unique, and what is
+  unique is the storage identity, which every upload already gets fresh.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

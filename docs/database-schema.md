@@ -164,6 +164,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C11 (built, migration 0029) | `documents.s3_key` is unique (the content hash deliberately is not) | no new tables | 0028 |
 | C13 (built, migration 0028) | Table comments on `transactions` and `review_conditions` (not SAP's look-alikes) | no new tables | 0027 |
 | C12 (built, migration 0027) | `loan_records.common_loan_id` and the `sap_replica` source | no new tables | 0026 |
 | C9 (built, migration 0026) | Indexes on 16 foreign keys that had none | no new tables | 0025 |
