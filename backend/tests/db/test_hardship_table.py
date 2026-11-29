@@ -45,7 +45,10 @@ async def _columns(conn: AsyncConnection) -> dict[str, sa.Row[tuple[str, str, st
         sa.text(
             "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
             "WHERE table_schema = 'public' AND table_name = 'hardship_profiles' "
-            "AND column_name <> 'tenant_id'"
+            ""
+            "AND column_name NOT IN ('tenant_id', 'source_system', 'source_table', "
+            "'source_record_key', 'verified_at', 'verified_by', "
+            "'confidence_score', 'record_version')"
         )
     )
     return {r.column_name: r for r in rows}

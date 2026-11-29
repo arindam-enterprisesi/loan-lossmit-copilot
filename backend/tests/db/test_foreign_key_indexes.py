@@ -19,6 +19,7 @@ ACTOR_COLUMNS = {
     "decided_by",
     "signed_by",
     "overridden_by",
+    "verified_by",
 }
 
 UNINDEXED = """

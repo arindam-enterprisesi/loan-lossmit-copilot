@@ -20,7 +20,8 @@ async def _columns(conn: AsyncConnection, table: str) -> set[str]:
     rows = await conn.execute(
         sa.text(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = :t AND column_name <> 'tenant_id'"
+            "WHERE table_schema = 'public' AND table_name = :t "
+            "AND column_name <> 'tenant_id'"
         ),
         {"t": table},
     )

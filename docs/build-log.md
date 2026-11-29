@@ -203,6 +203,14 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   `test_constraints` no longer says a tenant is "a plain uuid with no foreign key": that was the
   old design, changed at your request. **Not done:** Row-Level Security policies (D3) and moving
   a case to another tenant (its rows would have to move with it).
+- C8 (migration 0031): optional provenance columns (`source_system`, `source_table`,
+  `source_record_key`, `verified_at`, `verified_by`, `confidence_score`, `record_version`) on
+  `fields`, `transactions`, `income_components`, `obligations`, `credit_scores`, `tradelines`,
+  `credit_inquiries` and `loan_records`, through `models/_provenance.ProvenanceMixin`. **Honest
+  note (flagged for review):** nothing fills them yet; they are the place the SAP sync and the
+  review screens will write. `verified_by` and `verified_at` come as a pair and mean a person
+  looked, not that anything was decided. `verified_by` joins the "who did it" columns exempt from
+  the foreign key index rule.
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 from app.db.enums import Certainty, ReviewStatus
 from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._provenance import ProvenanceMixin, provenance_checks
 
 
 class ExtractionRun(Base):
@@ -50,9 +51,10 @@ class ExtractionRun(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Field(Base):
+class Field(ProvenanceMixin, Base):
     __tablename__ = "fields"
     __table_args__ = (
+        *provenance_checks(),
         sa.ForeignKeyConstraint(
             ["run_id", "document_id"],
             ["extraction_runs.id", "extraction_runs.document_id"],

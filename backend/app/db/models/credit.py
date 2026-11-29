@@ -24,13 +24,15 @@ from app.db.models._common import (
     tenant_id_column,
     uuid_pk,
 )
+from app.db.models._provenance import ProvenanceMixin, provenance_checks
 
 MONEY = sa.Numeric(14, 2)
 
 
-class CreditScore(Base):
+class CreditScore(ProvenanceMixin, Base):
     __tablename__ = "credit_scores"
     __table_args__ = (
+        *provenance_checks(),
         sa.CheckConstraint("score BETWEEN 300 AND 850", name="score_in_range"),
         sa.Index("ix_credit_scores_run_id", "run_id"),
     )
@@ -55,9 +57,10 @@ class CreditScore(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Tradeline(Base):
+class Tradeline(ProvenanceMixin, Base):
     __tablename__ = "tradelines"
     __table_args__ = (
+        *provenance_checks(),
         currency_check(),
         sa.CheckConstraint(
             "late_30 >= 0 AND late_60 >= 0 AND late_90 >= 0", name="late_counts_non_negative"
@@ -106,9 +109,10 @@ class Tradeline(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
-class CreditInquiry(Base):
+class CreditInquiry(ProvenanceMixin, Base):
     __tablename__ = "credit_inquiries"
     __table_args__ = (
+        *provenance_checks(),
         sa.UniqueConstraint("run_id", "position", name="uq_credit_inquiries_run_id_position"),
         sa.Index("ix_credit_inquiries_run_id", "run_id"),
     )

@@ -9,6 +9,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 - Every table with a money column also has `currency_code` (ISO 4217, three capital letters, default `USD`; `loan_financial_snapshots` has no default because a snapshot must say), checked by `tests/db/test_currency_codes.py`.
 - A status, type, kind or role column is either a VARCHAR with a CHECK (`enum_type`) or is listed, with its reason, as a deliberately open vocabulary in `tests/db/test_status_columns.py` (document types, source-system names and the like). A new such column cannot be added without choosing.
 - Every foreign key column is indexed, except the "who did it" columns that point at `users` (`created_by`, `updated_by`, `decided_by` ...): users are never deleted and nobody filters by them. `tests/db/test_foreign_key_indexes.py` enforces it.
+- Records that came from a document, a model or another system (`fields`, `transactions`, `income_components`, `obligations`, `credit_scores`, `tradelines`, `credit_inquiries`, `loan_records`) have optional provenance columns: `source_system`, `source_table`, `source_record_key` (jsonb), `verified_at` and `verified_by` (both or neither: a record that a person looked, not a decision), `confidence_score` (0 to 1) and `record_version` (from 1).
 - Nothing is overwritten: a correction keeps `original_value`, and every change also writes a row to `audit_events`.
 - Every analysis is stored as an `analysis_runs` row; "latest" means the newest run for that case and feature.
 - `cases.tenant_id` is a foreign key to `tenants`, and every table with a `case_id` (except the append-only `audit_events`) carries the same `tenant_id`, filled from the case by a trigger when a row is inserted, so Row-Level Security can be written against the row without a join. Tables that reach a case only through a parent (pages, lines, fields, findings ...) are scoped through that parent. The tenant is set when the case is created.
@@ -164,6 +165,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C8 (built, migration 0031) | Provenance columns on 8 source-derived tables | no new tables | 0030 |
 | C10 (built, migration 0030) | `tenant_id` (foreign key, indexed) on 19 case-scoped tables, filled from the case | no new tables | 0029 |
 | C11 (built, migration 0029) | `documents.s3_key` is unique (the content hash deliberately is not) | no new tables | 0028 |
 | C13 (built, migration 0028) | Table comments on `transactions` and `review_conditions` (not SAP's look-alikes) | no new tables | 0027 |

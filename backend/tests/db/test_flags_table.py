@@ -35,7 +35,10 @@ async def test_flags_has_the_schema_docs_columns(conn: AsyncConnection) -> None:
         sa.text(
             "SELECT column_name FROM information_schema.columns "
             "WHERE table_schema = 'public' AND table_name = 'flags' "
-            "AND column_name <> 'tenant_id'"
+            ""
+            "AND column_name NOT IN ('tenant_id', 'source_system', 'source_table', "
+            "'source_record_key', 'verified_at', 'verified_by', "
+            "'confidence_score', 'record_version')"
         )
     )
     names = {r[0] for r in rows}

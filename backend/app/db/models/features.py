@@ -36,6 +36,7 @@ from app.db.models._common import (
     tenant_id_column,
     uuid_pk,
 )
+from app.db.models._provenance import ProvenanceMixin, provenance_checks
 
 MONEY = sa.Numeric(14, 2)
 
@@ -73,11 +74,12 @@ class LoanScenario(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
-class LoanRecord(Base):
+class LoanRecord(ProvenanceMixin, Base):
     """The simulated servicing record of a loss-mitigation case (Feature Design 7.3)."""
 
     __tablename__ = "loan_records"
     __table_args__ = (
+        *provenance_checks(),
         currency_check(),
         sa.UniqueConstraint("case_id", name="uq_loan_records_case_id"),
         sa.CheckConstraint("months_delinquent >= 0", name="months_delinquent_non_negative"),
@@ -110,7 +112,7 @@ class LoanRecord(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Transaction(Base):
+class Transaction(ProvenanceMixin, Base):
     """One line of a bank statement, with the label it was given (Feature Design 3.5).
 
     Keyed by the statement and the line, not by a run: the labels are what a reviewer sees and
@@ -119,6 +121,7 @@ class Transaction(Base):
 
     __tablename__ = "transactions"
     __table_args__ = (
+        *provenance_checks(),
         currency_check(),
         sa.UniqueConstraint("document_id", "line_ref", name="uq_transactions_document_id_line_ref"),
         sa.CheckConstraint("line_ref ~ '^p[0-9]+-L[0-9]+$'", name="line_ref_format"),
@@ -175,11 +178,12 @@ class Transaction(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Obligation(Base):
+class Obligation(ProvenanceMixin, Base):
     """A recurring debt found in the bank statements, the credit report or both."""
 
     __tablename__ = "obligations"
     __table_args__ = (
+        *provenance_checks(),
         currency_check(),
         sa.CheckConstraint("monthly_payment >= 0", name="monthly_payment_non_negative"),
         sa.Index("ix_obligations_run_id", "run_id"),

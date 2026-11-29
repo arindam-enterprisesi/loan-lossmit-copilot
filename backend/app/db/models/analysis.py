@@ -38,6 +38,7 @@ from app.db.models._common import (
     tenant_id_column,
     uuid_pk,
 )
+from app.db.models._provenance import ProvenanceMixin, provenance_checks
 
 
 class ConfigVersion(Base):
@@ -118,9 +119,10 @@ class Calculation(Base):
     created_at: Mapped[datetime] = created_at_column()
 
 
-class IncomeComponent(Base):
+class IncomeComponent(ProvenanceMixin, Base):
     __tablename__ = "income_components"
     __table_args__ = (
+        *provenance_checks(),
         currency_check(),
         # Excluding a component always carries its reason (Feature Design 2.2 step 4).
         sa.CheckConstraint("included OR exclusion_reason IS NOT NULL", name="excluded_has_reason"),

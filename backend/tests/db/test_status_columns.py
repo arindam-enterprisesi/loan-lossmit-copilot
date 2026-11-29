@@ -66,6 +66,21 @@ OPEN = {
 }
 
 
+# The provenance columns (migration 0031) on the source-derived tables.
+for _table in (
+    "fields",
+    "transactions",
+    "income_components",
+    "obligations",
+    "credit_scores",
+    "tradelines",
+    "credit_inquiries",
+    "loan_records",
+):
+    OPEN[f"{_table}.source_system"] = "an SAP instance, a document reader or 'copilot'"
+    OPEN[f"{_table}.source_table"] = "a table of the source system"
+
+
 async def test_every_status_or_type_column_has_a_check_or_a_reason_to_be_open(
     conn: AsyncConnection,
 ) -> None:
