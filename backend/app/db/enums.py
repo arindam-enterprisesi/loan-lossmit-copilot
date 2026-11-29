@@ -178,9 +178,14 @@ class ObligationSource(StrEnum):
 
 
 class LoanRecordSource(StrEnum):
-    """``loan_records.source``. The servicing record is simulated, never real."""
+    """``loan_records.source``: where the servicing record came from.
+
+    ``synthetic`` is the simulated demo record. ``sap_replica`` is a record built from the
+    replicated SAP FS-CML tables (schema ``sap``) and linked to its canonical loan.
+    """
 
     SYNTHETIC = "synthetic"
+    SAP_REPLICA = "sap_replica"
 
 
 class ReportKind(StrEnum):

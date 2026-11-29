@@ -52,7 +52,9 @@ async def test_the_tables_have_the_schema_docs_columns(conn: AsyncConnection) ->
         "id case_id loan_id investor unpaid_balance monthly_payment principal_interest escrow "
         "next_due_date months_delinquent arrears_amount source created_at"
     )
-    assert await _columns(conn, "loan_records") - {"currency_code"} == set(record.split())
+    assert await _columns(conn, "loan_records") - {"currency_code", "common_loan_id"} == set(
+        record.split()
+    )
 
 
 async def test_transactions_have_the_docs_columns_and_the_ones_that_keep_the_original(

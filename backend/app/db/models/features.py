@@ -84,7 +84,12 @@ class LoanRecord(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    # The servicer's own loan number, as text. Not a key: ``common_loan_id`` is the link.
     loan_id: Mapped[str] = mapped_column(sa.String(64))
+    # The canonical loan this record describes (the SAP loan and this record both point at it).
+    common_loan_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("loans.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     investor: Mapped[str] = mapped_column(sa.Text)
     unpaid_balance: Mapped[Decimal] = mapped_column(MONEY)
     monthly_payment: Mapped[Decimal] = mapped_column(MONEY)

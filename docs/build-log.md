@@ -183,6 +183,10 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   columns pointing at `users` (`created_by`, `updated_by`, `decided_by` ...) stay unindexed on
   purpose (users are never deleted, nobody filters by them); the rule is "the first column of
   every foreign key leads an index", enforced by `tests/db/test_foreign_key_indexes.py`.
+- C12 (migration 0027): `loan_records.common_loan_id` (nullable FK to `loans`, RESTRICT) and a
+  new source value `sap_replica`. The existing text column `loan_id` keeps its meaning (the
+  servicer's loan number), which is why the new column is not called `loan_id`. Existing rows
+  stay `synthetic` with no link. Nothing writes `sap_replica` yet (D2).
 - **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
   `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
   once the replica's real column definitions are checked (plan risk 1).

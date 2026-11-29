@@ -10,7 +10,7 @@ decision, every setting lives in `backend/config` with a version and a label.
 ```bash
 cp .env.example .env              # add provider keys; S3_BUCKET + AWS credentials to upload documents
 make up                           # docker compose up -d --build   (on Windows: winget install GnuWin32.Make)
-make migrate                      # docker compose exec api alembic upgrade head   (0001 to 0026)
+make migrate                      # docker compose exec api alembic upgrade head   (0001 to 0027)
 make data                         # cd backend && uv run python ../data/synthetic/generate.py
 make reset-demo ARGS="--upload --fake-reader"   # or ARGS=  to seed with no documents and no S3
 ```

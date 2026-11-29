@@ -30,7 +30,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 |---|---|---|---|---|---|
 | `cases` | One borrower scenario | id, tenant_id, case_ref (LP-0001, LM-0001), pillar (loan_processing, loss_mitigation), borrower_names (jsonb), employment_type, reference_date, status, created_by | 1 | Abhay | D1 |
 | `loan_scenarios` | Sample loan entered by hand (Pillar 1) | case_id (PK, FK), purpose, occupancy, property_value, loan_amount, proposed_housing_payment, funds_to_close, created_by, updated_by, updated_at (a new entry replaces it; the old values go in the audit event) | 3 | Abhay | D6 (built, migration 0007) |
-| `loan_records` | Simulated servicing record (Pillar 2) | id, case_id (FK, one per case), loan_id, investor, unpaid_balance, monthly_payment, principal_interest, escrow, next_due_date, months_delinquent, arrears_amount, source = synthetic | 7, 8 | Abhay | D6 (built, migration 0007) |
+| `loan_records` | Simulated servicing record (Pillar 2), or one built from the SAP replica (`source` = `sap_replica`) | id, case_id (FK, one per case), loan_id (the servicer's loan number, text), common_loan_id (FK to `loans`, nullable), investor, unpaid_balance, monthly_payment, principal_interest, escrow, next_due_date, months_delinquent, arrears_amount, source = synthetic | 7, 8 | Abhay | D6 (built, migration 0007) |
 | `documents` | One uploaded file | id, case_id, s3_key, sha256, mime, size_bytes, page_count, doc_type, doc_type_certainty, doc_type_source (ai, user), borrower, period_start, period_end, status, summary | 1 | Abhay | D1 |
 | `pages` | One page image | id, document_id, page_no, image_s3_key, width, height, read_by (text_layer, tesseract), printed_page_label | 1 | Abhay | D1 |
 | `lines` | Numbered text lines, the anchor for all evidence | id, document_id, page_id, line_ref (p1-L31), text, bbox (jsonb), confidence | 1 | Abhay | D1 |
@@ -164,6 +164,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| C12 (built, migration 0027) | `loan_records.common_loan_id` and the `sap_replica` source | no new tables | 0026 |
 | C9 (built, migration 0026) | Indexes on 16 foreign keys that had none | no new tables | 0025 |
 | C6 (built, migration 0025) | `currency_code` on the eight tables with money columns | no new tables | 0024 |
 | C5 (built, migration 0024) | Subject foreign keys on `flags` | no new tables | 0023 |
