@@ -1,9 +1,9 @@
 # LLM provider and model per task. Switch a task's provider here; no code change needed.
 # Read by app/llm/config.py. Every result records the provider and model it used.
-version: "2026-11-25.1"
+version: "2026-11-30.1"
 label: illustrative
 
-default_provider: anthropic
+default_provider: bedrock
 max_tokens: 16000
 
 providers:

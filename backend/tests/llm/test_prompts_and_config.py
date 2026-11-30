@@ -66,6 +66,6 @@ def test_repo_prompts_and_config_load() -> None:
     for provider in config.providers:
         config.for_task("classify", provider=provider)  # every provider resolves
     classify = config.for_task("classify")
-    assert classify.provider == "anthropic"
+    assert classify.provider == "bedrock"
     assert classify.options["effort"] == "low"
     assert config.embeddings is not None
