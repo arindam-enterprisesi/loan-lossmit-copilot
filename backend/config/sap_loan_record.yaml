@@ -1,0 +1,45 @@
+# How a loss mitigation case's servicing record is worked out from the SAP replica
+# (services/sap_sync/loan_record.py). Invented for the demo: not any servicer's own method.
+#
+# The replica holds, for each loan, its posted disbursement and its conditions (the monthly payment
+# and the first installment date). It holds no installments, payments, dunning or escrow, so the
+# record is built from what is there and says so rather than guessing the rest.
+#
+# Every setting carries a label and a source (CLAUDE.md rule 4). Numbers are quoted strings so YAML
+# never turns them into floats (rule 1). Bump `version` whenever a value changes.
+
+version: "2026-11-30"
+label: illustrative
+source: "Derived for the demo from the FS-CML flow types in the SAP data model; flow type codes are placeholders for the customer's own customizing."
+
+# Posted flow types that put the loan's money out (the disbursement). Their sum is what was lent.
+disbursement_flow_types:
+  value: ["ZDSB"]
+  label: illustrative
+  source: "SAP data model sample: ZDSB is the disbursement flow type (a placeholder)."
+
+# Posted flow types that repay principal. Their sum is taken off the disbursed amount.
+principal_repayment_flow_types:
+  value: ["ZPRN"]
+  label: illustrative
+  source: "SAP data model sample: ZPRN is the principal repayment flow type (a placeholder)."
+
+# Planned flow types that are installments due (interest and principal). A planned record of one of
+# these types that is past due and not yet posted is an installment that has not been paid.
+installment_flow_types:
+  value: ["ZINT", "ZPRN"]
+  label: illustrative
+  source: "SAP data model sample: ZINT interest and ZPRN principal (placeholders)."
+
+# The replica holds no escrow figure, so none is taken from it. The whole payment is then principal
+# and interest.
+escrow_amount:
+  value: "0.00"
+  label: illustrative
+  source: "Not held in the SAP replica; set it here if a loan's payment includes escrow."
+
+# The replica holds no investor name (its portfolio and product fields are empty).
+investor_label:
+  value: "Not held in the SAP replica"
+  label: illustrative
+  source: "No investor field is filled in the replica."

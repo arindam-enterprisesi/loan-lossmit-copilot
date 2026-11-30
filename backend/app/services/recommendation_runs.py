@@ -33,6 +33,7 @@ from app.db.enums import (
     AnalysisFeature,
     AnalysisStatus,
     JobStatus,
+    LoanRecordSource,
     WaterfallOption,
     WaterfallStatus,
 )
@@ -90,7 +91,11 @@ def _from_record(record: LoanRecord | None, column: str) -> Fact | None:
     evidence: Evidence = {
         "loan_record_id": str(record.id),
         "field": column,
-        "label": "simulated servicing record",
+        "label": (
+            "simulated servicing record"
+            if record.source is LoanRecordSource.SYNTHETIC
+            else "servicing record built from the SAP replica"
+        ),
     }
     return Fact(value, (evidence,))
 
