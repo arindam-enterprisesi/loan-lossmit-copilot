@@ -8,6 +8,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 - Money is `NUMERIC(14,2)` and ratios `NUMERIC(9,6)`; never floats. One exception: `calculations.value` is `NUMERIC(20,6)`, because one column holds money, ratios and counts and must not round early; its `unit` says which, and screens round for display.
 - Every table with a money column also has `currency_code` (ISO 4217, three capital letters, default `USD`; `loan_financial_snapshots` has no default because a snapshot must say), checked by `tests/db/test_currency_codes.py`.
 - A status, type, kind or role column is either a VARCHAR with a CHECK (`enum_type`) or is listed, with its reason, as a deliberately open vocabulary in `tests/db/test_status_columns.py` (document types, source-system names and the like). A new such column cannot be added without choosing.
+- Row-Level Security (migration 0032): the 22 tables with a `tenant_id` (`cases`, `parties`, `loans` and the 19 case-scoped tables) have one forced policy, `tenant_isolation`. A row is visible and writable when no tenant is set for the transaction (jobs, the seed, tests, a user with no tenant), when it belongs to no tenant, or when its tenant is the transaction's. The tenant is the per-transaction setting `app.tenant_id`, set from the login token's `tid` claim at the start of every transaction (`app/db/tenant.py`), so a pooled connection never carries it over. `users.tenant_id` says which tenant a person belongs to. Postgres lets a superuser or `BYPASSRLS` role skip policies, so the API logs at startup whether its role does.
 - Every foreign key column is indexed, except the "who did it" columns that point at `users` (`created_by`, `updated_by`, `decided_by` ...): users are never deleted and nobody filters by them. `tests/db/test_foreign_key_indexes.py` enforces it.
 - Records that came from a document, a model or another system (`fields`, `transactions`, `income_components`, `obligations`, `credit_scores`, `tradelines`, `credit_inquiries`, `loan_records`) have optional provenance columns: `source_system`, `source_table`, `source_record_key` (jsonb), `verified_at` and `verified_by` (both or neither: a record that a person looked, not a decision), `confidence_score` (0 to 1) and `record_version` (from 1).
 - Nothing is overwritten: a correction keeps `original_value`, and every change also writes a row to `audit_events`.
@@ -142,7 +143,7 @@ Links to loans and parties are `ON DELETE RESTRICT`; links from a case are `CASC
 ## 8. Deferred to phase 2
 
 - `drafts` and `draft_versions` for Feature 9 letters (template version, sections, check results, approval).
-- Row-Level Security policies on every case-scoped table, keyed on `tenant_id` (the column and its trigger exist since migration 0030; the policies and the way the app tells the database which tenant is asking do not).
+- Nothing from phase 2 is deferred for tenants any more: Row-Level Security is built (migration 0032, see conventions).
 
 ## Migrations by day
 
@@ -165,6 +166,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0017) | Parties | `tenants`, `parties`, `party_identifiers`, `party_addresses` | 0016 |
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
+| D3 (built, migration 0032) | Row-Level Security by tenant; `users.tenant_id` | no new tables | 0031 |
 | C8 (built, migration 0031) | Provenance columns on 8 source-derived tables | no new tables | 0030 |
 | C10 (built, migration 0030) | `tenant_id` (foreign key, indexed) on 19 case-scoped tables, filled from the case | no new tables | 0029 |
 | C11 (built, migration 0029) | `documents.s3_key` is unique (the content hash deliberately is not) | no new tables | 0028 |

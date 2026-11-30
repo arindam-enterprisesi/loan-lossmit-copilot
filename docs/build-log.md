@@ -76,6 +76,86 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
 
 ## Entries
 
+### 2026-11-30, B4 link step, D2 servicing record from SAP, D3 Row-Level Security
+
+- **B4 link step** (`services/sap_sync/mapper.py`; the same command now copies then links):
+  100 parties, 100 addresses, 100 loans, 100 loan parties and 400 snapshots from the copied rows.
+  Partners are keyed by SAP client and number, loans by the whole SAP key (`sarchiv` too), a loan's
+  partners are found through its contract number, and the loan's main borrower is its primary party.
+  It only adds: what exists is never overwritten, a rerun does nothing, nothing is written to
+  schema `sap`. **Choices (flagged for review):** snapshots hold only figures SAP stores itself
+  (commitment from `vdarl`; original, current and the monthly payment from the newest `vzzkoko`
+  version) and are rounded half up to the cent; one snapshot per figure per day and none when SAP's
+  value is unchanged; a contract number under two company codes stays two loans and its partner
+  rows (which carry no company code) are skipped rather than guessed. Tests:
+  `tests/db/test_sap_mapper.py`, and `tests/db/test_sap_write_isolation.py` (only `sap_sync` may
+  touch schema `sap`).
+- **D2 servicing record from SAP** (`services/sap_sync/loan_record.py`, `config/sap_loan_record.yaml`,
+  `python -m app.services.sap_sync.build_record CONTRACT [--case LM-0001]`): balance = disbursed less
+  principal repaid, payment = the newest condition's amount, arrears and months delinquent from
+  planned installments that are past due and unposted, next due date from the earliest unposted
+  installment or the condition's first date rolled monthly; each with its working, stored with the
+  record's provenance (`source = sap_replica`). **Found:** the replica holds only each loan's
+  disbursement (flow type ZDSB, 2026-11-01) and its conditions: no installments, payments, dunning
+  or escrow. So the record is built honestly from that, and the derivation REFUSES (rather than
+  reporting zero arrears) once an installment is due by the condition but SAP holds no installment
+  or payment records. Today (2026-11-30) nothing is due yet, so every loan builds with 0 arrears.
+  **Choices (flagged for review):** the flow type codes, escrow 0.00 and the investor text ("Not
+  held in the SAP replica") are config values labelled illustrative; a simulated record is never
+  replaced silently (the case must have it removed first); a case with another primary loan is
+  refused; a refresh bumps `record_version` and keeps the earlier values in the audit event. The
+  recommendation's evidence says which kind of record it read. Tests:
+  `tests/golden/test_sap_loan_record_golden.py` (the data model's sample loan: 299,728.80 after
+  installment 1), `tests/db/test_sap_loan_record.py`.
+- **D3 Row-Level Security** (migration 0032, `app/db/tenant.py`): one forced policy on the 22
+  tenant tables; the tenant comes from the login token's `tid` claim (`users.tenant_id`) and is set
+  at the start of every transaction, so it cannot leak through a pooled connection. With no tenant
+  set, or a row with no tenant, nothing is filtered, so nothing changes today. **Important
+  (flagged):** Postgres lets a superuser or BYPASSRLS role skip policies, and the dev database's
+  role is a superuser, so RLS is NOT in force there; the API logs this at startup. Connect the API
+  with an ordinary role for isolation to apply. Tests: `tests/db/test_row_level_security.py` switch
+  to an ordinary role inside the test's transaction. **Not done:** a way to assign tenants to users
+  or cases (no screen or endpoint; by hand in the database), and background jobs run unscoped.
+
+### 2026-11-30, SAP replica: connection through Supabase's REST API (start of B4)
+
+- Built `services/sap_sync/connection.py` and `check.py`, `SUPABASE_URL`, `PUBLISHABLE_KEY` and
+  `SUPABASE_SCHEMA` in `settings.py` and `.env.example`, and a startup line in `main.py`'s
+  lifespan. The API logs one console line saying whether the replica is connected; a failed check
+  never stops the API. `uv run python -m app.services.sap_sync.check` prints the full per-table
+  report and compares each table's column names with `data/sap/spec`. Tests:
+  `tests/services/test_sap_connection.py` (fake HTTP server, no network).
+- **Choice (flagged for review):** the replica is read through Supabase's REST API with the
+  publishable key (sent in the `apikey` header only; it is not a JWT), not through a Postgres
+  connection string, because the publishable key is what exists. The key is never logged or printed;
+  logs hold the host, table names and counts only.
+- **Found (after the project owner added a read policy for the anon role):** 30 of 30 SAP tables
+  are readable with the publishable key, 100 rows each (3,000 in all), in schema `public` (the only
+  schema the API exposes besides `graphql_public`), under the lower-case names the specs use.
+  Every column matches the specs (no extra, no other missing, no odd types, `VDBOBEPP` included)
+  except the SAP client column (`mandt`, `client` or `rclnt`), which 29 tables lack: the replica
+  was taken from one SAP client. The key columns are unique and non-null in all 30 tables without
+  it. **Choice to make (flagged for review):** the loader supplies the client itself, so
+  `sap.*.mandt` and `loan_source_links.sap_client` need a value; the PDF's samples use `100`, but
+  the replica does not say, so it is an assumption until the owner confirms the client.
+- **Copy step built and run** (`services/sap_sync/loader.py`, `load.py`;
+  `uv run python -m app.services.sap_sync.load [TABLE ...]`). All 30 tables, 3,000 rows, copied
+  into schema `sap` of the dev database (`alembic upgrade head` first; the dev database was at
+  0009). Each table is one transaction (a failure leaves it untouched) and one
+  `integration_events` row whose id carries a hash of the rows read, so a rerun with unchanged data
+  copies nothing (checked: 0 copied, 30 unchanged). Types: dates and times converted, amounts exact
+  `Decimal` (JSON parsed with `parse_float=Decimal`, not float), text and zero-padded codes kept as
+  text. The client column is filled with `SAP_CLIENT` (default `100`, confirmed by Abhay
+  2026-11-30; the replica does not hold it). The copy only adds and updates: a row deleted at the
+  source stays in `sap` until removed on purpose. Tests: `tests/db/test_sap_loader.py` (fake REST
+  server), `tests/db/test_sap_write_isolation.py` (only `sap_sync` may write schema `sap`).
+- **Joins checked on the copied data (counts):** every `vdarl.rdarnehm` and `vdgpo.partnr` is in
+  `but000` (100/100); `vdbepp`, `vdbeki`, `vdzv` and `vzzkoko` all reach `vdarl` through the contract
+  number (100/100); `but020` reaches `adrc` and `vdbepi` reaches `vdbeki` (100/100). **Resolved the
+  PDF's open question:** `vdgpo.sobjekt` equals `vdarl.ranl` (100/100), not `vdarl.sobjekt` (0/100),
+  so a loan's partners are found through the contract number. The replica holds 100 loans with 100
+  distinct main borrowers.
+
 ### 2026-11-29, SAP replica and common mortgage layer: A1 (the `sap` schema)
 
 - Built: migration 0010 creates the empty `sap` Postgres schema. `app/db/base.py` gains `SapBase`
