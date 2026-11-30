@@ -24,7 +24,9 @@ from app.api.routers import (
     lm_recommendation,
     underwriting,
 )
+from app.db.tenant import log_rls_status
 from app.services.queue import close_queue
+from app.services.sap_sync.connection import log_startup_check
 from app.settings import get_settings
 
 API_PREFIX = "/api/v1"
@@ -51,6 +53,8 @@ def install_cors(app: FastAPI, origins: list[str]) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    await log_startup_check()  # one console line: is the SAP replica connected? (never fatal)
+    await log_rls_status()  # and one: is tenant isolation really in force? (never fatal)
     yield
     await close_queue()  # the job queue's Redis connection is opened on first use
 

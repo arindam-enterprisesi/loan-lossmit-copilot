@@ -37,6 +37,17 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://copilot:copilot@localhost:5432/copilot"
     redis_url: str = "redis://localhost:6379/0"
 
+    # The replicated SAP FS-CML database held in another project's Supabase. It is read through
+    # Supabase's REST API with the project's publishable (anon) key, which only reads what the
+    # project's Row-Level Security allows. Unset means "no replica": nothing else changes.
+    supabase_url: str | None = None
+    publishable_key: SecretStr | None = None
+    # The Postgres schema the SAP tables are exposed in (sent as the Accept-Profile header).
+    supabase_schema: str = "public"
+    # The SAP client (MANDT) of the replica. A replica taken from one client leaves the column out,
+    # so the loader fills it with this value. Three digits, as SAP writes it.
+    sap_client: str = Field(default="100", pattern=r"^\d{3}$")
+
     # Which reader the document pipeline uses for classify and extract. "auto" uses the real LLM
     # task when app.llm provides it and the rule-based fake when it does not (per task, and the
     # worker logs which); "fake" forces the fake (offline development, tests).
@@ -72,6 +83,28 @@ class Settings(BaseSettings):
         if any(part.strip() == "*" for part in value.split(",")):
             raise ValueError("CORS_ORIGINS must list origins; a wildcard is not allowed")
         return value
+
+    @field_validator("supabase_url", "publishable_key", mode="before")
+    @classmethod
+    def _blank_replica_setting_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("supabase_url")
+    @classmethod
+    def _replica_url_shape(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().rstrip("/")
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("SUPABASE_URL must start with https:// (the project URL)")
+        # Pasting the REST address instead of the project URL is a common slip.
+        return value.removesuffix("/rest/v1")
+
+    @property
+    def replica_configured(self) -> bool:
+        return self.supabase_url is not None and self.publishable_key is not None
 
     @field_validator("aws_profile", "aws_region", mode="before")
     @classmethod
