@@ -44,7 +44,12 @@ async def login(
     if user is None or not password_ok:
         raise ApiError(401, "invalid_credentials", "Incorrect username or password")
 
-    current = CurrentUser(id=str(user.id), name=user.name, role=user.role)
+    current = CurrentUser(
+        id=str(user.id),
+        name=user.name,
+        role=user.role,
+        tenant_id=str(user.tenant_id) if user.tenant_id else None,
+    )
     return LoginResponse(
         access_token=create_access_token(current),
         expires_in=get_auth_config().access_token_minutes * 60,
