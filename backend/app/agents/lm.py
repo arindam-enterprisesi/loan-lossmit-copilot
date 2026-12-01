@@ -2,6 +2,7 @@
 
     report = await run_lm_agents(session, run)                         # on a waterfall run
     report = await run_lm_agents(session, run, rerun=AgentName.WRITER)  # one agent again
+    report = await run_lm_agents(session, run, resume=True)            # a stopped run, carried on
 
 The rules (``services.recommendation_runs``) decide every condition's status and compute the lender
 view; the agents only explain them. The Researcher takes each reached option's rule passage from
@@ -13,6 +14,7 @@ waterfall and its report together.
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 import sqlalchemy as sa
@@ -21,15 +23,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.dossier import LM_FEATURES, Dossier, build_dossier
 from app.agents.findings import build_findings
+from app.agents.graph import AgentContext, GraphState, ProgressFn, run_graph
 from app.agents.workflow import (
     NOT_AVAILABLE,
     DraftSpec,
     Question,
-    WorkflowState,
-    _logged,
     render_guidance,
     research,
-    write_and_check,
 )
 from app.db.enums import AgentName, AgentRunStatus, ReportKind, Role
 from app.db.models import AgentRun, AnalysisRun, Report
@@ -105,15 +105,18 @@ async def run_lm_agents(
     run: AnalysisRun,
     *,
     rerun: AgentName | None = None,
+    resume: bool = False,
     config: AgentsConfig | None = None,
     gateway: Gateway | None = None,
     store: RagStore | None = None,
+    progress: ProgressFn | None = None,
 ) -> Report:
-    """Write the next report version on this waterfall run. Flushes; the caller commits."""
+    """Write the next report version on this waterfall run (or carry a stopped run on from its
+    last checkpoint with ``resume``). Flushes; the caller commits."""
     config = config or get_agents_config()
     store = store or get_rag_store()
     previous: dict[str, dict[str, Any]] = {}
-    if rerun is not None:
+    if rerun is not None and not resume:
         rows = (
             await session.execute(
                 sa.select(AgentRun)
@@ -132,7 +135,8 @@ async def run_lm_agents(
     hardship = await hardship_runs.latest(session, run.case_id)
     hardship_text = render_hardship(hardship.profile if hardship else None)
     case_facts = await facts_for_case(session, Role.LM_SPECIALIST, run.case_id)
-    state = WorkflowState()
+    dossier_text = dossier.render()
+    case = f"{dossier.case_ref}: {dossier.borrower}"
 
     async def researcher() -> tuple[dict[str, Any], dict[str, Any]]:
         found, info = await research(
@@ -145,72 +149,74 @@ async def run_lm_agents(
         found["references"] = rule_references(store, rule_passages) + found["references"]
         return found, info
 
-    if rerun in (None, AgentName.RESEARCHER) or "researcher" not in previous:
-        state.research = await _logged(session, run, AgentName.RESEARCHER, researcher, state)
-    else:
-        state.research = previous["researcher"]
+    def make_spec(research_output: dict[str, Any] | None) -> DraftSpec:
+        guidance = render_guidance(research_output)
 
-    guidance = render_guidance(state.research)
-    dossier_text = dossier.render()
-    case = f"{dossier.case_ref}: {dossier.borrower}"
+        def variables(fixes: str) -> dict[str, Any]:
+            return {
+                "case": case,
+                "dossier": dossier_text,
+                "waterfall": waterfall_text,
+                "hardship": hardship_text,
+                "guidance": guidance,
+                "fixes": fixes,
+            }
 
-    def variables(fixes: str) -> dict[str, Any]:
-        return {
-            "case": case,
-            "dossier": dossier_text,
-            "waterfall": waterfall_text,
-            "hardship": hardship_text,
-            "guidance": guidance,
-            "fixes": fixes,
-        }
+        return DraftSpec(
+            task="lm_writer",
+            prompt_id="lm-writer@1",
+            output_model=LmDraft,
+            variables=variables,
+            evidence=(
+                f"{dossier_text}\n\nWaterfall:\n{waterfall_text}\n\nHardship:\n{hardship_text}"
+                f"\n\nGuidance:\n{guidance}"
+            ),
+            allowed=dossier.allowed_numbers(waterfall_text, guidance, hardship_text, *case_facts),
+        )
 
-    spec = DraftSpec(
-        task="lm_writer",
-        prompt_id="lm-writer@1",
-        output_model=LmDraft,
-        variables=variables,
-        evidence=(
-            f"{dossier_text}\n\nWaterfall:\n{waterfall_text}\n\nHardship:\n{hardship_text}"
-            f"\n\nGuidance:\n{guidance}"
-        ),
-        allowed=dossier.allowed_numbers(waterfall_text, guidance, hardship_text, *case_facts),
-    )
-    await write_and_check(
-        session,
-        run,
-        spec,
-        state,
-        config,
+    async def finalize(state: GraphState) -> uuid.UUID:
+        draft = state["draft"]
+        if draft is None:
+            sections: dict[str, Any] = {
+                "lender_view": NOT_AVAILABLE,
+                "borrower_situation": NOT_AVAILABLE,
+                "missing_information": [NOT_AVAILABLE],
+                "compliance_points": [NOT_AVAILABLE],
+                "items_for_human_review": [NOT_AVAILABLE],
+            }
+        else:
+            sections = dict(draft)
+        research_output = state["research"] or {}
+        sections["guideline_references"] = [
+            {"passage_id": r["passage_id"], "summary": r["summary"]}
+            for r in research_output.get("references", [])
+        ]
+        sections["facts_to_check"] = research_output.get("facts_to_check", [])
+        sections["note"] = NOTE
+        report = await report_writer.write_report(
+            session,
+            run,
+            ReportKind.LM_RECOMMENDATION,
+            ReportDraft(
+                sections=sections,
+                findings=[f.draft for f in findings],
+                conditions=[],
+                guardrail_results={**state["guardrails"], "agents_failed": state["failed"]},
+            ),
+        )
+        return report.id
+
+    ctx = AgentContext(
+        session=session,
+        run=run,
+        config=config,
         gateway=gateway,
-        run_writer=rerun != AgentName.CRITIC or "writer" not in previous,
-        previous_draft=previous.get("writer"),
+        research=researcher,
+        make_spec=make_spec,
+        finalize=finalize,
+        progress=progress,
     )
-    draft = state.draft
-    if draft is None:
-        sections: dict[str, Any] = {
-            "lender_view": NOT_AVAILABLE,
-            "borrower_situation": NOT_AVAILABLE,
-            "missing_information": [NOT_AVAILABLE],
-            "compliance_points": [NOT_AVAILABLE],
-            "items_for_human_review": [NOT_AVAILABLE],
-        }
-    else:
-        sections = dict(draft)
-    sections["guideline_references"] = [
-        {"passage_id": r["passage_id"], "summary": r["summary"]}
-        for r in (state.research or {}).get("references", [])
-    ]
-    sections["facts_to_check"] = (state.research or {}).get("facts_to_check", [])
-    sections["note"] = NOTE
-    report = await report_writer.write_report(
-        session,
-        run,
-        ReportKind.LM_RECOMMENDATION,
-        ReportDraft(
-            sections=sections,
-            findings=[f.draft for f in findings],
-            conditions=[],
-            guardrail_results={**state.guardrails, "agents_failed": state.failed},
-        ),
-    )
+    final = await run_graph(ctx, rerun=rerun, previous=previous, resume=resume)
+    report = await session.get(Report, uuid.UUID(str(final["report_id"])))
+    assert report is not None  # finalize wrote it
     return report

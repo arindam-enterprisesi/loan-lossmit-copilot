@@ -58,6 +58,8 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 | # | What | State |
 |---|---|---|
 | X1 | AWS Bedrock access for the project's IAM user. Listing works. The models first named (Haiku 5.5, Opus 5.5) are denied on both paths and were later reported unavailable by the platform engineer, who named Sonnet 4.6 and Haiku 4.5 instead. Those two work through bedrock-runtime (checked 2026-11-23 08:00 UTC). The Mantle endpoint the app calls (`bedrock-mantle:CreateInference`) is still denied for every model. | Open. This is why A1 to A3 still use stand-ins: the app cannot use the working path until D4 is resolved. Re-run the check after any AWS change; Mantle may need more actions than the first one named. |
+| X2 | Tool calling (`Gateway.step`, added 2026-12-01) checked live on **Bedrock only** (a full ask-for-tool, read-result, answer round trip with Claude). The Claude API, Gemini and OpenAI paths have no credentials here, so they are checked with fakes only (`tests/llm/test_tool_calling.py`). Gemini and OpenAI go through LangChain's `bind_tools`, so they are the likeliest to differ. | Open. Set the keys in `.env` and run `uv run pytest -m live -k tool_calling`; fix any adapter difference before the agents rely on that provider for tool turns. |
+| X3 | The agentic underwriting copilot (Supervisor, guideline researcher, what-if analyst, tool-using Critic; added 2026-12-01). Checked with a **real model on Bedrock only**: the Supervisor and the guideline researcher alone (`tests/agents/test_live_research.py`), and the whole copilot once on Daniel's seeded case (`tests/db/test_agent_research_live.py`), which completed with every reference a real passage and no decision wording. Everything else about it is tested with a fake model (`tests/db/test_agent_research.py`). On that real run the asset analysis was the minimal one the tests store (`stored_assets`), so the what-if analyst only had one figure to work with, and the guideline researcher used many tool calls (`tools.max_steps_by_agent` and `max_calls_per_step` in `config/agents.yaml` are illustrative and not tuned). | Open. Run the copilot on a case with a full asset analysis (`make reset-demo`, then the report endpoint with a working provider), read the run log and tool trail, and tune the budgets. Check the Claude API, Gemini and OpenAI the same way once their keys are set (see X2). |
 
 ## Changes we made in other people's folders
 
@@ -466,3 +468,10 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   `gh` command is not installed here, so none were opened).
 - Changes made in other people's folders on D7: none.
 
+### 2026-12-01: Underwriting copilot starts empty
+
+- `reset_demo` no longer seeds Daniel's hand-written underwriting report, so the Underwriting copilot
+  screen shows "No underwriting report yet" until the agents run. The sample file and
+  `seed_underwriting_report` stay as a test fixture. Angela's seeded recommendation is unchanged.
+  Not done: a database seeded before this change still holds the old sample row (a `make reset-demo`
+  clears it).

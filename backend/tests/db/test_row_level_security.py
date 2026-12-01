@@ -89,7 +89,8 @@ async def test_every_table_with_a_tenant_id_has_the_forced_policy(conn: AsyncCon
         )
     )
     found = {r.relname: (r.relrowsecurity, r.relforcerowsecurity, r.policies) for r in rows}
-    assert len(found) == 22  # cases, parties, loans and the 19 case-scoped tables
+    # cases, parties, loans, the 19 case-scoped tables of 0030, and the four agent tables of 0033
+    assert len(found) == 26
     assert all(value == (True, True, 1) for value in found.values()), found
 
 

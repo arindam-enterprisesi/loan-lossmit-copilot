@@ -2169,6 +2169,19 @@ components:
       - writer
       - critic
       title: AgentName
+      description: The agents a person can run again alone (the rerun endpoints take this).
+    AgentRunName:
+      type: string
+      enum:
+      - researcher
+      - writer
+      - critic
+      - supervisor
+      - guideline_researcher
+      - whatif_analyst
+      title: AgentRunName
+      description: Every name the run log and the tool-call log carry, including the Supervisor and
+        the Researcher's sub-agents. Only AgentName can be run again alone.
     AgentRunOut:
       properties:
         id:
@@ -2176,7 +2189,7 @@ components:
           format: uuid
           title: Id
         agent:
-          $ref: '#/components/schemas/AgentName'
+          $ref: '#/components/schemas/AgentRunName'
         attempt:
           type: integer
           title: Attempt
@@ -2208,6 +2221,17 @@ components:
           - type: string
           - type: 'null'
           title: Error
+        input_tokens:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Input Tokens
+          description: What the agent's model calls used; null when not recorded (which is not zero).
+        output_tokens:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Output Tokens
         started_at:
           anyOf:
           - type: string
@@ -2231,6 +2255,8 @@ components:
       - prompt_id
       - output
       - error
+      - input_tokens
+      - output_tokens
       - started_at
       - finished_at
       title: AgentRunOut
@@ -2242,6 +2268,70 @@ components:
       - succeeded
       - failed
       title: AgentRunStatus
+    AgentToolCallOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        agent:
+          $ref: '#/components/schemas/AgentRunName'
+        scope:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Scope
+          description: The finding or option the agent was working on, when there is one.
+        tool:
+          type: string
+          title: Tool
+        arguments:
+          additionalProperties: true
+          type: object
+          title: Arguments
+          description: IDs and parameters only, never document text.
+        result_summary:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Result Summary
+        evidence_refs:
+          items:
+            type: string
+          type: array
+          title: Evidence Refs
+          description: The line, passage, calculation or rule IDs the tool returned.
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        duration_ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Duration Ms
+        started_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Started At
+      type: object
+      required:
+      - id
+      - agent
+      - scope
+      - tool
+      - arguments
+      - result_summary
+      - evidence_refs
+      - error
+      - duration_ms
+      - started_at
+      title: AgentToolCallOut
+      description: One tool call by an agent, in the order they happened (Feature Design 6.6, Audit
+        Store).
     AnalysisStatus:
       type: string
       enum:
@@ -4917,6 +5007,11 @@ components:
             $ref: '#/components/schemas/AgentRunOut'
           type: array
           title: Agent Runs
+        agent_tool_calls:
+          items:
+            $ref: '#/components/schemas/AgentToolCallOut'
+          type: array
+          title: Agent Tool Calls
         sign_offs:
           items:
             $ref: '#/components/schemas/SignOffOut'
@@ -4930,6 +5025,7 @@ components:
       - findings
       - conditions
       - agent_runs
+      - agent_tool_calls
       - sign_offs
       title: UnderwritingReportOut
     ValidationError:

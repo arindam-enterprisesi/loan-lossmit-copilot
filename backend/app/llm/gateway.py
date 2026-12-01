@@ -3,6 +3,9 @@
 Every call is a named, versioned prompt plus a Pydantic output model. The
 gateway picks provider and model from config, validates the output, retries
 once with the validation error, and logs the call without document text.
+
+``run`` gives a schema-checked answer. ``step`` gives one turn of a tool conversation (the model
+asks for tools or answers in text); the caller runs the tools and owns the loop.
 """
 
 from __future__ import annotations
@@ -10,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Generic, TypeVar
@@ -25,6 +28,9 @@ from app.llm.types import (
     Message,
     ProviderAdapter,
     ProviderCallError,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
 )
 
 T = TypeVar("T", bound=BaseModel)
@@ -61,6 +67,33 @@ class GatewayResult(Generic[T]):
     output_tokens: int
     latency_ms: int
     attempts: int
+
+
+@dataclass(frozen=True)
+class StepResult:
+    """One turn of a tool conversation: the model asked for tools, or answered in text."""
+
+    text: str
+    tool_calls: tuple[ToolCall, ...]
+    task: str
+    prompt_id: str
+    provider: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+
+    @property
+    def message(self) -> Message:
+        """The model's turn, as it goes back into the history."""
+        return Message("assistant", self.text, tool_calls=self.tool_calls)
+
+    def extend(self, history: Sequence[Message], results: Sequence[ToolResult]) -> list[Message]:
+        """``history`` plus this turn and, when tools were run, their results as the next turn."""
+        messages = [*history, self.message]
+        if results:
+            messages.append(Message("user", "", tool_results=tuple(results)))
+        return messages
 
 
 def _validation_message(exc: ValidationError) -> str:
@@ -193,6 +226,96 @@ class Gateway:
             task,
             prompt_id,
             f"output failed schema validation after {MAX_ATTEMPTS} attempts:\n{last_error}",
+        )
+
+    async def step(
+        self,
+        task: str,
+        prompt_id: str,
+        variables: dict[str, Any],
+        tools: Sequence[ToolSpec],
+        *,
+        history: Sequence[Message] = (),
+        provider: str | None = None,
+    ) -> StepResult:
+        """Run one turn of a tool conversation.
+
+        The model either asks for tools (``tool_calls``) or answers in plain text. The caller runs
+        the tools, builds the next ``history`` with ``StepResult.extend`` and calls again, so the
+        caller owns the loop, its step budget and its checks. There is no schema and no retry here:
+        the schema-checked answer is a separate ``run`` call. Whether the tools asked for exist, and
+        whether their arguments are valid, is for the caller to check.
+        """
+        try:
+            rendered = load_prompt(prompt_id, self._prompts_dir).render(variables)
+        except PromptError as exc:
+            raise GatewayError(task, prompt_id, str(exc)) from exc
+        try:
+            settings = self._task_config(task, provider)
+        except ConfigError as exc:
+            raise GatewayError(task, prompt_id, str(exc)) from exc
+        adapter = self._adapters.get(settings.provider)
+        if adapter is None:
+            raise GatewayError(task, prompt_id, f"no adapter for provider '{settings.provider}'")
+
+        request = AdapterRequest(
+            model=settings.model,
+            system=rendered.system,
+            messages=[Message("user", rendered.user), *history],
+            output_model=None,
+            max_tokens=settings.max_tokens,
+            temperature=settings.temperature,
+            options=dict(settings.options),
+            tools=tuple(tools),
+        )
+        started = time.perf_counter()
+        log_fields: dict[str, Any] = {
+            "task": task,
+            "prompt_id": prompt_id,
+            "provider": settings.provider,
+            "model": settings.model,
+            "attempt": 1,
+        }
+        try:
+            response = await adapter.complete(request)
+        except ProviderCallError as exc:
+            self._log(
+                **log_fields,
+                input_tokens=0,
+                output_tokens=0,
+                latency_ms=round((time.perf_counter() - started) * 1000),
+                success=False,
+                error="provider_error",
+            )
+            raise GatewayError(task, prompt_id, f"provider call failed: {exc.reason}") from exc
+
+        latency_ms = round((time.perf_counter() - started) * 1000)
+        log_fields.update(
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            latency_ms=latency_ms,
+            # Names only: never the arguments, which can carry text from the case.
+            tools_called=[c.name for c in response.tool_calls],
+        )
+        if response.refused:
+            self._log(**log_fields, success=False, error="refused")
+            raise GatewayError(task, prompt_id, "the model declined the request")
+        if response.truncated:
+            # A reply cut off at max_tokens may hold half a tool call, so it is never used.
+            self._log(**log_fields, success=False, error="truncated")
+            raise GatewayError(task, prompt_id, "output truncated at max_tokens")
+
+        self._log(**log_fields, success=True)
+        return StepResult(
+            text=response.text,
+            tool_calls=response.tool_calls,
+            task=task,
+            prompt_id=prompt_id,
+            provider=settings.provider,
+            model=settings.model,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            latency_ms=latency_ms,
         )
 
 

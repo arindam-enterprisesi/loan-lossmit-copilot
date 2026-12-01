@@ -27,6 +27,7 @@ dependencies = [
     "pillow>=13.0.0",
     "pytesseract>=0.3.13",
     "opencv-python-headless>=5.1.0.95",
+    "langgraph>=1.2",
 ]
 
 [dependency-groups]
@@ -76,3 +77,9 @@ module = [
     "moto.*",
 ]
 ignore_missing_imports = true
+
+# LangGraph's modules import names (such as RunnableConfig) that its own signatures use, without
+# listing them as exports; strict mode would refuse them even though they are its public types.
+[[tool.mypy.overrides]]
+module = ["langgraph", "langgraph.*"]
+implicit_reexport = true

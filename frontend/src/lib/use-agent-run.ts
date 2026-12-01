@@ -5,7 +5,8 @@ import { USE_MOCKS } from "./api";
 import { ApiError } from "./api-error";
 import type { AgentName, AgentRun, RunStatus } from "./copilot-types";
 import { agentsBusy } from "./copilot";
-import { pollIntervalFor } from "./use-job";
+import { pollIntervalFor, useJobPoll } from "./use-job";
+import type { Job } from "./types";
 
 /** What both agent screens need from an answer: where the run stands and how each agent is doing. */
 interface Run {
@@ -16,8 +17,9 @@ interface Run {
 interface Options<T extends Run> {
   caseId: string | null;
   fetchLatest: (caseId: string) => Promise<T>;
-  start: (caseId: string) => Promise<void>;
-  rerun: (caseId: string, agent: AgentName) => Promise<void>;
+  /** Starts a run. Answers with the job to follow, or null when the backend names none. */
+  start: (caseId: string) => Promise<string | null>;
+  rerun: (caseId: string, agent: AgentName) => Promise<string | null>;
 }
 
 /** How many times to ask about a run that has produced nothing yet, before saying it is taking too long. */
@@ -28,10 +30,17 @@ const isNotFound = (e: unknown): boolean => e instanceof ApiError && e.status ==
 const isBusy = (d: Run): boolean => d.run_status === "running" || agentsBusy(d.agent_runs);
 
 /**
- * The run behind an agent screen: loads the latest answer for a case, starts the agents, re-runs one, and
- * asks again every few seconds while any agent is waiting or running. "None yet" (404) before the first run
- * is a normal state, not an error. After a start, a 404 is also expected for a moment and is waited out.
- * Failures that stop the screen are returned as `error` with the step "Try again" repeats.
+ * The run behind an agent screen: loads the latest answer for a case, starts the agents, re-runs one.
+ *
+ * A start answers with the job to follow. While that job is queued or running the screen shows its stage and
+ * progress (`job`), and when it ends the latest report is loaded again; a job that failed is shown as an error
+ * with its reason. The latest report cannot show this: until the new one is written it is still the previous
+ * report (or a seeded sample), which looks finished.
+ *
+ * If the backend names no job, the old way is used: ask for the latest answer every few seconds while any agent
+ * is waiting or running. "None yet" (404) before the first run is a normal state, not an error, and after a
+ * start a 404 is also expected for a moment and is waited out. Failures that stop the screen are returned as
+ * `error` with the step "Try again" repeats.
  */
 export function useAgentRun<T extends Run>({ caseId, fetchLatest, start, rerun }: Options<T>) {
   const [data, setData] = useState<T | null>(null);
@@ -40,6 +49,9 @@ export function useAgentRun<T extends Run>({ caseId, fetchLatest, start, rerun }
   const [polling, setPolling] = useState(false);
   /** A run was started and nothing has come back yet. */
   const [waitingForFirst, setWaitingForFirst] = useState(false);
+  /** The job of the run now being followed. */
+  const [jobId, setJobId] = useState<string | null>(null);
+  const onStartRef = useRef<() => Promise<void>>(async () => {});
   const fetchRef = useRef(fetchLatest);
   useEffect(() => {
     fetchRef.current = fetchLatest;
@@ -68,6 +80,7 @@ export function useAgentRun<T extends Run>({ caseId, fetchLatest, start, rerun }
     setError(null);
     setPolling(false);
     setWaitingForFirst(false);
+    setJobId(null);
     void load();
   }, [load]);
 
@@ -112,27 +125,53 @@ export function useAgentRun<T extends Run>({ caseId, fetchLatest, start, rerun }
     };
   }, [caseId, polling, load]);
 
+  /** Follow the run's job, or poll the latest answer when the backend named none. */
+  const follow = useCallback((job: string | null) => {
+    if (job) {
+      setJobId(job);
+    } else {
+      setWaitingForFirst(true);
+      setPolling(true);
+    }
+  }, []);
+
   const onStart = useCallback(async () => {
     if (!caseId) return;
     setError(null);
     try {
-      await start(caseId);
-      setWaitingForFirst(true);
-      setPolling(true);
+      const job = await start(caseId);
+      follow(job);
     } catch (e) {
       setError({ message: messageOf(e, "Could not start the agents."), retry: () => void onStart() });
     }
-  }, [caseId, start]);
+  }, [caseId, start, follow]);
+
+  useEffect(() => {
+    onStartRef.current = onStart;
+  });
 
   /** Re-runs one agent. A failure is thrown, so the caller can show it where the person is looking. */
   const onRerun = useCallback(
     async (agent: AgentName) => {
       if (!caseId) return;
-      await rerun(caseId, agent);
-      setPolling(true);
+      follow(await rerun(caseId, agent));
     },
-    [caseId, rerun],
+    [caseId, rerun, follow],
   );
+
+  const onJobDone = useCallback(
+    (ended: Job) => {
+      setJobId(null);
+      // Load the latest report first: loading clears the error, so the job's failure is set after it.
+      void load().then(() => {
+        if (ended.status === "failed") {
+          setError({ message: ended.error ?? "The agents did not finish.", retry: () => void onStartRef.current() });
+        }
+      });
+    },
+    [load],
+  );
+  const { job, error: jobError } = useJobPoll(jobId, onJobDone);
 
   return {
     data,
@@ -140,7 +179,11 @@ export function useAgentRun<T extends Run>({ caseId, fetchLatest, start, rerun }
     loaded,
     error,
     setError,
-    working: waitingForFirst || polling,
+    working: waitingForFirst || polling || jobId !== null,
+    /** The job being followed (stage and progress), or null when there is none. */
+    job,
+    /** Set when asking about the job failed, though the run itself may be fine. */
+    jobError,
     start: onStart,
     rerun: onRerun,
     reload: load,

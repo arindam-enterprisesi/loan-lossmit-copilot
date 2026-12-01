@@ -8,6 +8,7 @@ from app.db.models import (  # noqa: F401  (the replicated SAP tables, schema ``
     sap_flows,
     sap_loan,
 )
+from app.db.models.agent_graph import AgentCheckpoint, AgentCheckpointWrite, AgentToolCall
 from app.db.models.analysis import (
     AnalysisRun,
     AnalysisRunConfigVersion,
@@ -46,7 +47,10 @@ from app.db.models.rules import LenderView, LenderViewCalculation, WaterfallResu
 from app.db.models.users import User
 
 __all__ = [
+    "AgentCheckpoint",
+    "AgentCheckpointWrite",
     "AgentRun",
+    "AgentToolCall",
     "AnalysisRun",
     "AnalysisRunConfigVersion",
     "AppendOnlyError",

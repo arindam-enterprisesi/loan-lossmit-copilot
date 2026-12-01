@@ -71,8 +71,8 @@ async def test_the_tables_have_the_schema_docs_columns(conn: AsyncConnection) ->
         ),
         "sign_offs": "id report_id case_id report_version signed_by role signed_at note created_at",
         "agent_runs": (
-            "id run_id agent attempt status provider model prompt_id output error started_at "
-            "finished_at created_at"
+            "id run_id case_id agent attempt status provider model prompt_id output error "
+            "input_tokens output_tokens started_at finished_at created_at"
         ),
         "waterfall_results": (
             "id run_id rule_set_version order_no option status original_status conditions "
@@ -267,7 +267,15 @@ async def test_an_agent_attempt_is_one_row_and_the_agents_are_a_closed_set(
 ) -> None:
     run = await _run(conn, case_id)
     insert = "INSERT INTO agent_runs (run_id, agent, attempt, status) VALUES (:r, :a, :n, :s)"
-    for agent in ("researcher", "writer", "critic"):
+    # The three re-runnable agents, and the supervisor and sub-agents added in migration 0033.
+    for agent in (
+        "researcher",
+        "writer",
+        "critic",
+        "supervisor",
+        "guideline_researcher",
+        "whatif_analyst",
+    ):
         await conn.execute(sa.text(insert), {"r": run, "a": agent, "n": 1, "s": "succeeded"})
     await conn.execute(sa.text(insert), {"r": run, "a": "writer", "n": 2, "s": "failed"})  # a retry
     await expect_db_error(conn, insert, r=run, a="writer", n=2, s="failed")  # not twice

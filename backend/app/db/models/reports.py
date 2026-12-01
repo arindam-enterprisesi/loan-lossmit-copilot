@@ -22,7 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.enums import (
-    AgentName,
+    AgentRunName,
     AgentRunStatus,
     ConditionDecision,
     ConditionSource,
@@ -168,7 +168,8 @@ class SignOff(Base):
 
 
 class AgentRun(Base):
-    """One attempt of the Researcher, Writer or Critic."""
+    """One attempt of an agent: the Researcher, Writer or Critic, or (migration 0033) the
+    Supervisor or one of the Researcher's sub-agents."""
 
     __tablename__ = "agent_runs"
     __table_args__ = (
@@ -176,11 +177,21 @@ class AgentRun(Base):
             "run_id", "agent", "attempt", name="uq_agent_runs_run_id_agent_attempt"
         ),
         sa.CheckConstraint("attempt >= 1", name="attempt_positive"),
+        sa.CheckConstraint(
+            "(input_tokens IS NULL OR input_tokens >= 0) "
+            "AND (output_tokens IS NULL OR output_tokens >= 0)",
+            name="tokens_non_negative",
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    agent: Mapped[AgentName] = mapped_column(enum_type(AgentName, "agent"))
+    # Filled from the run by a trigger when not given, like tenant_id; kept so row-level security
+    # can be written against the row itself.
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
+    agent: Mapped[AgentRunName] = mapped_column(enum_type(AgentRunName, "agent"))
     attempt: Mapped[int] = mapped_column(sa.Integer, default=1, server_default="1")
     status: Mapped[AgentRunStatus] = mapped_column(enum_type(AgentRunStatus, "status"))
     provider: Mapped[str | None] = mapped_column(sa.String(32), nullable=True)
@@ -188,6 +199,10 @@ class AgentRun(Base):
     prompt_id: Mapped[str | None] = mapped_column(sa.String(100), nullable=True)
     output: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # What the agent's model calls used, summed over its attempts (None when not recorded).
+    input_tokens: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()

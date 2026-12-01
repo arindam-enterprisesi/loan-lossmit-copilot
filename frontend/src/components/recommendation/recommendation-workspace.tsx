@@ -16,6 +16,7 @@ import { notesFor } from "@/lib/copilot";
 import { formatDate } from "@/lib/format";
 import type { Case } from "@/lib/types";
 import { useAgentRun } from "@/lib/use-agent-run";
+import { RunProgress } from "@/components/copilot/run-progress";
 import { LenderView } from "./lender-view";
 import { RuleSetBanner } from "./rule-set-banner";
 import { SectionNotes } from "./section-notes";
@@ -99,6 +100,8 @@ export function RecommendationWorkspace({ cases }: RecommendationWorkspaceProps)
         </Button>
         {report ? <span className="pb-2 text-xs text-muted-foreground">Report version {report.version} · {formatDate(report.created_at)}</span> : null}
       </div>
+
+      {run.working ? <RunProgress job={run.job} hasPreviousReport={Boolean(data?.report)} askFailed={Boolean(run.jobError)} /> : null}
 
       {run.error ? <ErrorNotice message={run.error.message} onRetry={run.error.retry} /> : null}
 

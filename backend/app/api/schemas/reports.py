@@ -18,7 +18,7 @@ from app.api.schemas.assets import CalcOut, calc_from_row
 from app.api.schemas.income import exact
 from app.api.schemas.jobs import JobOut
 from app.db.enums import (
-    AgentName,
+    AgentRunName,
     AgentRunStatus,
     AnalysisStatus,
     ConditionDecision,
@@ -30,7 +30,14 @@ from app.db.enums import (
     WaterfallOption,
     WaterfallStatus,
 )
-from app.db.models import AgentRun, Finding, ReviewCondition, SignOff, WaterfallResult
+from app.db.models import (
+    AgentRun,
+    AgentToolCall,
+    Finding,
+    ReviewCondition,
+    SignOff,
+    WaterfallResult,
+)
 from app.services.reports import ReportView, WaterfallView
 from app.services.review_conditions import SIGN_OFF_STATEMENT
 from app.services.waterfall_status import effective_status
@@ -69,7 +76,8 @@ class ConditionOut(BaseModel):
 
 class AgentRunOut(BaseModel):
     id: uuid.UUID
-    agent: AgentName
+    # Any run log name, including the Supervisor and sub-agents. Only AgentName can be re-run.
+    agent: AgentRunName
     attempt: int
     status: AgentRunStatus
     provider: str | None
@@ -77,8 +85,29 @@ class AgentRunOut(BaseModel):
     prompt_id: str | None
     output: dict[str, Any] | None
     error: str | None
+    # What the agent's model calls used; None when not recorded (which is not zero).
+    input_tokens: int | None
+    output_tokens: int | None
     started_at: datetime | None
     finished_at: datetime | None
+
+
+class AgentToolCallOut(BaseModel):
+    """One tool call by an agent, in the order they happened (Feature Design 6.6, Audit Store)."""
+
+    id: uuid.UUID
+    agent: AgentRunName
+    # The finding or option the agent was working on, when there is one.
+    scope: str | None
+    tool: str
+    # IDs and parameters only, never document text.
+    arguments: dict[str, Any]
+    result_summary: str | None
+    # The line, passage, calculation or rule IDs the tool returned.
+    evidence_refs: list[str]
+    error: str | None
+    duration_ms: int | None
+    started_at: datetime | None
 
 
 class SignOffOut(BaseModel):
@@ -111,6 +140,7 @@ class UnderwritingReportOut(BaseModel):
     findings: list[FindingOut]
     conditions: list[ConditionOut]
     agent_runs: list[AgentRunOut]
+    agent_tool_calls: list[AgentToolCallOut]
     sign_offs: list[SignOffOut]
 
 
@@ -301,8 +331,25 @@ def agent_run_from_row(row: AgentRun) -> AgentRunOut:
         prompt_id=row.prompt_id,
         output=row.output,
         error=row.error,
+        input_tokens=row.input_tokens,
+        output_tokens=row.output_tokens,
         started_at=row.started_at,
         finished_at=row.finished_at,
+    )
+
+
+def tool_call_from_row(row: AgentToolCall) -> AgentToolCallOut:
+    return AgentToolCallOut(
+        id=row.id,
+        agent=row.agent,
+        scope=row.scope,
+        tool=row.tool,
+        arguments=row.arguments,
+        result_summary=row.result_summary,
+        evidence_refs=list(row.evidence_refs),
+        error=row.error,
+        duration_ms=row.duration_ms,
+        started_at=row.started_at,
     )
 
 
@@ -337,6 +384,7 @@ def report_from_view(view: ReportView) -> UnderwritingReportOut:
         findings=[finding_from_row(f) for f in view.findings],
         conditions=[condition_from_row(c) for c in view.conditions],
         agent_runs=[agent_run_from_row(a) for a in view.agent_runs],
+        agent_tool_calls=[tool_call_from_row(t) for t in view.agent_tool_calls],
         sign_offs=[sign_off_from_row(s) for s in view.sign_offs],
     )
 

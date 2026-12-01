@@ -17,6 +17,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.jobs import run_agents_job
 from app.agents.lm import run_lm_agents
 from app.agents.underwriting import run_underwriting
@@ -110,6 +111,30 @@ def gateway(model: RoutingModel) -> Gateway:
 @pytest.fixture(autouse=True)
 async def seeded(session: AsyncSession) -> None:
     await seed(session, "demo-pass")
+
+
+def classic_config(**graph: Any) -> AgentsConfig:
+    """The shipped agent settings with the underwriting copilot's Researcher set to the classic
+    fixed questions (or other graph settings changed)."""
+    config = get_agents_config()
+    return config.model_copy(
+        update={
+            "graph": config.graph.model_copy(update={"agentic_underwriting": False, **graph}),
+            # These tests store the results they need; ``test_agent_inputs.py`` covers auto-run.
+            "inputs": config.inputs.model_copy(update={"auto_run": False}),
+        }
+    )
+
+
+@pytest.fixture(autouse=True)
+def classic_researcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about the classic Researcher; the agentic one has its own tests
+    (``test_agent_research.py``), because its fake model has to answer tool turns too."""
+    import app.agents.jobs as jobs
+    import app.agents.underwriting as underwriting
+
+    monkeypatch.setattr(underwriting, "get_agents_config", classic_config)
+    monkeypatch.setattr(jobs, "get_agents_config", classic_config)
 
 
 async def stored_assets(session: AsyncSession) -> None:

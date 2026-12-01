@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.demo.reports import seed_lm_recommendation
 from app.db.enums import (
     AgentName,
+    AgentRunName,
     AgentRunStatus,
     AnalysisFeature,
     ReportKind,
@@ -260,6 +261,86 @@ async def test_each_attempt_of_an_agent_is_numbered_in_order(session: AsyncSessi
     )
 
     assert attempts == [1, 2, 3] and other.attempt == 1
+
+
+async def test_sub_agent_runs_tokens_and_tool_calls_read_back_in_workflow_order(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    run = await report_writer.start_run(session, DANIEL, AnalysisFeature.UNDERWRITING)
+    await report_writer.write_report(session, run, ReportKind.UNDERWRITING, draft())
+    # Recorded out of order on purpose: the view puts the Supervisor and the sub-agents first.
+    for agent in (AgentName.WRITER, AgentName.RESEARCHER):
+        await report_writer.record_agent_run(session, run, agent, status=AgentRunStatus.SUCCEEDED)
+    await report_writer.record_agent_run(
+        session,
+        run,
+        AgentRunName.WHATIF_ANALYST,
+        status=AgentRunStatus.SUCCEEDED,
+        input_tokens=800,
+        output_tokens=120,
+    )
+    await report_writer.record_agent_run(
+        session,
+        run,
+        AgentRunName.GUIDELINE_RESEARCHER,
+        status=AgentRunStatus.SUCCEEDED,
+        input_tokens=1200,
+        output_tokens=340,
+    )
+    await report_writer.record_agent_run(
+        session, run, AgentRunName.SUPERVISOR, status=AgentRunStatus.SUCCEEDED
+    )
+    await report_writer.record_tool_call(
+        session,
+        run,
+        AgentRunName.GUIDELINE_RESEARCHER,
+        "search_passages",
+        scope="F1",
+        arguments={"query": "large deposit", "source_set": "guidelines"},
+        result_summary="2 passages",
+        evidence_refs=["sample-investor-a-v1.loan-modification.3"],
+        duration_ms=14,
+    )
+    await report_writer.record_tool_call(
+        session, run, AgentRunName.WHATIF_ANALYST, "what_if", error="no finished asset run"
+    )
+
+    view = (
+        await client.get(f"/api/v1/cases/{DANIEL}/underwriting-report/latest", headers=headers())
+    ).json()
+
+    assert [a["agent"] for a in view["agent_runs"]] == [
+        "supervisor",
+        "guideline_researcher",
+        "whatif_analyst",
+        "researcher",
+        "writer",
+    ]
+    tokens = {a["agent"]: (a["input_tokens"], a["output_tokens"]) for a in view["agent_runs"]}
+    assert tokens["guideline_researcher"] == (1200, 340)
+    assert tokens["writer"] == (None, None)  # not recorded is not zero
+    first, second = view["agent_tool_calls"]
+    assert (first["agent"], first["tool"], first["scope"]) == (
+        "guideline_researcher",
+        "search_passages",
+        "F1",
+    )
+    assert first["arguments"] == {"query": "large deposit", "source_set": "guidelines"}
+    assert first["evidence_refs"] == ["sample-investor-a-v1.loan-modification.3"]
+    assert (first["duration_ms"], first["error"]) == (14, None)
+    assert (second["tool"], second["error"]) == ("what_if", "no finished asset run")
+
+
+async def test_only_the_three_original_agents_can_be_run_again_alone(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    run = await report_writer.start_run(session, DANIEL, AnalysisFeature.UNDERWRITING)
+    await report_writer.write_report(session, run, ReportKind.UNDERWRITING, draft())
+    base = f"/api/v1/cases/{DANIEL}/underwriting-report/latest/agents"
+
+    for name in ("supervisor", "guideline_researcher", "whatif_analyst"):
+        refused = await client.post(f"{base}/{name}/rerun", headers=headers())
+        assert refused.status_code == 422, name
 
 
 async def test_a_waterfall_report_the_graph_adds_later_is_read_with_the_waterfall(

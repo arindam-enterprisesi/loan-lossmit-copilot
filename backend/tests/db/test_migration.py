@@ -68,6 +68,10 @@ D1_TABLES = {
     "document_source_links",
     "integration_events",
     "reconciliation_results",
+    # Agent graph (migration 0033): the tool-call log and the graph's checkpoints.
+    "agent_tool_calls",
+    "agent_checkpoints",
+    "agent_checkpoint_writes",
 }
 # Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
 SAP_TABLES: set[str] = {

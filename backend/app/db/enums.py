@@ -237,9 +237,24 @@ class ConditionDecision(StrEnum):
 
 
 class AgentName(StrEnum):
+    """The three agents a person can re-run alone (the rerun endpoints take this)."""
+
     RESEARCHER = "researcher"
     WRITER = "writer"
     CRITIC = "critic"
+
+
+class AgentRunName(StrEnum):
+    """Every name the run log and the tool-call log can carry: the three above, plus the
+    Supervisor and the Researcher's sub-agents. Only ``AgentName`` can be re-run alone; re-running
+    the Researcher re-runs its sub-agents with it."""
+
+    RESEARCHER = "researcher"
+    WRITER = "writer"
+    CRITIC = "critic"
+    SUPERVISOR = "supervisor"
+    GUIDELINE_RESEARCHER = "guideline_researcher"
+    WHATIF_ANALYST = "whatif_analyst"
 
 
 class AgentRunStatus(StrEnum):

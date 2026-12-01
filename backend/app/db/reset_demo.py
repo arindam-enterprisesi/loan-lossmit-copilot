@@ -4,12 +4,12 @@
 
 It empties the database, removes the files stored in S3, and rebuilds the demo: the three users, the
 two cases with their profiles (Daniel Reyes, Pillar 1, and Angela Whitfield, Pillar 2), Angela's
-simulated loan record and hardship profile, plus the sample reports to review (Daniel's draft
-underwriting report with its six suggested conditions, Angela's waterfall, lender view and draft
-report: all labelled ``seeded_sample``). With ``--upload`` it also uploads each borrower's
-generated documents and reads them straight away, in this process, with no Redis and no worker
-(``--fake-reader`` uses the rule-based reader, for when no model provider works). Run
-``make data`` first to generate the documents.
+simulated loan record and hardship profile, plus the sample report to review (Angela's waterfall,
+lender view and draft report: labelled ``seeded_sample``). Daniel has no seeded underwriting
+report: the Underwriting copilot screen is empty until the agents run. With ``--upload`` it also
+uploads each borrower's generated documents and reads them straight away, in this process, with no
+Redis and no worker (``--fake-reader`` uses the rule-based reader, for when no model provider
+works). Run ``make data`` first to generate the documents.
 
 The database is emptied by undoing and redoing the migrations: the audit table refuses DELETE and
 TRUNCATE on purpose, so this is also the only way to clear its history. That makes this script
@@ -42,7 +42,7 @@ from sqlalchemy.pool import NullPool
 
 from app.db.demo.hardship import seed_hardship_profile
 from app.db.demo.loan_record import seed_loan_record
-from app.db.demo.reports import seed_lm_recommendation, seed_underwriting_report
+from app.db.demo.reports import seed_lm_recommendation
 from app.db.enums import EmploymentType, Pillar
 from app.db.seed import DEMO_CASES, DEMO_USERS, case_id, seed, user_id
 from app.services import budget_runs, hardship_runs
@@ -297,9 +297,9 @@ async def _populate(
                     await seed_hardship_profile(session, scenario.case_id)
                     await seed_lm_recommendation(session, scenario.case_id)
                     hardship_seeded = True
-                else:
-                    await seed_underwriting_report(session, scenario.case_id)
-                reports += 1
+                    reports += 1
+                # Daniel's underwriting report is not seeded: the Underwriting copilot screen starts
+                # empty and fills only when the agents run.
             await session.commit()  # the seeds are safe before anything that can fail
         async with factory() as session:
             for scenario in scenarios:

@@ -8,6 +8,9 @@ validates it with Pydantic. Bedrock uses the same Messages API through the
 SDK's bedrock-runtime client (InvokeModel), so both providers share one request
 builder.
 
+Tool turns (``request.tools``, no ``output_model``) send ``tools`` with the default ``tool_choice``
+and read ``tool_use`` blocks back; the response schema is only sent on a structured-output call.
+
 Task options read from config (all optional):
   effort:    low | medium | high | xhigh | max
   fallbacks: "default" to enable server-side refusal fallback (Claude API only, beta)
@@ -21,9 +24,33 @@ from typing import Any
 import anthropic
 from anthropic import AsyncAnthropic, AsyncAnthropicBedrock, transform_schema
 
-from app.llm.types import AdapterRequest, AdapterResponse, ProviderCallError
+from app.llm.types import AdapterRequest, AdapterResponse, Message, ProviderCallError, ToolCall
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+def _message_param(message: Message) -> dict[str, Any]:
+    """A message as the Messages API takes it: a plain string, or content blocks when the turn
+    carries tool calls (assistant) or tool results (user, results before any text)."""
+    if not message.tool_calls and not message.tool_results:
+        return {"role": message.role, "content": message.content}
+    blocks: list[dict[str, Any]] = []
+    for result in message.tool_results:
+        block: dict[str, Any] = {
+            "type": "tool_result",
+            "tool_use_id": result.call_id,
+            "content": result.content,
+        }
+        if result.is_error:
+            block["is_error"] = True
+        blocks.append(block)
+    if message.content:
+        blocks.append({"type": "text", "text": message.content})
+    for call in message.tool_calls:
+        blocks.append(
+            {"type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments}
+        )
+    return {"role": message.role, "content": blocks}
 
 
 class AnthropicAdapter:
@@ -43,20 +70,27 @@ class AnthropicAdapter:
         return self._client
 
     def build_params(self, request: AdapterRequest) -> dict[str, Any]:
-        output_config: dict[str, Any] = {
-            "format": {
+        output_config: dict[str, Any] = {}
+        if request.output_model is not None:
+            output_config["format"] = {
                 "type": "json_schema",
                 "schema": transform_schema(request.output_model.model_json_schema()),
             }
-        }
         if effort := request.options.get("effort"):
             output_config["effort"] = effort
         params: dict[str, Any] = {
             "model": request.model,
             "max_tokens": request.max_tokens,
-            "messages": [{"role": m.role, "content": m.content} for m in request.messages],
-            "output_config": output_config,
+            "messages": [_message_param(m) for m in request.messages],
         }
+        if output_config:
+            params["output_config"] = output_config
+        if request.tools:
+            # tool_choice stays at its default (the model decides): Claude rejects a forced tool.
+            params["tools"] = [
+                {"name": t.name, "description": t.description, "input_schema": t.input_schema}
+                for t in request.tools
+            ]
         if request.system:
             params["system"] = request.system
         # request.temperature is intentionally not sent: current Claude models
@@ -99,6 +133,11 @@ class AnthropicAdapter:
             raise ProviderCallError(self.name, f"AWS: {type(exc).__name__}") from exc
 
         text = "".join(block.text for block in response.content if block.type == "text")
+        tool_calls = tuple(
+            ToolCall(id=block.id, name=block.name, arguments=dict(block.input or {}))
+            for block in response.content
+            if block.type == "tool_use"
+        )
         usage = response.usage
         return AdapterResponse(
             text=text,
@@ -106,6 +145,7 @@ class AnthropicAdapter:
             output_tokens=usage.output_tokens or 0,
             refused=response.stop_reason == "refusal",
             truncated=response.stop_reason == "max_tokens",
+            tool_calls=tool_calls,
         )
 
 

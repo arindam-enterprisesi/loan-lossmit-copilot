@@ -7,16 +7,24 @@
 The LM agents also run straight after the rules in ``run_recommendation_job``
 (``run_lm_after_rules``). A failed agent never fails the job: the report completes with the
 section marked "not available" (Feature Design 6.5). Only an error outside the agents does.
+
+The job row follows the graph: each step tells it its stage and progress (``_job_progress``), which
+is what the frontend polls. The job itself writes the final "done".
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.config import get_agents_config
+from app.agents.prerequisites import ensure_inputs
 from app.db.enums import AgentName, JobStatus
 from app.db.models import AnalysisRun, Job
 from app.services import audit
@@ -36,6 +44,25 @@ class NothingToRerunError(LookupError):
     """There is no run (or no waterfall) whose agent could be re-run."""
 
 
+async def _active_job(session: AsyncSession, case_id: uuid.UUID, kind: Kind) -> Job | None:
+    """The case's agents job that is queued or running, if any. A job that has reported no progress
+    for ``jobs.active_window_seconds`` is a lost one (the worker stopped) and does not count, so a
+    crashed worker never blocks a case for long."""
+    window = get_agents_config().jobs.active_window_seconds
+    cutoff = datetime.now(UTC) - timedelta(seconds=window)
+    return await session.scalar(
+        sa.select(Job)
+        .where(
+            Job.case_id == case_id,
+            Job.kind == f"{kind}_agents",
+            Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+            Job.updated_at > cutoff,
+        )
+        .order_by(Job.created_at.desc())
+        .limit(1)
+    )
+
+
 async def start_agents(
     session: AsyncSession,
     queue: JobQueue,
@@ -47,6 +74,8 @@ async def start_agents(
     """Record the request and queue it. Commits, because the job is queued only after the rows."""
     if agent is not None:
         await _target_run(session, case_id, kind)  # 404 before anything is queued
+    if (active := await _active_job(session, case_id, kind)) is not None:
+        return active  # a report is already being written: show that one, never start a second
     job = Job(kind=f"{kind}_agents", case_id=case_id, status=JobStatus.QUEUED)
     session.add(job)
     await session.flush()
@@ -95,6 +124,22 @@ async def _target_run(session: AsyncSession, case_id: uuid.UUID, kind: Kind) -> 
     return run
 
 
+def _job_progress(
+    factory: async_sessionmaker[AsyncSession], job_id: uuid.UUID
+) -> Callable[[str, float], Awaitable[None]]:
+    """Tell the job row which step the graph is on, in a transaction of its own so a person polling
+    ``GET /jobs/{id}`` sees it while the run's own transaction is still open."""
+
+    async def report(stage: str, progress: float) -> None:
+        async with factory() as session:
+            job = await session.get(Job, job_id)
+            if job is not None:
+                job.stage, job.progress = stage, progress
+                await session.commit()
+
+    return report
+
+
 async def run_agents_job(
     factory: async_sessionmaker[AsyncSession],
     job_id: uuid.UUID,
@@ -103,7 +148,11 @@ async def run_agents_job(
     agent: str | None,
     **deps: Any,
 ) -> None:
-    """What the worker runs. ``deps`` (gateway, store) are for tests."""
+    """What the worker runs. ``deps`` (gateway, store, config, labeller) are for tests.
+
+    A new underwriting report first runs the analyses it is built on that are missing or stale
+    (``ensure_inputs``). If no document has been read yet there is nothing to analyse, and the job
+    fails with that reason instead of writing an empty report."""
     from app.agents.lm import run_lm_agents
     from app.agents.underwriting import run_underwriting
 
@@ -113,14 +162,34 @@ async def run_agents_job(
         if job is None or job.case_id is None:
             raise LookupError(f"agents job {job_id} does not exist")
         case_id = job.case_id
-        job.status, job.stage, job.progress = JobStatus.RUNNING, "agents", 0.2
+        job.status, job.stage, job.progress = JobStatus.RUNNING, "agents", 0.02
         job.attempts += 1
         await session.commit()
+        deps.setdefault("progress", _job_progress(factory, job_id))
+        config = deps.setdefault("config", get_agents_config())
+        labeller, analysis_config = deps.pop("labeller", None), deps.pop("analysis_config", None)
         try:
+            inputs = None
+            if kind == "underwriting" and rerun is None:  # a re-run reuses what is stored
+                ran = await ensure_inputs(
+                    factory,
+                    case_id,
+                    user_id,
+                    config.inputs,
+                    kind=kind,
+                    progress=deps["progress"],
+                    labeller=labeller,
+                    analysis_config=analysis_config,
+                )
+                if ran.blocked:
+                    job.status, job.stage, job.error = JobStatus.FAILED, "inputs", ran.blocked
+                    await session.commit()
+                    return
+                inputs = None if ran.skipped else ran.record()
             if kind == "underwriting":
                 run = await _target_run(session, case_id, kind) if rerun else None
                 report = await run_underwriting(
-                    session, case_id, user_id=user_id, run=run, rerun=rerun, **deps
+                    session, case_id, user_id=user_id, run=run, rerun=rerun, inputs=inputs, **deps
                 )
             else:
                 run = await _target_run(session, case_id, kind)

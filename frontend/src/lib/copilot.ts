@@ -330,3 +330,35 @@ export const ANNOTATION_SECTIONS = Object.keys(ANNOTATION_SECTION_LABEL) as Anno
 /** The notes on one part of the recommendation, in the order they were written. */
 export const notesFor = (annotations: Annotation[], section: AnnotationSection): Annotation[] =>
   annotations.filter((a) => a.section === section);
+
+// --- how far a run has got --------------------------------------------------------------------
+
+const STAGE_LABEL: Record<string, string> = {
+  agents: "Starting the agents",
+  inputs: "Checking the case's documents",
+  planning: "Planning the research",
+  researching: "Searching the guidelines",
+  reviewing: "Checking what the research found",
+  merging: "Putting the research together",
+  writing: "Writing the draft report",
+  checking: "The Critic is checking the draft",
+  redrafting: "Writing the draft again with the Critic's fixes",
+  guardrails: "Running the final checks",
+  report: "Saving the report",
+  done: "Finished",
+};
+
+/**
+ * The job's stage in words a person can read. The worker names a step ("planning") or, while it runs an
+ * analysis the report is built on, "running income analysis". A queued job has no stage yet.
+ */
+export function jobStageLabel(stage: string | null | undefined, status?: string): string {
+  if (!stage) return status === "queued" ? "Waiting to start" : "Starting";
+  const analysis = /^running (\w+) analysis$/.exec(stage);
+  if (analysis) return `Running the ${analysis[1]} analysis first`;
+  return STAGE_LABEL[stage] ?? humanize(stage);
+}
+
+/** A job's progress (0 to 1) as a whole percentage, kept between 0 and 100. */
+export const progressPercent = (progress: number | null | undefined): number =>
+  Math.min(100, Math.max(0, Math.round((progress ?? 0) * 100)));

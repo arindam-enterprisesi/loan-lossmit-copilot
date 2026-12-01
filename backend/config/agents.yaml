@@ -1,8 +1,8 @@
 # The agents' settings (Feature Design 6.3, 6.5 and 8.5). Read by app/agents/config.py.
 # Every setting carries a label and a source (CLAUDE.md rule 4). Bump `version` when a value changes.
-version: "2026-11-25.1"
+version: "2026-12-01.5"
 label: illustrative
-source: "Feature Design 6.3, 6.5 and 8.5, illustrative settings chosen for the demo"
+source: "Feature Design 6.3, 6.5 and 8.5; the tool and context budgets are illustrative settings chosen for the demo"
 
 # Review priority of a finding, by the code of the flag it comes from. The first pattern that
 # matches wins (fnmatch, so * is a wildcard). Priority is the order to review in, never
@@ -44,3 +44,44 @@ research_questions:
 
 # How many guideline questions the Researcher asks at once.
 researcher_concurrency: 4
+
+# What the agents may do with tools (Feature Design 6.5: each agent uses only its own tools) and how
+# much of each answer they read. Illustrative: chosen to keep a run short and a prompt small, not
+# taken from any investor or agency.
+tools:
+  max_steps: 3               # model turns before a tool agent must answer
+  max_steps_by_agent:        # per agent, over the default
+    guideline_researcher: 3  # a search, maybe a read, then the answer
+    whatif_analyst: 3
+    critic: 3
+  max_calls_per_step: 2      # tool calls run from one model turn; the rest get an error
+  max_result_chars: 4000     # one tool result, as the model reads it
+  max_passage_chars: 1500    # one passage's text in a search result
+
+# How much of each kind of text goes into a prompt. Longer text is cut at whole lines and says how
+# many lines were left out.
+context:
+  max_block_chars: 12000     # one block: the dossier, the findings, the guidance
+  max_notes_chars: 3000      # the working notes carried between steps
+  max_transcript_chars: 6000 # tool results shown to the final structured call
+
+# How the agent graph runs. Illustrative: chosen to keep a run short, not taken from any investor.
+graph:
+  agentic_underwriting: true  # false: the fixed research_questions above, no Supervisor or sub-agents
+  research_rounds: 2          # the Supervisor's plan, then at most one follow-up round
+  max_research_tasks: 4       # sub-agent tasks in one round
+  research_concurrency: 3     # sub-agents running at once
+
+# The analyses a report is built on, and what happens when one is missing or out of date. The agents
+# read stored results only, so before they start the worker runs what is missing (once, in this
+# order; the asset analysis reads income and credit, so it comes last). Illustrative settings.
+inputs:
+  auto_run: true                 # false: the agents use whatever is stored, and gaps show as gaps
+  stale_after_input_change: true # also rerun an analysis whose inputs or settings changed since it ran
+  underwriting: [income, credit, assets]
+
+# How long a queued or running agents job may go without reporting progress before it counts as lost.
+# While one is active, starting a report for the same case answers with that job instead of starting a
+# second run. Illustrative: every step of a run reports, so a live run is never this quiet.
+jobs:
+  active_window_seconds: 600

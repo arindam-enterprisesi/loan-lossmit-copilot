@@ -9,14 +9,15 @@ newest report version.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import ReportKind
+from app.db.enums import AgentRunName, ReportKind
 from app.db.models import (
     AgentRun,
+    AgentToolCall,
     AnalysisRun,
     Calculation,
     Finding,
@@ -25,6 +26,16 @@ from app.db.models import (
     ReviewCondition,
     SignOff,
     WaterfallResult,
+)
+
+# The order the run log is shown in within one attempt.
+WORKFLOW_ORDER = (
+    AgentRunName.SUPERVISOR,
+    AgentRunName.GUIDELINE_RESEARCHER,
+    AgentRunName.WHATIF_ANALYST,
+    AgentRunName.RESEARCHER,
+    AgentRunName.WRITER,
+    AgentRunName.CRITIC,
 )
 
 
@@ -36,6 +47,7 @@ class ReportView:
     conditions: list[ReviewCondition]
     agent_runs: list[AgentRun]
     sign_offs: list[SignOff]
+    agent_tool_calls: list[AgentToolCall] = field(default_factory=list)
 
 
 @dataclass
@@ -100,14 +112,26 @@ async def load_report_view(session: AsyncSession, report: Report) -> ReportView:
                 .where(AgentRun.run_id == report.run_id)
                 .order_by(
                     AgentRun.attempt,
-                    # The workflow's order, not the alphabet's (rows made together share a time).
+                    # The workflow's order, not the alphabet's (rows made together share a time):
+                    # the Supervisor plans, the sub-agents research, then the three agents run.
                     sa.case(
-                        (AgentRun.agent == "researcher", 0),
-                        (AgentRun.agent == "writer", 1),
-                        else_=2,
+                        {name.value: rank for rank, name in enumerate(WORKFLOW_ORDER)},
+                        value=AgentRun.agent,
+                        else_=len(WORKFLOW_ORDER),
                     ),
                     AgentRun.created_at,
                 )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    tool_calls = (
+        (
+            await session.execute(
+                sa.select(AgentToolCall)
+                .where(AgentToolCall.run_id == report.run_id)
+                .order_by(AgentToolCall.seq)
             )
         )
         .scalars()
@@ -124,7 +148,15 @@ async def load_report_view(session: AsyncSession, report: Report) -> ReportView:
         .scalars()
         .all()
     )
-    return ReportView(run, report, list(findings), list(conditions), list(agents), list(sign_offs))
+    return ReportView(
+        run,
+        report,
+        list(findings),
+        list(conditions),
+        list(agents),
+        list(sign_offs),
+        list(tool_calls),
+    )
 
 
 async def latest_waterfall_run(session: AsyncSession, case_id: uuid.UUID) -> AnalysisRun | None:

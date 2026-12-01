@@ -145,20 +145,18 @@ def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
         (ANGELA, "synthetic", 3, Decimal("212400.00"), Decimal("5160.00"))
     ]
     assert [(p.case_id, p.source) for p in after["profiles"]] == [(ANGELA, "seeded_sample")]
-    # The sample reports to review: Daniel's draft underwriting report and Angela's recommendation.
-    assert sorted((r.case_id, r.kind, r.source, r.status) for r in after["reports"]) == sorted(
-        [
-            (DANIEL, "underwriting", "seeded_sample", "draft"),
-            (ANGELA, "lm_recommendation", "seeded_sample", "draft"),
-        ]
-    )
+    # The only sample report is Angela's recommendation: Daniel's Underwriting copilot screen starts
+    # empty and fills when the agents run.
+    assert [(r.case_id, r.kind, r.source, r.status) for r in after["reports"]] == [
+        (ANGELA, "lm_recommendation", "seeded_sample", "draft"),
+    ]
     # findings, conditions, options, lender views, agent runs, budget lines (Angela's, five)
-    assert tuple(after["report_parts"][0]) == (8, 6, 6, 1, 6, 5)
+    assert tuple(after["report_parts"][0]) == (0, 0, 6, 1, 3, 5)
     head = ScriptDirectory.from_config(alembic_config(fresh_db_url)).get_current_head()
     assert after["revision"][0][0] == head  # at the newest migration
     assert (summary.users, summary.cases, summary.documents) == (3, 2, 0)
     assert summary.hardship_profile_seeded
-    assert summary.reports_seeded == 2 and summary.budget_computed
+    assert summary.reports_seeded == 1 and summary.budget_computed
 
 
 def test_a_second_reset_gives_the_same_state(fresh_db_url: str, s3_storage: Storage) -> None:

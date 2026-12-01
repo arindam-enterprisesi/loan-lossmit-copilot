@@ -198,3 +198,37 @@ describe("both screens on demo data", () => {
     await expect(api.runUnderwritingReport(ANGELA_CASE_ID)).rejects.toMatchObject({ status: 422 });
   });
 });
+
+
+describe("starting and re-running answer with the job to follow, real mode", () => {
+  it("returns the job's id from a start, for the underwriting copilot and the recommendation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(reply(202, { job: { id: "j7", status: "queued" } }))));
+    const { runUnderwritingReport, runLmRecommendation } = await loadApi("false");
+
+    expect(await runUnderwritingReport("c1")).toBe("j7");
+    expect(await runLmRecommendation("c2")).toBe("j7");
+  });
+
+  it("returns the job's id from a re-run of one agent", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(reply(202, { job: { id: "j8" } }))));
+    const { rerunUnderwritingAgent, rerunLmAgent } = await loadApi("false");
+
+    expect(await rerunUnderwritingAgent("c1", "critic")).toBe("j8");
+    expect(await rerunLmAgent("c2", "writer")).toBe("j8");
+  });
+
+  it("returns null when the backend names no job, so the screen falls back to asking for the latest report", async () => {
+    for (const body of [{}, { job: {} }, { job: { id: 5 } }, null]) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(202, body)));
+      const { runUnderwritingReport } = await loadApi("false");
+      expect(await runUnderwritingReport("c1")).toBeNull();
+    }
+  });
+
+  it("returns null in mock mode, which has no jobs for the agents", async () => {
+    const { DANIEL_CASE_ID, ANGELA_CASE_ID } = await import("@/mocks/data");
+    // The mock backend refuses a re-run while a run is active, so each call gets a fresh copy of it.
+    expect(await (await loadApi("true")).runUnderwritingReport(DANIEL_CASE_ID)).toBeNull();
+    expect(await (await loadApi("true")).runLmRecommendation(ANGELA_CASE_ID)).toBeNull();
+  });
+});

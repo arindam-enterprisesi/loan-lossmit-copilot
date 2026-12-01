@@ -25,7 +25,7 @@ images, and step 5 with `--upload` needs S3, so they are not timed here.
 rule-based reader (no model provider needed: it reads the generated pay stub, bank statement, credit
 report, mortgage statement and application, so the budget, the credit analysis and DTI 44.70% all
 show); `--upload` alone uses a model provider (`PIPELINE_LLM=auto`, see *Document pipeline*); an empty
-`ARGS=` seeds the users, cases and sample reports only and needs no S3.
+`ARGS=` seeds the users, cases and Angela's sample recommendation only and needs no S3.
 
 API on :8000 (`/health`, docs at http://localhost:8000/docs), web placeholder on :3000. The seed
 creates three demo users, all with the password from `DEMO_PASSWORD` (default `demo`), and two cases:
@@ -181,7 +181,7 @@ delinquent comes from `loan_records`, the simulated servicing record that `make 
 
 `GET .../underwriting-report/latest` and `.../lm-recommendation/latest` read the newest report with its
 findings, conditions and agent runs; `app/services/report_writer.py` is how Arindam's agents write
-them. Until the agents run, a seeded sample fills them and every response says `seeded_sample`. The
+them. Until the agents run, the underwriting report is empty (the screen says so); the loss mitigation recommendation is filled by a seeded sample, and its responses say `seeded_sample`. The
 underwriter accepts, edits or rejects each condition (the agents' text stays beside the edit) or adds
 their own, and signs off; the loss mitigation specialist overrides conditions and signs off. A
 sign-off records that a person reviewed a version of the report: "Records a review. Not a decision."
@@ -247,8 +247,8 @@ in for the models and the agents.
 `make reset-demo` (`cd backend && uv run python -m app.db.reset_demo --yes --upload`) puts the demo
 back to a clean state: it undoes and redoes the migrations (which also clears the append-only audit
 history), removes the stored files, seeds the three users, both cases with their profiles, Angela's
-simulated loan record and hardship profile, and the sample reports to review (labelled
-`seeded_sample`), then uploads and reads every demo document in the same process, with no worker, and
+simulated loan record and hardship profile, and Angela's sample recommendation (labelled
+`seeded_sample`; Daniel's underwriting report is not seeded), then uploads and reads every demo document in the same process, with no worker, and
 builds Angela's budget. Run `make data` first and have S3 set up in `.env`. `--fake-reader` reads
 with the rule-based reader when no model provider works; leave `--upload` off to skip the documents.
 It needs `--yes` and refuses any database that is not local, because it empties the database it is
@@ -261,7 +261,7 @@ pointed at.
 | `contracts/openapi.yaml` | API contract (source of truth for the frontend types) | Arindam |
 | `backend/app/llm` | LLM Gateway and provider adapters | Arindam |
 | `backend/app/prompts` | Versioned prompts (`name@version.md`) and output schemas | Arindam |
-| `backend/app/rag`, `backend/app/agents` | Guideline retrieval and answers; the three agents (plain asyncio) | Arindam |
+| `backend/app/rag`, `backend/app/agents` | Guideline retrieval and answers; the three agents (a LangGraph graph) | Arindam (left the team) |
 | `backend/app/api`, `services`, `db` | REST endpoints, calculations, rules, storage | Abhay |
 | `backend/config` | Checklists, methods, thresholds, `llm.yaml` | Abhay (`llm.yaml`: Arindam) |
 | `data/` | Synthetic scenarios (Abhay) and guideline sources in `data/sources` (Arindam) | Abhay, Arindam |

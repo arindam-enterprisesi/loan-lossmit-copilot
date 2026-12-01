@@ -40,7 +40,8 @@ CLASSIFY_PAGES = 2
 # Every tag a prompt wraps untrusted text in. Text cannot close one of them early.
 _CLOSING_TAG_RE = re.compile(
     r"</\s*(document|transactions|letter|application|flags|evidence|question|passages|"
-    r"case_facts|case|dossier|findings|guidance|fixes|waterfall|hardship|code_checks|draft)\s*>",
+    r"case_facts|case|dossier|findings|finding|guidance|fixes|waterfall|hardship|code_checks|draft|"
+    r"tool_results|working_notes)\s*>",
     re.IGNORECASE,
 )
 

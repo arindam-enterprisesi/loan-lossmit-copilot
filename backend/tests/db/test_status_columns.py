@@ -30,6 +30,9 @@ OPEN = {
     "cases.status": "the Feature Design lists no case statuses, so none are invented",
     "flags.feature": "later features add their own name",
     "jobs.kind": "one per job function, and agent jobs are named '<kind>_agents'",
+    # The graph library's serializer names how it encoded each saved value; the set is its own.
+    "agent_checkpoints.type": "LangGraph's serializer tag for the saved state",
+    "agent_checkpoint_writes.type": "LangGraph's serializer tag for a saved write",
     # Audit rows must never be refused over a label.
     "audit_events.role": "users' roles plus 'worker' and 'system'; an audit insert never fails",
     "audit_events.entity_type": "any entity can be audited",

@@ -525,6 +525,12 @@ export async function sendGuidelineFeedback(answerId: string, rating: FeedbackRa
 // them answers 404 or 405, which is turned into a plain message. Statuses and sections are translated in
 // copilot-real.ts.
 
+/** The job a start or re-run answered with ({"job": {"id": ...}}), or null when the backend names none. */
+const jobIdOf = (accepted: unknown): string | null => {
+  const id = (accepted as { job?: { id?: unknown } } | null)?.job?.id;
+  return typeof id === "string" && id ? id : null;
+};
+
 const agentsNotReady = (e: unknown, what: string): never => {
   if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
     throw new ApiError(e.status, `${what} is not available on this backend yet: the agents are still to come.`);
@@ -532,13 +538,16 @@ const agentsNotReady = (e: unknown, what: string): never => {
   throw e;
 };
 
-/** POST /cases/{id}/underwriting-report: starts the Researcher, Writer and Critic. Poll getLatestUnderwritingReport for their progress. */
-export async function runUnderwritingReport(caseId: string): Promise<void> {
-  if (USE_MOCKS) return runCopilotMock("underwriting", caseId);
+/** POST /cases/{id}/underwriting-report: starts the agents. Answers with the job to follow (GET /jobs/{id}), or null when the backend names none. */
+export async function runUnderwritingReport(caseId: string): Promise<string | null> {
+  if (USE_MOCKS) {
+    runCopilotMock("underwriting", caseId);
+    return null;
+  }
   try {
-    await request<unknown>(`/cases/${caseId}/underwriting-report`, { method: "POST" });
+    return jobIdOf(await request<unknown>(`/cases/${caseId}/underwriting-report`, { method: "POST" }));
   } catch (e) {
-    agentsNotReady(e, "Starting the underwriting copilot");
+    return agentsNotReady(e, "Starting the underwriting copilot");
   }
 }
 
@@ -549,12 +558,15 @@ export async function getLatestUnderwritingReport(caseId: string): Promise<Under
 }
 
 /** POST .../underwriting-report/latest/agents/{agent}/rerun: runs one agent again, alone. */
-export async function rerunUnderwritingAgent(caseId: string, agent: AgentName): Promise<void> {
-  if (USE_MOCKS) return rerunCopilotAgentMock("underwriting", caseId, agent);
+export async function rerunUnderwritingAgent(caseId: string, agent: AgentName): Promise<string | null> {
+  if (USE_MOCKS) {
+    rerunCopilotAgentMock("underwriting", caseId, agent);
+    return null;
+  }
   try {
-    await request<unknown>(`/cases/${caseId}/underwriting-report/latest/agents/${agent}/rerun`, { method: "POST" });
+    return jobIdOf(await request<unknown>(`/cases/${caseId}/underwriting-report/latest/agents/${agent}/rerun`, { method: "POST" }));
   } catch (e) {
-    agentsNotReady(e, "Re-running an agent");
+    return agentsNotReady(e, "Re-running an agent");
   }
 }
 
@@ -597,12 +609,15 @@ export async function signOffUnderwriting(caseId: string, note?: string): Promis
 }
 
 /** POST /cases/{id}/lm-recommendation: applies the investor's rules at once and starts the three agents. */
-export async function runLmRecommendation(caseId: string): Promise<void> {
-  if (USE_MOCKS) return runCopilotMock("lm", caseId);
+export async function runLmRecommendation(caseId: string): Promise<string | null> {
+  if (USE_MOCKS) {
+    runCopilotMock("lm", caseId);
+    return null;
+  }
   try {
-    await request<unknown>(`/cases/${caseId}/lm-recommendation`, { method: "POST" });
+    return jobIdOf(await request<unknown>(`/cases/${caseId}/lm-recommendation`, { method: "POST" }));
   } catch (e) {
-    agentsNotReady(e, "Starting the recommendation");
+    return agentsNotReady(e, "Starting the recommendation");
   }
 }
 
@@ -613,12 +628,15 @@ export async function getLatestLmRecommendation(caseId: string): Promise<LmRecom
 }
 
 /** POST .../lm-recommendation/latest/agents/{agent}/rerun: runs one agent again, alone. */
-export async function rerunLmAgent(caseId: string, agent: AgentName): Promise<void> {
-  if (USE_MOCKS) return rerunCopilotAgentMock("lm", caseId, agent);
+export async function rerunLmAgent(caseId: string, agent: AgentName): Promise<string | null> {
+  if (USE_MOCKS) {
+    rerunCopilotAgentMock("lm", caseId, agent);
+    return null;
+  }
   try {
-    await request<unknown>(`/cases/${caseId}/lm-recommendation/latest/agents/${agent}/rerun`, { method: "POST" });
+    return jobIdOf(await request<unknown>(`/cases/${caseId}/lm-recommendation/latest/agents/${agent}/rerun`, { method: "POST" }));
   } catch (e) {
-    agentsNotReady(e, "Re-running an agent");
+    return agentsNotReady(e, "Re-running an agent");
   }
 }
 

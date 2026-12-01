@@ -73,7 +73,7 @@ describe("RecommendationWorkspace when something goes wrong", () => {
     latest.mockRejectedValue(new ApiError(404, "No recommendation yet"));
     start
       .mockRejectedValueOnce(new ApiError(404, "Starting the recommendation is not available on this backend yet: the agents are still to come."))
-      .mockResolvedValue(undefined);
+      .mockResolvedValue(null);
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: "Run recommendation" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("not available on this backend yet");
@@ -152,7 +152,7 @@ describe("RecommendationWorkspace when something goes wrong", () => {
 
   it("when re-running the Critic fails, a message offers Try again and the Critic stays failed", async () => {
     latest.mockResolvedValue(finished(true));
-    rerun.mockRejectedValueOnce(new ApiError(404, "Re-running an agent is not available on this backend yet: the agents are still to come.")).mockResolvedValue(undefined);
+    rerun.mockRejectedValueOnce(new ApiError(404, "Re-running an agent is not available on this backend yet: the agents are still to come.")).mockResolvedValue(null);
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: "Re-run the Critic" }));
     expect(await screen.findByText(/Re-running an agent is not available on this backend yet/)).toBeInTheDocument();

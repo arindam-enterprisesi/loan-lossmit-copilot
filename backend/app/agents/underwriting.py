@@ -18,15 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.dossier import UNDERWRITING_FEATURES, Dossier, build_dossier
 from app.agents.findings import CodedFinding, build_findings, render_findings
+from app.agents.graph import AgentContext, AgenticSetup, GraphState, ProgressFn, run_graph
+from app.agents.research import default_plan
 from app.agents.workflow import (
     NOT_AVAILABLE,
     DraftSpec,
     Question,
-    WorkflowState,
-    _logged,
     render_guidance,
     research,
-    write_and_check,
 )
 from app.db.enums import (
     AgentName,
@@ -39,7 +38,7 @@ from app.db.enums import (
 from app.db.models import AgentRun, AnalysisRun, Report
 from app.llm.gateway import Gateway
 from app.prompts.schemas.reports import UnderwritingDraft
-from app.rag.store import RagStore
+from app.rag.store import RagStore, get_rag_store
 from app.services import report_writer
 from app.services.report_writer import ConditionDraft, ReportDraft
 
@@ -127,6 +126,10 @@ def sections(
         "automated_findings_comparison": None,
         "note": NOTE,
     }
+    if research_output is not None and "what_if" in research_output:
+        # Scenarios the what-if analyst tried: each with its figures and their working, and none
+        # of them a stored result.
+        out["what_if_scenarios"] = research_output["what_if"]
     if draft is None:
         out.update(
             conflicts=[], missing_information=[NOT_AVAILABLE], potential_risks=[NOT_AVAILABLE]
@@ -143,6 +146,15 @@ def sections(
     out["missing_information"] = draft.get("missing_information", [])
     out["potential_risks"] = draft.get("potential_risks", [])
     return out
+
+
+def research_record(research_output: dict[str, Any] | None) -> dict[str, Any]:
+    """What the agentic research did, for the report's guardrail results: the plan it ran, what the
+    checks removed, and what the guidelines did not cover. Nothing for the classic Researcher."""
+    if not research_output or "plan" not in research_output:
+        return {}
+    keys = ("plan", "removed", "gaps", "failed")
+    return {"research": {key: research_output[key] for key in keys}}
 
 
 def _evidence(dossier: Dossier, findings: list[CodedFinding], ref: str) -> dict[str, Any]:
@@ -183,21 +195,29 @@ async def run_underwriting(
     user_id: uuid.UUID | None = None,
     run: AnalysisRun | None = None,
     rerun: AgentName | None = None,
+    resume: bool = False,
     config: AgentsConfig | None = None,
     gateway: Gateway | None = None,
     store: RagStore | None = None,
+    progress: ProgressFn | None = None,
+    inputs: dict[str, Any] | None = None,
 ) -> Report:
-    """Run the workflow (or one agent of it again) and write the next report version.
+    """Run the graph (or one agent of it again, or a stopped run carried on) and write the next
+    report version.
 
-    Flushes; the caller commits.
+    ``resume`` carries a run on from its last checkpoint (give the run, or the case's newest is
+    used) without repeating the steps that finished. ``progress(stage, fraction)`` is told as each
+    step starts. ``inputs`` is what ``ensure_inputs`` did (the analyses it ran), kept in the
+    report's guardrail results. Flushes; the caller commits.
     """
     config = config or get_agents_config()
     previous: dict[str, dict[str, Any]] = {}
-    if rerun is not None:
+    if resume or rerun is not None:
         run = run or await latest_underwriting_run(session, case_id)
         if run is None:
-            raise LookupError("no underwriting run to re-run an agent of")
-        previous = await _previous_outputs(session, run)
+            raise LookupError("no underwriting run to " + ("resume" if resume else "re-run"))
+        if rerun is not None and not resume:
+            previous = await _previous_outputs(session, run)
         run.status = AnalysisStatus.RUNNING
     elif run is None:
         run = await report_writer.start_run(
@@ -207,55 +227,63 @@ async def run_underwriting(
             created_by=user_id,
             config_versions={"agents": {"version": config.version, "label": config.label}},
         )
+    active_run = run
     dossier = await build_dossier(
         session, case_id, UNDERWRITING_FEATURES, skip_codes=config.skip_codes
     )
     findings = build_findings(dossier, config)
-    state = WorkflowState()
+    store = store or get_rag_store()
+    agentic = (
+        AgenticSetup(dossier, findings, store, default_plan(questions(findings, config)))
+        if config.graph.agentic_underwriting
+        else None
+    )
 
-    if rerun in (None, AgentName.RESEARCHER) or "researcher" not in previous:
-        state.research = await _logged(
-            session,
-            run,
-            AgentName.RESEARCHER,
-            lambda: research(
-                questions(findings, config),
-                store=store,
-                gateway=gateway,
-                concurrency=config.researcher_concurrency,
-            ),
-            state,
+    async def researcher() -> tuple[dict[str, Any], dict[str, Any]]:
+        return await research(
+            questions(findings, config),
+            store=store,
+            gateway=gateway,
+            concurrency=config.researcher_concurrency,
         )
-    else:
-        state.research = previous["researcher"]
 
-    spec = spec_for(dossier, findings, state.research)
-    await write_and_check(
-        session,
-        run,
-        spec,
-        state,
-        config,
+    async def finalize(state: GraphState) -> uuid.UUID:
+        draft = state["draft"]
+        conditions = [
+            ConditionDraft(text=c["text"], priority=ReviewPriority(c["priority"]))
+            for c in (draft or {}).get("conditions", [])
+        ]
+        report = await report_writer.write_report(
+            session,
+            active_run,
+            ReportKind.UNDERWRITING,
+            ReportDraft(
+                sections=sections(dossier, findings, draft, state["research"]),
+                findings=[f.draft for f in findings],
+                conditions=conditions,
+                guardrail_results={
+                    **state["guardrails"],
+                    "agents_failed": state["failed"],
+                    **research_record(state["research"]),
+                    **({"inputs": inputs} if inputs is not None else {}),
+                },
+            ),
+        )
+        await report_writer.finish_run(session, active_run, AnalysisStatus.SUCCEEDED)
+        return report.id
+
+    ctx = AgentContext(
+        session=session,
+        run=active_run,
+        config=config,
         gateway=gateway,
-        run_writer=rerun != AgentName.CRITIC or "writer" not in previous,
-        previous_draft=previous.get("writer"),
+        research=researcher,
+        make_spec=lambda research_output: spec_for(dossier, findings, research_output),
+        finalize=finalize,
+        progress=progress,
+        agentic=agentic,
     )
-
-    draft = state.draft
-    conditions = [
-        ConditionDraft(text=c["text"], priority=ReviewPriority(c["priority"]))
-        for c in (draft or {}).get("conditions", [])
-    ]
-    report = await report_writer.write_report(
-        session,
-        run,
-        ReportKind.UNDERWRITING,
-        ReportDraft(
-            sections=sections(dossier, findings, draft, state.research),
-            findings=[f.draft for f in findings],
-            conditions=conditions,
-            guardrail_results={**state.guardrails, "agents_failed": state.failed},
-        ),
-    )
-    await report_writer.finish_run(session, run, AnalysisStatus.SUCCEEDED)
+    final = await run_graph(ctx, rerun=rerun, previous=previous, resume=resume)
+    report = await session.get(Report, uuid.UUID(str(final["report_id"])))
+    assert report is not None  # finalize wrote it
     return report

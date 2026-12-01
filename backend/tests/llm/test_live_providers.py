@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from app.llm.config import load_llm_config
 from app.llm.gateway import Gateway, default_adapters
@@ -20,6 +21,7 @@ from app.llm.smoke import (
     SmokeResult,
 )
 from app.llm.tasks import classify, extract, iter_extracted, label_transactions
+from app.llm.types import ToolResult, ToolSpec
 from app.prompts.schemas.registry import DocumentType
 from app.prompts.schemas.transactions import TransactionCategory
 
@@ -64,6 +66,33 @@ async def test_smoke(gateway: Gateway, provider: str) -> None:
     assert result.output == SmokeResult(echo="mortgage", length=8)
     assert result.provider == provider
     assert result.input_tokens > 0
+
+
+class CountArgs(BaseModel):
+    word: str
+
+
+@pytest.mark.live
+@pytest.mark.parametrize("provider", PROVIDERS)
+async def test_tool_calling_round_trip(gateway: Gateway, provider: str) -> None:
+    """The model asks for the tool, reads its result and answers with it (plan step 2)."""
+    count = ToolSpec.from_model("count_characters", "Count the characters in a word.", CountArgs)
+
+    first = await gateway.step(
+        "smoke", "tool-smoke@1", {"word": "mortgage"}, [count], provider=provider
+    )
+    assert [c.name for c in first.tool_calls] == ["count_characters"], first.text
+    call = first.tool_calls[0]
+    assert str(call.arguments["word"]).lower() == "mortgage"
+
+    result = ToolResult(call_id=call.id, content="8")
+    history = first.extend([], [result])
+    second = await gateway.step(
+        "smoke", "tool-smoke@1", {"word": "mortgage"}, [count], history=history, provider=provider
+    )
+    assert not second.tool_calls
+    assert "8" in second.text or "eight" in second.text.lower()
+    assert first.input_tokens > 0 and second.input_tokens > 0
 
 
 @pytest.mark.live
