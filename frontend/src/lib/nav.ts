@@ -60,7 +60,7 @@ export const PILLARS: Record<Pillar, PillarConfig> = {
       { slug: "document-intelligence", label: "Document intelligence", icon: FileText, status: "live" },
       { slug: "income-analysis", label: "Income analysis", icon: Calculator, status: "live" },
       { slug: "assets-liabilities", label: "Assets and liabilities", icon: Scale, status: "live" },
-      { slug: "credit-report", label: "Credit report", icon: Gauge, status: "soon" },
+      { slug: "credit-report", label: "Credit report", icon: Gauge, status: "live" },
       { slug: "guideline-assistant", label: "Guideline assistant", icon: Search, status: "live" },
       { slug: "underwriting-copilot", label: "Underwriting copilot", icon: Bot, status: "live" },
       shared.hitl,

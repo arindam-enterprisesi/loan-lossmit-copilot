@@ -58,6 +58,8 @@ describe("nav config", () => {
     expect(findNavItem("loss_mitigation", "guideline-assistant")?.status).toBe("live"); // Regulation X questions come from here
     expect(findNavItem("underwriting", "assets-liabilities")?.status).toBe("live");
     expect(findNavItem("loss_mitigation", "assets-liabilities")).toBeUndefined(); // only Loan Processing has it
+    expect(findNavItem("underwriting", "credit-report")?.status).toBe("live");
+    expect(findNavItem("loss_mitigation", "credit-report")).toBeUndefined(); // only Loan Processing has it
   });
 
   it("never uses decision wording in menu labels (CLAUDE.md rule 3)", () => {

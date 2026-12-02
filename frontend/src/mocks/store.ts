@@ -49,8 +49,10 @@ import type {
   UnderwritingReport,
 } from "@/lib/copilot-types";
 import type { AuditPage, AuditQuery } from "@/lib/audit-types";
+import type { CreditAnalysis } from "@/lib/credit-types";
 import { MOCK_ACTOR, queryAudit, seedAudit, type MockAuditEvent } from "./audit";
 import { applyOverride, buildCompleteness } from "./completeness";
+import { buildDanielCredit, hasCreditSeed } from "./credit";
 import {
   addAnnotation,
   addCondition,
@@ -74,7 +76,7 @@ import { applyIncomeDecision, buildDanielIncome, hasIncomeSeed } from "./income"
 export const JOB_QUEUE_MS = 600;
 export const JOB_RUN_MS = 3000;
 
-type JobKind = "document_processing" | "income_analysis" | "hardship_assessment" | "asset_analysis";
+type JobKind = "document_processing" | "income_analysis" | "hardship_assessment" | "asset_analysis" | "credit_analysis";
 
 interface MockJob {
   id: string;
@@ -113,6 +115,8 @@ interface StoreState {
   scenarios: Map<string, LoanScenario>;
   /** Latest asset and liability analysis per case, with what the run read, set when a run's job finishes. */
   assets: Map<string, { analysis: AssetAnalysis; run: AssetRun }>;
+  /** Latest credit report analysis per case, set when a run's job finishes. */
+  credit: Map<string, CreditAnalysis>;
   /** Every answer the guideline assistant gave, and the feedback on each. */
   guidelineAnswers: Map<string, GuidelineAnswer>;
   guidelineFeedback: Map<string, GuidelineFeedback>;
@@ -141,6 +145,7 @@ function createState(): StoreState {
       }),
     ),
     assets: new Map(),
+    credit: new Map(),
     guidelineAnswers: new Map(),
     guidelineFeedback: new Map(),
     copilot: new Map(),
@@ -292,6 +297,11 @@ function finalizeJob(job: MockJob): void {
     job.finalized = true;
     return;
   }
+  if (job.kind === "credit_analysis" && job.caseId) {
+    state.credit.set(job.caseId, buildDanielCredit(iso(job.createdAtMs + JOB_QUEUE_MS + JOB_RUN_MS), newId("c"), job.caseId));
+    job.finalized = true;
+    return;
+  }
   if (job.kind === "hardship_assessment" && job.caseId) {
     state.hardship.set(job.caseId, buildAngelaHardship(iso(job.createdAtMs + JOB_QUEUE_MS + JOB_RUN_MS)));
     job.finalized = true;
@@ -333,6 +343,7 @@ const STAGES: Record<JobKind, readonly string[]> = {
   income_analysis: ["gather", "calculate", "explain", "checks"],
   hardship_assessment: ["read", "compare", "budget", "checks"],
   asset_analysis: ["read", "label", "compute", "checks"],
+  credit_analysis: ["read", "score", "compute", "checks"],
 };
 
 function jobView(job: MockJob, now: number): Job {
@@ -594,6 +605,19 @@ export function getLatestAssetsMock(caseId: string): AssetAnalysis {
   const latest = state.assets.get(caseId);
   if (!latest) throw new ApiError(404, "No asset analysis yet. Run it first.");
   return structuredClone(latest.analysis);
+}
+
+/** POST .../credit-analysis: queues a run. Only a case with a credit report can be run (422 otherwise). */
+export function runCreditMock(caseId: string, now: number = Date.now()): Job {
+  if (!hasCreditSeed(caseId)) throw new ApiError(422, "This case has no credit report to analyse");
+  return createJob([], now, "credit_analysis", caseId);
+}
+
+/** GET .../credit-analysis/latest: 404 until a run has finished. */
+export function getLatestCreditMock(caseId: string): CreditAnalysis {
+  const latest = state.credit.get(caseId);
+  if (!latest) throw new ApiError(404, "No credit analysis yet. Run it first.");
+  return structuredClone(latest);
 }
 
 /** PATCH .../transactions/{id}: reclassify a line or mark a deposit as sourced, reason required (422). */

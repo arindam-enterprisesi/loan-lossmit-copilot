@@ -15,6 +15,7 @@ import {
   askGuidelineMock,
   getGuidelinePassageMock,
   getLatestAssetsMock,
+  getLatestCreditMock,
   getLatestIncomeMock,
   getLatestLmMock,
   getLatestUnderwritingMock,
@@ -33,6 +34,7 @@ import {
   runAssetsMock,
   runCompletenessMock,
   runCopilotMock,
+  runCreditMock,
   runHardshipMock,
   runIncomeMock,
   sendGuidelineFeedbackMock,
@@ -58,6 +60,8 @@ import type {
   ObligationReview,
   TransactionReview,
 } from "./assets-types";
+import { toCreditAnalysis, type RealCreditAnalysis } from "./credit-real";
+import type { CreditAnalysis } from "./credit-types";
 import { auditQueryString, toAuditPage, type RealAuditPage } from "./audit-real";
 import type { AuditPage, AuditQuery } from "./audit-types";
 import type { ChecklistResult } from "./completeness";
@@ -430,6 +434,21 @@ export async function runAssetAnalysis(caseId: string): Promise<Job> {
 export async function getLatestAssetAnalysis(caseId: string): Promise<AssetAnalysis> {
   if (USE_MOCKS) return getLatestAssetsMock(caseId);
   return toAssetAnalysis(await request<RealAssetAnalysis>(`/cases/${caseId}/asset-liability/latest`), caseId);
+}
+
+/**
+ * POST /cases/{id}/credit-analysis: queues a run on the case's credit report and returns its job to poll
+ * with getJob. The real backend answers `{ job, analysis_id }`, so the job is taken out of it.
+ */
+export async function runCreditAnalysis(caseId: string): Promise<Job> {
+  if (USE_MOCKS) return runCreditMock(caseId);
+  return (await request<{ job: Job }>(`/cases/${caseId}/credit-analysis`, { method: "POST" })).job;
+}
+
+/** GET /cases/{id}/credit-analysis/latest. Throws ApiError 404 before the first run. */
+export async function getLatestCreditAnalysis(caseId: string): Promise<CreditAnalysis> {
+  if (USE_MOCKS) return getLatestCreditMock(caseId);
+  return toCreditAnalysis(await request<RealCreditAnalysis>(`/cases/${caseId}/credit-analysis/latest`), caseId);
 }
 
 /**

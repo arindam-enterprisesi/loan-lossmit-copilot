@@ -330,6 +330,46 @@ describe("asset and liability calls", () => {
   });
 });
 
+describe("credit analysis calls", () => {
+  it("real mode: POSTs the run (the backend answers { job, analysis_id }) and GETs the latest result, translated", async () => {
+    const { realDanielCredit } = await import("@/mocks/credit");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(reply(202, { job, analysis_id: "a1" }))
+      .mockResolvedValueOnce(reply(200, realDanielCredit()));
+    vi.stubGlobal("fetch", fetchMock);
+    const { getLatestCreditAnalysis, runCreditAnalysis } = await loadApi("false");
+
+    expect((await runCreditAnalysis("c1")).id).toBe("j1");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/proxy/cases/c1/credit-analysis");
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
+
+    const analysis = await getLatestCreditAnalysis("c1");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/proxy/cases/c1/credit-analysis/latest");
+    // The screen's own shape, not the backend's: the case is the one asked for, and ratios are percentages.
+    expect(analysis.case_id).toBe("c1");
+    expect(analysis.representative?.score).toBe(705);
+    expect(analysis.total_revolving_utilization).toMatchObject({ value: "28.00", unit: "percent" });
+  });
+
+  it("real mode: no result yet is a 404 the screen can treat as normal", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(404, { message: "No credit analysis has been run for this case" })));
+    const { getLatestCreditAnalysis } = await loadApi("false");
+    await expect(getLatestCreditAnalysis("c1")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("on mocks, runs and reads without calling fetch, and a case with no credit report is refused", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { getLatestCreditAnalysis, runCreditAnalysis } = await loadApi("true");
+    const { ANGELA_CASE_ID, DANIEL_CASE_ID } = await import("@/mocks/data");
+    await expect(getLatestCreditAnalysis(DANIEL_CASE_ID)).rejects.toMatchObject({ status: 404 });
+    expect((await runCreditAnalysis(DANIEL_CASE_ID)).status).toBe("queued");
+    await expect(runCreditAnalysis(ANGELA_CASE_ID)).rejects.toMatchObject({ status: 422 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("guideline calls", () => {
   const answer = {
     id: "a1",

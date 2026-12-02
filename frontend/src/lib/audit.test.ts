@@ -60,9 +60,33 @@ describe("review actions and automatic steps", () => {
     for (const a of ["field.corrected", "income.component_excluded", "underwriting.condition_rejected", "lm.condition_overridden", "report.signed_off", "case.created", "document.uploaded"]) {
       expect(isReviewAction(a)).toBe(true);
     }
-    for (const a of ["document.classified", "document.extracted", "income.analysed", "assets.run_requested", "hardship.profile_stored", "completeness.run"]) {
+    for (const a of ["document.classified", "document.extracted", "income.analysed", "assets.run_requested", "hardship.profile_stored", "completeness.run", "credit.run_requested", "credit.analysed"]) {
       expect(isReviewAction(a)).toBe(false);
     }
+  });
+
+  it("gives a credit run readable words, as the backend records them", () => {
+    expect(actionLabel("credit.run_requested")).toBe("Credit analysis requested");
+    expect(actionLabel("credit.analysed")).toBe("Credit report analysed");
+  });
+
+  it("names the agent and guideline steps the backend records", () => {
+    expect(actionLabel("lm.rules_requested")).toBe("Recommendation run requested");
+    expect(actionLabel("lm.rules_evaluated")).toBe("Recommendation rules evaluated");
+    expect(actionLabel("lm.agents_requested")).toBe("Recommendation agents requested");
+    expect(actionLabel("lm.report_written")).toBe("Recommendation report written");
+    expect(actionLabel("underwriting.agents_requested")).toBe("Underwriting agents requested");
+    expect(actionLabel("underwriting.report_written")).toBe("Underwriting report written");
+    expect(actionLabel("guideline.asked")).toBe("Guideline question asked");
+    expect(actionLabel("guideline.feedback")).toBe("Guideline answer rated");
+    expect(entityLabel("guideline_answer")).toBe("Guideline answer");
+  });
+
+  it("counts agent runs and questions as requests or system steps, and feedback as a person's action", () => {
+    for (const a of ["lm.rules_requested", "lm.rules_evaluated", "lm.agents_requested", "lm.report_written", "underwriting.agents_requested", "underwriting.report_written", "guideline.asked"]) {
+      expect(isReviewAction(a)).toBe(false);
+    }
+    expect(isReviewAction("guideline.feedback")).toBe(true);
   });
 
   it("treats an action it does not know as one to show, so nothing is hidden by accident", () => {

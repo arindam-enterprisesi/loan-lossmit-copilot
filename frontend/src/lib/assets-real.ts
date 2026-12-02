@@ -185,7 +185,8 @@ const obligationOf = (o: RealObligation): AssetObligation => ({
   change: changeOf(o.change),
 });
 
-const flagOf = (f: RealFlag): AssetFlag => ({
+/** Shared with credit-real.ts: the credit report's flags and alerts have the same shape as the asset flags. */
+export const flagOf = (f: RealFlag): AssetFlag => ({
   code: f.code,
   severity: severityOf(f.severity),
   message: f.message,
@@ -195,7 +196,7 @@ const flagOf = (f: RealFlag): AssetFlag => ({
 });
 
 /** The settings are "illustrative" unless one of them says it is authoritative. */
-function settingsLabel(versions: Record<string, unknown>): AssetAnalysis["settings_label"] {
+export function settingsLabel(versions: Record<string, unknown>): AssetAnalysis["settings_label"] {
   const labels = Object.values(versions).map((v) => (v && typeof v === "object" ? (v as { label?: unknown }).label : undefined));
   return labels.length > 0 && labels.every((l) => l === "authoritative") ? "authoritative" : "illustrative";
 }

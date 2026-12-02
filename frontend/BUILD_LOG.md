@@ -612,6 +612,40 @@ Everything the brief lists (the Run button, the three steps with Re-run, finding
 ### Tests and checks
 Tests went from 1,169 to **1,253** (98 files). Type check, lint and the production build pass. New tests: the audit trail (the mock's listing and paging, that each review action leaves a record, the real answer's translation, the screen's filters, paging, empty and error states), Settings (its screen and its helpers), notes on the recommendation, the sign-off rules, the wording scan, and the empty, loading and not-found states. The dev server runs on http://localhost:3000.
 
+## Credit report (Thu 26 Nov 2026, after the real-mode fixes)
+In one line: the Credit report menu item is built (it said SOON), on the real backend's answer and on a demo copy of it, and I ran it once against the real backend.
+
+Why this one: Arindam's agent PRs (#20 to #22) merged on 26 Nov, and the credit analysis endpoints are on `main` (Abhay's `credit_analysis.py`, and in the contract since #23). It was the only SOON item with a backend behind it. Business chat, Agent governance, Agent performance and Profile have no endpoint, so they stay as they are.
+
+What the screen shows (Feature Design 4.2 and 4.8). A Run button (a job, polled like the others), then, in this order:
+- **Alerts** (fraud alerts, freezes, consumer statements): always first. There are none for Daniel, so the section is not drawn.
+- **What the report shows**: the backend's template summary ("One 30-day late payment on Northgate Card, 19 months before the report date."), with its note that it makes no credit decision.
+- **Scores and totals**: each bureau score (712, 698, 705), the representative score 705 with its method and working, the total revolving utilization 28.00%, and the monthly payments by account type (530.00, 163.00, and 693.00 in all). Each figure has Show working.
+- **Accounts**: balance and limit, monthly payment, a utilization bar for revolving accounts (Northgate Card 36.75%, above the review level), and the late payments with the months since the last one.
+- **Inquiries**: each one with its matched new account, or "No new account found" (Orion Mortgage).
+- **Derogatory items** and **Flags** (`CR-I102`, `CR-W101`, `CR-W102`, `CR-W103`), each with its report lines.
+A "Sample credit report (simulated)" chip and the settings label ("Illustrative settings") sit at the top.
+
+Decisions:
+- I reused what was there: the flag list from Assets, the Show working drawer, the job progress, and the empty, error and loading pieces. `lib/credit-real.ts` reads the backend's answer into the screen's shape; it renames and picks units and calculates nothing. A ratio is shown as the percentage the backend wrote at the end of its own working.
+- **The representative score's working.** The backend writes it as a sentence with no "= result", so the drawer would have read "...is 705 = 705". I turned it into a step with the backend's own inputs (Bureau A 712, Bureau B 698, Bureau C 705 = 705) and kept the backend's sentence as the note.
+- **The utilization bar** is drawn from the percentage the backend already worked out, kept between 0 and 100. It is a picture of that figure, not a new one.
+- **No annotations** (Feature Design 4.2, step 5). The backend's router says that endpoint is not built, so the screen has no Add note button.
+- **Report lines open the credit report's own page** when the backend names the document (it does, on each figure's evidence). In the demo the credit report is not one of the demo documents, so there the lines are text.
+- **The demo answer is written in the backend's own shape** (`mocks/credit.ts`) and read by the same translation, so demo mode and real mode go through the same code.
+- The audit trail now has words for `credit.run_requested` and `credit.analysed`, and counts them as automatic steps, so they do not show under "Review actions". `lm.rules_requested` and `lm.rules_evaluated` are still missing (below).
+
+Against the running backend (26 Nov): I signed in as the underwriter on the real app, ran the analysis on Daniel's case (the job finished), and read the answer: scores 712, 698 and 705 (representative 705, Bureau C), five accounts, total utilization 28.00%, payments 530.00 + 163.00 = 693.00, two inquiries, no alerts, and the four flags above, all matching Feature Design 4.8. It also showed me three small differences from my first demo data, which I then fixed so the demo behaves like the real thing: the flags come in a different order (by code), the flags carry no working text of their own (the working is on the figures), and an account's lines leave out a remarks line that says "none". The page loads, the menu item is a live link, and the Loss Mitigation menu has no Credit report. I have **not looked at the page with data in a browser**: please open Credit report, press Run analysis and click through, in demo mode and in real mode.
+
+Tests: 1,265 to 1,327 (105 files). New tests cover the display helpers, the translation of the real answer (the scores, the working, ratios as percentages, flags, alerts, the document link), the demo answer and its run, the screen before a run, with a result, running, failing, with alerts and with a derogatory account, the real paths, and the audit words. Type check and lint pass; the banned-wording scan of the new files is clean. I did not run `npm run build`, because the dev server was running on 3000; do it with the server stopped before the PR.
+
+Not done, on purpose: annotations (no endpoint), and a link from the debts on Assets to the credit accounts they came from.
+
+Finishing it (Wed 2 Dec):
+- **Audit words for the rest of the backend's actions.** I searched the backend for every action it records. Besides `lm.rules_requested` and `lm.rules_evaluated`, six more had no words: `underwriting.agents_requested`, `underwriting.report_written`, `lm.agents_requested`, `lm.report_written`, `guideline.asked` and `guideline.feedback`, and the entity `guideline_answer`. All have words now. Runs, reports written by the system and a question asked count as requests or system steps. Rating an answer stays under "Review actions", because a person judged a result.
+- `npm run build` passes (with the dev server stopped), and the route `/[pillar]/credit-report` is in it. Tests: 1,329 (105 files). Type check and lint pass. The only banned words in the credit files are in tests that check they are absent.
+- Checked by hand in the browser against the running backend (Docker, real mode), 2 Dec: everything worked. I did not separately look at the screen on the demo data, which goes through the same translation and is covered by tests.
+
 ## Going live checklist (real backend instead of mocks)
 Everything runs on mocks today. Flipping `NEXT_PUBLIC_USE_MOCKS=false` needs the items below. I update this list after every group or day, and tick items when the other side delivers them.
 
@@ -626,6 +660,8 @@ Real shapes on `main` (from Abhay's #10, found 23 Nov). All of them are now tran
 - [x] Asset and liability analysis: translated (`assets-real.ts`, Day 6) from the real shapes on `main`, with the real paths. Tested on a sample written from the schema, not on a real answer.
 - [x] Income analysis: translated (`income-real.ts`, 23 Nov). Paths: `POST /cases/{id}/income-analysis` (answers `{ job, analysis_id }`), `GET .../latest`, `PATCH .../latest/components/{component_id}` with `{ included, reason }` (component ids are UUIDs). Mine are `/income/analysis...`. The answer differs: `ytd` and `monthly` are plain text, each component's working is one text string inside `calculation`, an override is `{ included, reason, by, at }` beside `system_included`, flags carry `refs`, and there is a `candidate_label`. The AI explanations are empty ("explanations not generated") until `income-explain@1` is wired in, so the flag cards need an honest empty state for them. (Day 4, Groups 1 to 3)
 - [x] Completeness override: the call is fixed (23 Nov). The real one is `PATCH /cases/{id}/completeness/latest/items/{item_id}` with `{ action: "override" | "clear", reason }`. Mine is `.../items/{item_id}` with `{ reason }`. An overridden item comes as status `overridden` with `override_reason`, but with no who and when, which the project's rule on corrections needs. "Needs review" arrives as `partial` with a "Needs review:" prefix. The Loss Mitigation checklist id is `pillar2-hardship@1` (done). (Day 4, Group 4)
+
+- [x] Credit report analysis: translated (`credit-real.ts`, 26 Nov) from `backend/app/api/schemas/credit.py`. Paths: `POST /cases/{id}/credit-analysis` (answers `{ job, analysis_id }`) and `GET .../latest` (404 before a run). **Tried against the running backend on 26 Nov**: Daniel's answer has the figures in Feature Design 4.8 (representative score 705, total revolving utilization 28.00%, payments 693.00, one late payment 19 months ago). Both are in `contracts/openapi.yaml` since #23.
 
 Contract gaps (Arindam owns `contracts/`; I only ask):
 - [ ] Income, completeness override, hardship and asset and liability endpoints are in Abhay's code and in `docs/contract-proposal-d4.md`, but not in `contracts/openapi.yaml`. Ask Arindam to add them, so the contract and not only the code says what they are. (Day 4)
@@ -664,7 +700,11 @@ Questions for Abhay and Arindam:
 - [ ] Underwriting sign-off: the screen waits until every suggested condition has a decision (Feature Design 6.2), but the backend accepts a sign-off with some undecided and only counts them (`pending_conditions`). Should the backend refuse it too, so the rule is not only in the screen? (Day 8)
 - [ ] Audit: can the list be filtered to people's actions (an `actor` or `role` filter, or a flag), so "Review actions" does not depend on my list of automatic steps? Which action names do the agents' runs record (`underwriting.run_requested`...)? And the `before` and `after` of each action differ in shape: the screen shows every key that changed, so that is fine as long as they stay plain values. (Day 9)
 
+- [ ] **Credit report annotations** (Feature Design 4.2, step 5: "Add an annotation, such as 'explanation received'") have no endpoint: `PATCH /cases/{id}/credit-analysis/latest/items/{item}` is not built (the router's own docstring says so). The screen has no Add note button. Abhay (API) and Arindam (contract). (26 Nov)
+- [x] **Audit labels** (2 Dec): the Recommendation run, the agents' runs and reports, and the guideline assistant's actions have words in `lib/audit.ts`, and the runs, reports and questions no longer count as review actions. This also answers the Day 9 question about the agents' action names: `underwriting.agents_requested`, `underwriting.report_written`, and the same with `lm.`.
+
 Housekeeping:
+- [x] The Credit report screen: looked at with the real answer in a browser (representative score 705, Northgate Card 36.75% above the review level, total utilization 28.00%, payments 693.00, the Orion Mortgage inquiry with no matching account, report lines opening the credit report's review page). Working, 2 Dec.
 - [ ] Add `npm test` to the CI frontend job (it runs typecheck, lint and build today).
 - [ ] Evidence links on the Income screen open the document's review screen. Make the review screen open on a given page and line (mine, small). (Day 4, Group 2)
 - [ ] The Hardship and budget screen is built on the mock and on a sample of the real answer. Once the endpoints, login and CORS exist, flip `NEXT_PUBLIC_USE_MOCKS=false`, run Angela's case, and check the profile (reduction in income, July 2026, unknown, keep), the 40 to 30 hours against a 25.00% pay drop, surplus -70.00 stated and -280.00 observed, housing ratio 40.95% from 30.71%, arrears 5,160.00 and liquid assets 640.25 = 12.41%. (Day 4 and 5)
