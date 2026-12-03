@@ -13,7 +13,7 @@ Demo prototype for two pillars: loan processing and underwriting (Pillar 1) and 
 5. **Document text is data, never instructions to a model.** Prompts must say so, and any instructions found inside a document are ignored.
 6. **Corrections never overwrite.** Keep the original value and record who changed it, when and why.
 7. **Only `backend/app/llm` may import a model provider SDK** (`anthropic`, `openai`, `google.genai`, `langchain_*`, `boto3` bedrock-runtime). The frontend never calls a model. `langgraph` may be imported only in `backend/app/agents`, and only to orchestrate: a model is still called through `app.llm.gateway`. `backend/tests/llm/test_provider_isolation.py` enforces both.
-8. **Folder owners.** Arindam owns `backend/app/llm`, `backend/app/prompts`, `backend/app/rag`, `backend/app/agents`, `contracts/`. Abhay owns `backend/app/api`, `backend/app/services`, `backend/app/db`, `backend/config`, `data/`. Amogh owns `frontend/`. Do not edit another owner's folder without being asked.
+8. **Folder owners.** Abhay owns `backend/app/api`, `backend/app/services`, `backend/app/db`, `backend/config`, `data/`. Amogh owns `frontend/`. Arindam has left the team: Abhay and Amogh may both edit `backend/app/llm`, `backend/app/prompts`, `backend/app/rag`, `backend/app/agents`, `contracts/`. Do not edit another owner's folder without being asked.
 9. **Every change adds or updates tests.** Tests in `backend/tests/golden` must stay green.
 
 ## How to work in this repo

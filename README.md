@@ -258,13 +258,13 @@ pointed at.
 
 | Path | What | Owner |
 | --- | --- | --- |
-| `contracts/openapi.yaml` | API contract (source of truth for the frontend types) | Arindam |
-| `backend/app/llm` | LLM Gateway and provider adapters | Arindam |
-| `backend/app/prompts` | Versioned prompts (`name@version.md`) and output schemas | Arindam |
-| `backend/app/rag`, `backend/app/agents` | Guideline retrieval and answers; the three agents (a LangGraph graph) | Arindam (left the team) |
+| `contracts/openapi.yaml` | API contract (source of truth for the frontend types) | Abhay, Amogh |
+| `backend/app/llm` | LLM Gateway and provider adapters | Abhay, Amogh |
+| `backend/app/prompts` | Versioned prompts (`name@version.md`) and output schemas | Abhay, Amogh |
+| `backend/app/rag`, `backend/app/agents` | Guideline retrieval and answers; the three agents (a LangGraph graph) | Abhay, Amogh |
 | `backend/app/api`, `services`, `db` | REST endpoints, calculations, rules, storage | Abhay |
-| `backend/config` | Checklists, methods, thresholds, `llm.yaml` | Abhay (`llm.yaml`: Arindam) |
-| `data/` | Synthetic scenarios (Abhay) and guideline sources in `data/sources` (Arindam) | Abhay, Arindam |
+| `backend/config` | Checklists, methods, thresholds, `llm.yaml` | Abhay |
+| `data/` | Synthetic scenarios and guideline sources in `data/sources` | Abhay (`data/sources`: also Amogh) |
 | `frontend/` | Next.js app | Amogh |
 | `docs/` | Feature Design, FSD, ADRs, demo scripts | All |
 
