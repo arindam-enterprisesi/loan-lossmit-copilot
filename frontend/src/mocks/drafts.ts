@@ -74,7 +74,7 @@ export function nextVersion(draft: MockDraft, origin: MockDraftVersion["origin"]
   return { version: (latest?.version ?? 0) + 1, origin: latest ? origin : "generated", at, sections };
 }
 
-export function draftView(draft: MockDraft, job: Job, outOfDate: boolean): Draft {
+export function draftView(draft: MockDraft, job: Job, outOfDate: boolean, held = false): Draft {
   const latest = draft.versions.at(-1);
   const writing = job.status === "queued" || job.status === "running";
   const recorded = draft.actions.filter((a) => a.version === latest?.version);
@@ -83,6 +83,7 @@ export function draftView(draft: MockDraft, job: Job, outOfDate: boolean): Draft
   const blockers: ReleaseBlocker[] = [];
   if (latest && !reviewed) blockers.push("not_reviewed");
   if (latest && outOfDate) blockers.push("out_of_date");
+  if (latest && held) blockers.push("on_hold");
   return {
     id: draft.id,
     type: draft.type,

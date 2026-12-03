@@ -90,8 +90,7 @@ async def rules_what_if(ctx: ToolContext, args: RulesWhatIfArgs) -> ToolOutput:
             changes[target], changed[name] = Fact(amount), str(amount)
     outcome = evaluate(loaded.config, replace(inputs, **changes))
 
-    ctx.scenarios += 1
-    number = ctx.scenarios
+    number = next(ctx.scenario_numbers)
     label = get_pipeline_config().config.hypothetical_label
     figures = _figures(outcome)
     # An option's status in the scenario is a result too: it can be cited like a figure.
@@ -106,14 +105,21 @@ async def rules_what_if(ctx: ToolContext, args: RulesWhatIfArgs) -> ToolOutput:
     statuses = {o.option: o.status for o in outcome.options}
     left_out = sorted(overrides)
     asked = ", ".join(f"{k}={v}" for k, v in changed.items())
-    lines = [f"Scenario {number} ({label}), what if {asked}, under {loaded.config.name}:"]
+    lines = [
+        f"Scenario {number} ({label}), what if {asked}, under {loaded.config.name}:",
+        "A ref is the what_if name at the start of a line, copied exactly. A condition has no ref "
+        "of its own: give its option's ref.",
+    ]
     numbers: list[str] = list(changed.values())
     for option in outcome.options:
         lines.append(f"- what_if.{number}.{option.option} | {label} status {option.status}")
         for c in option.conditions:
             values = ", ".join(f"{k} {v}" for k, v in (c.get("values") or {}).items())
             if values:
-                lines.append(f"  - {label} {c['id']}: {c['status']} | {values}")
+                lines.append(
+                    f"  - {label} {c['id']}: {c['status']} | {values} "
+                    f"(ref what_if.{number}.{option.option})"
+                )
                 numbers += [str(v) for v in c["values"].values()]
     for name, figure in figures.items():
         lines.append(f"- what_if.{number}.{name} | {label} {figure['value']} | {figure['working']}")

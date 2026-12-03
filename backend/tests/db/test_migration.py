@@ -83,6 +83,9 @@ D1_TABLES = {
     "draft_actions",
     # Case events (migration 0037).
     "case_events",
+    # Compliance clock (migration 0038).
+    "timing_items",
+    "timing_actions",
 }
 # Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
 SAP_TABLES: set[str] = {

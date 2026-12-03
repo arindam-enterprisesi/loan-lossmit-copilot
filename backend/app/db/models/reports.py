@@ -30,6 +30,8 @@ from app.db.enums import (
     ReportSource,
     ReportStatus,
     ReviewPriority,
+    SignOffOutcome,
+    SignOffStage,
 )
 from app.db.models._common import (
     TIMESTAMPTZ,
@@ -149,6 +151,10 @@ class SignOff(Base):
         sa.CheckConstraint(
             "role IN ('underwriter', 'lm_specialist', 'admin')", name="role_is_a_role"
         ),
+        sa.CheckConstraint(
+            "outcome <> 'returned' OR (stage = 'second' AND btrim(coalesce(note, '')) <> '')",
+            name="return_is_the_seconds_with_a_note",
+        ),
         sa.Index("ix_sign_offs_report_id", "report_id"),
     )
 
@@ -163,6 +169,21 @@ class SignOff(Base):
     role: Mapped[str] = mapped_column(sa.String(32))
     signed_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=sa.func.now())
     note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # The second review (loss mitigation). A return is the second reviewer's, with a note.
+    stage: Mapped[SignOffStage] = mapped_column(
+        enum_type(SignOffStage, "stage"),
+        default=SignOffStage.FIRST,
+        server_default=SignOffStage.FIRST.value,
+    )
+    outcome: Mapped[SignOffOutcome] = mapped_column(
+        enum_type(SignOffOutcome, "outcome"),
+        default=SignOffOutcome.REVIEWED,
+        server_default=SignOffOutcome.REVIEWED.value,
+    )
+    # The effective waterfall the person saw; None for underwriting.
+    basis_fingerprint: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
+    # On a first loss mitigation sign-off: {settings_version, reasons}.
+    second_reasons: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 

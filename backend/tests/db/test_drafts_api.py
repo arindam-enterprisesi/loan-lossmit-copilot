@@ -21,6 +21,7 @@ from app.db.enums import Certainty, Role, WaterfallStatus
 from app.db.models import AgentRun, AuditEvent, Case, Document, ExtractionRun, Field, Job
 from app.llm.types import AdapterRequest, AdapterResponse
 from app.services import review_conditions
+from app.services.document_config import get_document_fields
 from app.services.queue import DRAFT_FUNCTION
 from tests.db.conftest import FakeQueue, auth_headers
 from tests.db.lm_pipeline_helpers import (
@@ -150,8 +151,10 @@ async def as_the_reader_leaves_them(session: AsyncSession) -> None:
     for document, stub in zip(stubs, doc("pay_stub"), strict=True):
         document.period_start = date.fromisoformat(stub["facts"]["period_start"])
         document.period_end = date.fromisoformat(stub["facts"]["period_end"])
+    fields_of = get_document_fields().types
     for document in documents:
-        document.borrower = "Angela Whitfield"
+        if fields_of[document.doc_type].borrower_field:  # only where the reader reads an owner
+            document.borrower = "Angela Whitfield"
         if document.doc_type == "mortgage_assistance_application":
             run = await session.scalar(
                 sa.select(ExtractionRun.id).where(ExtractionRun.document_id == document.id)

@@ -18,7 +18,14 @@ from fastapi import APIRouter, Depends, File, Form, Path, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, get_storage, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    get_storage,
+    require_may_change,
+    require_roles,
+)
 from app.api.errors import ApiError
 from app.api.schemas.documents import (
     DocumentList,
@@ -85,6 +92,7 @@ async def upload_documents(
 ) -> UploadResult:
     if await case_service.get_case(session, user.role, case_id) is None:
         raise case_not_found()
+    await require_may_change(session, case_id, user)
 
     # Check every file before storing any. Reading one byte past the limit is enough to know a
     # file is too big, without holding the whole of an enormous one.
@@ -220,6 +228,7 @@ async def review_field(
     session: Session,
 ) -> FieldOut:
     document = await _visible_document(session, user, case_id, document_id)
+    await require_may_change(session, case_id, user)
     try:
         row = await review_service.review_field(
             session,
@@ -264,6 +273,7 @@ async def set_document_type(
     queue: Queue,
 ) -> JSONResponse:
     document = await _visible_document(session, user, case_id, document_id)
+    await require_may_change(session, case_id, user)
     try:
         change = await review_service.set_document_type(
             session, queue, user, document, body.doc_type.value, body.reason

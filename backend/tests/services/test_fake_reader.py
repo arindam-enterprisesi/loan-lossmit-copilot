@@ -187,13 +187,26 @@ async def test_the_documents_with_no_planted_defect_raise_no_flag(
     assert set(report.certainty.values()) == {"high"}
 
 
-async def test_a_type_with_no_reader_gives_no_fields_and_says_so(rendered: Rendered) -> None:
-    path = "angela_whitfield/hardship_letter.pdf"  # its facts are read by the hardship task
+async def test_the_hardship_letter_is_read_for_who_wrote_it_and_nothing_else(
+    rendered: Rendered,
+) -> None:
+    path = "angela_whitfield/hardship_letter.pdf"  # what it says is read by the hardship task
     lines, _ = lines_of(rendered, path)
     outcome = await FakeExtractor().extract("hardship_letter", lines)
-    assert outcome.fields == {} and outcome.signals == []
+    assert set(outcome.fields) == {"borrower_name"}
+    name = outcome.fields["borrower_name"]
+    assert name.value == "Angela Whitfield"
+    cited = [ln.text for ln in lines if ln.ref in name.lines]
+    assert cited == ["Angela Whitfield"]
     _, report = await check(rendered, path)
-    assert [f.message for f in report.findings] == ["No fields were extracted from this document."]
+    assert review_codes(report) == set()
+
+
+async def test_a_type_with_no_reader_gives_no_fields_and_says_so(rendered: Rendered) -> None:
+    path = "angela_whitfield/utility_bill_2026-09.pdf"
+    lines, _ = lines_of(rendered, path)
+    outcome = await FakeExtractor().extract("expense_bill", lines)
+    assert outcome.fields == {} and outcome.signals == []
 
 
 async def test_a_required_field_the_reader_missed_gets_an_empty_row() -> None:

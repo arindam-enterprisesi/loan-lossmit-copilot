@@ -19,8 +19,8 @@ from app.db.enums import AnalysisFeature, Role, WaterfallOption
 from app.db.models import AnalysisRun
 from app.llm.tasks import clean_text
 from app.rag.case_facts import facts_for_case
+from app.services import case_events, hardship_runs
 from app.services import hardship as hardship_service
-from app.services import hardship_runs
 from app.services import reports as report_service
 from app.services.case_facts import load_case_documents
 
@@ -183,6 +183,15 @@ async def get_case_facts(ctx: ToolContext, args: NoArgs) -> ToolOutput:
     async with ctx.lock:
         facts = await facts_for_case(ctx.session, Role.LM_SPECIALIST, ctx.case_id)
         documents = await load_case_documents(ctx.session, ctx.case_id)
+        recorded = await case_events.current_values(ctx.session, ctx.case_id)
+    facts = [
+        *facts,
+        *(
+            f"Date recorded by a person, {kind.value.replace('_', ' ')}: "
+            f"{event.event_date.isoformat()}."
+            for kind, event in recorded.items()
+        ),
+    ]
     cleaned = [clean_text(fact) for fact in facts]
     return ToolOutput(
         text="\n".join(f"- {fact}" for fact in cleaned),
@@ -213,9 +222,9 @@ GET_HARDSHIP_PROFILE = Tool(
 GET_CASE_FACTS = Tool(
     "get_case_facts",
     "Read short factual statements about the case: its reference and date, the documents "
-    "received with their dates, and the checklist items that are not satisfied. Use it to decide "
-    "which provisions may apply and which facts a person should check. It draws no conclusion. "
-    "It takes no arguments.",
+    "received with their dates, the checklist items that are not satisfied and any recorded "
+    "dates. Use it to decide which provisions may apply and which facts a person should check. "
+    "It draws no conclusion. It takes no arguments.",
     NoArgs,
     get_case_facts,
 )

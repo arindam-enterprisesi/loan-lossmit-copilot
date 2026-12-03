@@ -17,12 +17,20 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.demo.loan_record import seed_loan_record
-from app.db.enums import CaseStageOutcome, HardshipSource, PipelineStage, Role, WaterfallStatus
+from app.db.enums import (
+    CaseEventKind,
+    CaseStageOutcome,
+    HardshipSource,
+    PipelineStage,
+    Role,
+    WaterfallStatus,
+)
 from app.db.models import AnalysisRun, Case, Document, ExtractionRun, LoanRecord, Transaction
 from app.db.seed import case_id, seed
 from app.db.seed import user_id as seed_user_id
 from app.services import (
     budget_runs,
+    case_events,
     case_stages,
     completeness_runs,
     hardship,
@@ -30,6 +38,7 @@ from app.services import (
     recommendation_runs,
     review,
     review_conditions,
+    timing_runs,
 )
 from app.services.analysis_config import get_analysis_config
 from app.services.lm_pipeline_config import get_pipeline_config
@@ -427,3 +436,23 @@ async def test_next_action_wording_makes_no_decision(session: AsyncSession) -> N
     words = re.compile(r"\b(approve|deny|offer|eligible|qualifies)", re.I)
     for kwargs in ({}, {"job_active": True}):
         assert not words.search(case_stages.next_action(states, **kwargs).message)
+
+
+async def test_next_action_carries_timing_alerts_and_held_steps(session: AsyncSession) -> None:
+    await case_events.record_event(
+        session,
+        SPECIALIST,
+        ANGELA,
+        kind=CaseEventKind.APPLICATION_RECEIVED,
+        event_date=date(2026, 10, 12),
+    )
+    clock = await timing_runs.load(session, ANGELA)
+    states = await case_stages.load_states(session, ANGELA)
+
+    found = case_stages.next_action(states, timing_notes=timing_runs.notes(clock))
+
+    assert found.kind == "start"
+    assert found.message.startswith("Start the pipeline.")
+    assert "is due soon: 2026-10-19." in found.message
+    assert "Held: the release of the borrower status update" in found.message
+    assert not re.search(r"\b(approve|deny|offer|eligible|qualifies)", found.message, re.I)

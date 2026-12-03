@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import AnalysisFeature, JobStatus, PipelineStage, ReportKind, ReportStatus
 from app.db.models import AnalysisRun, Job, LoanRecord
-from app.services import case_stages, reports
+from app.services import case_stages, reports, second_review, timing_runs
 from app.services.lm_pipeline_config import get_pipeline_config
 from app.services.rules_config import LoadedRuleSet
 
@@ -56,7 +56,11 @@ async def load(
         run_id=run_id,
         job=job,
         next_action=case_stages.next_action(
-            states, job_active=active, report_signed_off=await _signed_off(session, case_id)
+            states,
+            job_active=active,
+            report_signed_off=await _signed_off(session, case_id),
+            timing_notes=timing_runs.notes(await timing_runs.load(session, case_id)),
+            review_state=(await second_review.load(session, case_id)).state,
         ),
         rule_set=await _rule_set(session, case_id),
         stages=states,

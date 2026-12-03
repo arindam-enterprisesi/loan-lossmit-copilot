@@ -16,9 +16,11 @@ from typing import Annotated
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.errors import ApiError, forbidden, unauthorized
 from app.db.enums import Role
+from app.services import second_review
 from app.services.security import CurrentUser, TokenError, decode_access_token
 from app.storage import Storage
 
@@ -51,6 +53,16 @@ def require_roles(*roles: Role) -> Callable[[CurrentUser], Awaitable[CurrentUser
 
 def case_not_found() -> ApiError:
     return ApiError(404, "not_found", "Case not found")
+
+
+async def require_may_change(session: AsyncSession, case_id: uuid.UUID, user: CurrentUser) -> None:
+    """409 while a second review is outstanding, for anyone but the first reviewer. Called by
+    every action that can change the rule results, the report or a draft, once the caller is
+    known to see the case and to hold a role that may act."""
+    try:
+        await second_review.require_may_change(session, case_id, user)
+    except second_review.SecondReviewInProgressError as exc:
+        raise ApiError(409, exc.code, str(exc)) from None
 
 
 def _case_id(case_id: str) -> uuid.UUID:

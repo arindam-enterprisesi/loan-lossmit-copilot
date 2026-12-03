@@ -44,6 +44,7 @@ from app.services import (
     hardship,
     hardship_runs,
     recommendation_runs,
+    timing_runs,
 )
 from app.services.analysis_config import AnalysisConfig, get_analysis_config
 from app.services.asset_runs import sync_transactions, unlabelled_lines
@@ -565,11 +566,11 @@ async def refresh_code_stages(session: AsyncSession, case_id: uuid.UUID) -> None
         factory = async_sessionmaker(**options)
         async with factory() as own:
             case = await own.get(Case, case_id)
-            if (
-                case is None
-                or case.pillar is not Pillar.LOSS_MITIGATION
-                or not await has_pipeline_run(own, case_id)
-            ):
+            if case is None or case.pillar is not Pillar.LOSS_MITIGATION:
+                return
+            await timing_runs.refresh(own, case_id)  # the compliance clock needs no pass
+            await own.commit()
+            if not await has_pipeline_run(own, case_id):
                 return
             await _changed(PipelineDeps(factory), own, case_id)
     except Exception as exc:

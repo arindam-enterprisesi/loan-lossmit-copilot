@@ -28,10 +28,14 @@ from app.db.enums import (
     ReportStatus,
     ReviewPriority,
     Role,
+    SignOffOutcome,
+    SignOffStage,
+    TimingStep,
     WaterfallStatus,
 )
 from app.db.models import Report, ReportAnnotation, ReviewCondition, SignOff, WaterfallResult
-from app.services import audit, reports
+from app.services import audit, reports, second_review, timing_runs
+from app.services.case_lock import lock_case
 from app.services.security import CurrentUser
 from app.services.waterfall_status import effective_status, override_summary, recompute
 
@@ -45,9 +49,11 @@ REVIEWER_FOR: dict[ReportKind, Role] = {
 class ReviewError(Exception):
     """A review action that cannot be honoured. ``status`` and ``code`` are for the API."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(
+        self, status: int, code: str, message: str, details: dict[str, Any] | None = None
+    ) -> None:
         super().__init__(message)
-        self.status, self.code, self.message = status, code, message
+        self.status, self.code, self.message, self.details = status, code, message, details
 
 
 def _now() -> datetime:
@@ -283,6 +289,10 @@ async def override_condition(
         sa.select(Report).where(Report.run_id == run.id).order_by(Report.version.desc()).limit(1)
     )
     moved = await _in_review(session, report) if report else {}
+    if report and (await second_review.load(session, case_id)).state == "reviewed":
+        # The override was taken back: the waterfall is again the one the reviews are about.
+        report.status = ReportStatus.SIGNED_OFF
+        moved["report_status"] = report.status.value
     await audit.record(
         session,
         actor_id=actor,
@@ -358,16 +368,10 @@ async def add_annotation(
     return await reports.load_waterfall_view(session, run)
 
 
-async def sign_off(
-    session: AsyncSession,
-    user: CurrentUser,
-    case_id: uuid.UUID,
-    kind: ReportKind,
-    *,
-    note: str | None,
-) -> tuple[SignOff, dict[str, Any]]:
-    """Record that this person reviewed the newest version of the report. Not a decision."""
-    _check_role(user, kind)
+async def _current_review_report(
+    session: AsyncSession, case_id: uuid.UUID, kind: ReportKind
+) -> Report:
+    """The newest report, if a review of it can be recorded: it is not out of date."""
     report = await _reviewable_report(session, case_id, kind)
     if kind == ReportKind.LM_RECOMMENDATION:
         from app.services import case_stages
@@ -379,18 +383,78 @@ async def sign_off(
                 "The report was written before the latest changes. Run research and report "
                 "again, then record your review.",
             )
-    actor = uuid.UUID(user.id)
-    already = await session.scalar(
-        sa.select(SignOff.id).where(
-            SignOff.report_id == report.id,
-            SignOff.report_version == report.version,
-            SignOff.signed_by == actor,
-        )
+    return report
+
+
+def _already() -> ReviewError:
+    return ReviewError(409, "already_signed_off", "You have already recorded a review of this.")
+
+
+def _same_reviewer() -> ReviewError:
+    return ReviewError(
+        409, "same_reviewer", "The second review must be recorded by a different person."
     )
-    if already is not None:
-        raise ReviewError(409, "already_signed_off", "You have already recorded a review of this.")
+
+
+def _next_stage(review: second_review.Review, actor: uuid.UUID) -> SignOffStage:
+    """Whose record a sign-off is now, or why this person cannot record one."""
+    is_first = review.first is not None and review.first.signed_by == actor
+    if review.state == "awaiting_second":
+        if is_first:
+            raise _same_reviewer()
+        return SignOffStage.SECOND
+    if review.state == "returned" and not is_first:
+        raise ReviewError(
+            409,
+            "awaiting_first_reviewer",
+            "The report was returned. The first reviewer records their review again first.",
+        )
+    if review.state == "reviewed":
+        if any(r.current and r.sign_off.signed_by == actor for r in review.records):
+            raise _already()
+        if review.second_required:
+            return SignOffStage.SECOND
+    return SignOffStage.FIRST
+
+
+async def sign_off(
+    session: AsyncSession,
+    user: CurrentUser,
+    case_id: uuid.UUID,
+    kind: ReportKind,
+    *,
+    note: str | None,
+) -> tuple[SignOff, dict[str, Any]]:
+    """Record that this person reviewed the newest version of the report. Not a decision. For the
+    recommendation it is the first or the second reviewer's record, as the review's state asks,
+    and the report shows as signed off only once no review is outstanding."""
+    _check_role(user, kind)
+    report = await _current_review_report(session, case_id, kind)
+    is_lm = kind == ReportKind.LM_RECOMMENDATION
+    held = await timing_runs.holds(session, case_id, TimingStep.SIGN_OFF) if is_lm else []
+    if held:
+        message, details = timing_runs.held_message(held), timing_runs.held_details(held)
+        await session.commit()  # keep the items the message names
+        raise ReviewError(409, timing_runs.ON_HOLD, message, details)
+    actor = uuid.UUID(user.id)
+    stage, fingerprint, reasons = SignOffStage.FIRST, None, None
     counts: dict[str, int] = {}
-    if kind == ReportKind.UNDERWRITING:
+    if is_lm:
+        await lock_case(session, case_id)  # two sign-offs at once must not both be the first
+        review = await second_review.load(session, case_id)
+        stage, fingerprint = _next_stage(review, actor), review.fingerprint
+        if stage == SignOffStage.FIRST:
+            reasons = {"settings_version": review.settings_version, "reasons": review.reasons}
+    else:
+        already = await session.scalar(
+            sa.select(SignOff.id).where(
+                SignOff.report_id == report.id,
+                SignOff.report_version == report.version,
+                SignOff.signed_by == actor,
+            )
+        )
+        if already is not None:
+            raise _already()
         rows = await session.execute(
             sa.select(ReviewCondition.decision, sa.func.count())
             .where(ReviewCondition.report_id == report.id)
@@ -405,10 +469,18 @@ async def sign_off(
         role=user.role.value,
         signed_at=_now(),
         note=(note or "").strip() or None,
+        stage=stage,
+        outcome=SignOffOutcome.REVIEWED,
+        basis_fingerprint=fingerprint,
+        second_reasons=reasons,
     )
     session.add(record)
     before = report.status.value
-    report.status = ReportStatus.SIGNED_OFF
+    await session.flush()
+    state = (await second_review.load(session, case_id)).state if is_lm else None
+    report.status = (
+        ReportStatus.SIGNED_OFF if state in (None, "reviewed") else ReportStatus.IN_REVIEW
+    )
     await session.flush()
     await audit.record(
         session,
@@ -424,9 +496,61 @@ async def sign_off(
             "report_version": report.version,
             "kind": kind.value,
             "conditions": counts or None,
+            "stage": stage.value,
+            "review_state": state,
             "statement": SIGN_OFF_STATEMENT,
         },
         reason=record.note,
     )
     await session.commit()
     return record, {"pending_conditions": counts.get("pending", 0)}
+
+
+async def return_review(
+    session: AsyncSession, user: CurrentUser, case_id: uuid.UUID, *, reason: str
+) -> reports.WaterfallView:
+    """The second reviewer sends the report back to the first, with a written reason. The second
+    review stays outstanding, and the return stays visible. Commits."""
+    kind = ReportKind.LM_RECOMMENDATION
+    _check_role(user, kind)
+    reason = reason.strip()
+    if not reason:
+        raise ReviewError(422, "invalid_return", "A return needs a reason.")
+    report = await _current_review_report(session, case_id, kind)
+    await lock_case(session, case_id)
+    review = await second_review.load(session, case_id)
+    actor = uuid.UUID(user.id)
+    if review.state != "awaiting_second" or review.first is None:
+        raise ReviewError(409, "not_awaiting_second", "No second review is waiting to be recorded.")
+    if review.first.signed_by == actor:
+        raise _same_reviewer()
+    session.add(
+        SignOff(
+            report_id=report.id,
+            case_id=case_id,
+            report_version=report.version,
+            signed_by=actor,
+            role=user.role.value,
+            signed_at=_now(),
+            note=reason,
+            stage=SignOffStage.SECOND,
+            outcome=SignOffOutcome.RETURNED,
+            basis_fingerprint=review.fingerprint,
+        )
+    )
+    moved = await _in_review(session, report)
+    await audit.record(
+        session,
+        actor_id=actor,
+        role=user.role.value,
+        action="report.returned",
+        entity_type="report",
+        entity_id=report.id,
+        case_id=case_id,
+        after={"report_version": report.version, "stage": SignOffStage.SECOND.value, **moved},
+        reason=reason,
+    )
+    await session.commit()
+    run = await reports.latest_waterfall_run(session, case_id)
+    assert run is not None  # the report belongs to it
+    return await reports.load_waterfall_view(session, run)

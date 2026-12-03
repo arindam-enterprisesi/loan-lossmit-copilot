@@ -14,7 +14,13 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.jobs import latest_pipeline_job, start_pipeline
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_roles,
+)
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.jobs import JobOut
 from app.api.schemas.lm_pipeline import (
@@ -61,6 +67,7 @@ async def start_lm_pipeline(
     await _visible(session, user, case_id)
     if user.role is not Role.LM_SPECIALIST:
         raise forbidden()
+    await require_may_change(session, case_id, user)
     try:
         job = await start_pipeline(session, queue, user, case_id)
     except UploadFailedError as exc:

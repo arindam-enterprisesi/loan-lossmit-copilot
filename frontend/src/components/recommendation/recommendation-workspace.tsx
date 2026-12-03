@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorNotice } from "@/components/shared/error-notice";
 import { CardsSkeleton } from "@/components/shared/skeletons";
 import { Button } from "@/components/ui/button";
-import { addLmAnnotation, getLatestLmRecommendation, overrideLmCondition, rerunLmAgent, runLmRecommendation, signOffLm, startPipeline } from "@/lib/api";
+import { addLmAnnotation, getLatestLmRecommendation, overrideLmCondition, rerunLmAgent, returnLmReview, runLmRecommendation, signOffLm, startPipeline } from "@/lib/api";
 import type { AnnotationSection, OverrideRequest, SignOffResult } from "@/lib/copilot-types";
 import { notesFor } from "@/lib/copilot";
 import { formatDate } from "@/lib/format";
@@ -18,6 +18,7 @@ import type { Case } from "@/lib/types";
 import { useAgentRun } from "@/lib/use-agent-run";
 import { useJobPoll } from "@/lib/use-job";
 import { RunProgress } from "@/components/copilot/run-progress";
+import { ReviewPanel } from "@/components/review/review-panel";
 import { LenderView } from "./lender-view";
 import { OutOfDateNotice } from "./out-of-date-notice";
 import { GuidelineReferences, Removals, ReportOptions, Scenarios } from "./report-parts";
@@ -98,6 +99,11 @@ export function RecommendationWorkspace({ cases }: RecommendationWorkspaceProps)
     if (!caseId) return;
     setData(await addLmAnnotation(caseId, { section, text }));
   };
+  const onReturn = async (reason: string) => {
+    if (!caseId) return;
+    setData(await returnLmReview(caseId, reason));
+  };
+  const reviewWaiting = data?.review.state === "awaiting_second" || data?.review.state === "returned";
   const notes = (section: AnnotationSection) => (
     <SectionNotes section={section} notes={notesFor(data?.annotations ?? [], section)} onAdd={onAnnotate} canAdd={report !== null} />
   );
@@ -200,7 +206,11 @@ export function RecommendationWorkspace({ cases }: RecommendationWorkspaceProps)
                 {report.sections.note ? <p className="text-xs text-muted-foreground">{report.sections.note}</p> : null}
               </section>
 
+              <ReviewPanel review={data.review} onReturn={onReturn} />
+
               <SignOffBar
+                waiting={reviewWaiting}
+                holdCaseId={caseId ?? undefined}
                 signOffs={data.sign_offs}
                 reportStatus={report.status}
                 blocked={outOfDate ? "The report is out of date. Run research and report again, then record your review." : undefined}

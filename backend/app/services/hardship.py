@@ -409,6 +409,16 @@ async def confirm_items(
     return refreshed
 
 
+def corrected(profile: HardshipProfile) -> bool:
+    """Whether a person confirmed any item with a value other than the one read."""
+    for item in ITEMS:
+        data: dict[str, Any] = getattr(profile, item)
+        confirmation = data.get("confirmation")
+        if confirmation and confirmation["value"] != data.get(VALUE_KEY[item]):
+            return True
+    return False
+
+
 def effective_values(profile: HardshipProfile) -> dict[str, tuple[str | None, bool]]:
     """Each item's value and whether a person has confirmed it: ``(value, confirmed)``. The rules
     engine uses the value only when it is confirmed (Feature Design 8.2 step 1)."""

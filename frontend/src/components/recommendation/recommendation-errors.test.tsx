@@ -14,7 +14,10 @@ vi.mock("@/lib/api", () => ({
   overrideLmCondition: vi.fn(),
   addLmAnnotation: vi.fn(),
   signOffLm: vi.fn(),
+  returnLmReview: vi.fn(),
   getGuidelinePassage: vi.fn(),
+  getComplianceClock: vi.fn(async () => ({ items: [] })),
+  overrideTimingHold: vi.fn(),
   getJob: vi.fn(),
 }));
 import { addLmAnnotation, getLatestLmRecommendation, overrideLmCondition, rerunLmAgent, runLmRecommendation, signOffLm } from "@/lib/api";

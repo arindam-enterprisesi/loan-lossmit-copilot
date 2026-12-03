@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HoldNotice } from "@/components/compliance/hold-notice";
 import { RunProgress } from "@/components/copilot/run-progress";
 import { SELECT_CLASS } from "@/components/documents/select-class";
 import { ErrorNotice } from "@/components/shared/error-notice";
@@ -204,7 +205,29 @@ export function CommunicationsWorkspace({ cases }: { cases: Case[] }) {
           ) : null}
           {failure ? <ErrorNotice message={failure} /> : null}
 
-          {draft && actions ? <DraftPanel key={draft.id} draft={draft} busy={busy || running} copyText={copyText} actions={actions} /> : null}
+          {draft && actions ? (
+            <DraftPanel
+              key={draft.id}
+              draft={draft}
+              busy={busy || running}
+              copyText={copyText}
+              actions={actions}
+              hold={
+                draft.release_blockers.includes("on_hold") ? (
+                  <HoldNotice
+                    caseId={caseId}
+                    step="release"
+                    draftType={draft.type}
+                    version={draft.version ?? 0}
+                    onOverridden={() => {
+                      setRefusal(null);
+                      void refresh(caseId, draft.id);
+                    }}
+                  />
+                ) : null
+              }
+            />
+          ) : null}
         </>
       )}
     </div>

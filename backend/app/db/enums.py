@@ -336,6 +336,35 @@ class CaseEventKind(StrEnum):
     FIRST_FORECLOSURE_FILING = "first_foreclosure_filing"
 
 
+class TimingActionKind(StrEnum):
+    """``timing_actions.kind``: what a person did about a timing item."""
+
+    DEALT_WITH = "dealt_with"
+    HOLD_OVERRIDE = "hold_override"
+
+
+class SignOffStage(StrEnum):
+    """``sign_offs.stage``: whose record it is, the first reviewer's or the second's."""
+
+    FIRST = "first"
+    SECOND = "second"
+
+
+class SignOffOutcome(StrEnum):
+    """``sign_offs.outcome``: a review recorded, or a second reviewer's return with a reason.
+    Neither is a decision."""
+
+    REVIEWED = "reviewed"
+    RETURNED = "returned"
+
+
+class TimingStep(StrEnum):
+    """``timing_actions.step``: a step an open timing item may hold."""
+
+    RELEASE = "release"
+    SIGN_OFF = "sign_off"
+
+
 class DraftType(StrEnum):
     """``drafts.type``: the case communications (Feature Design 9)."""
 

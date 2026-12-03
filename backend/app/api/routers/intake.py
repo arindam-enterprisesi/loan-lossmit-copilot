@@ -13,7 +13,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_roles,
+)
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.intake import CaseEventIn, IntakeOut, intake_out
 from app.db.enums import Pillar, Role
@@ -55,6 +61,7 @@ async def record_case_event(
     await _visible(session, user, case_id)
     if user.role is not Role.LM_SPECIALIST:
         raise forbidden()
+    await require_may_change(session, case_id, user)
     try:
         await case_events.record_event(
             session,

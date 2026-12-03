@@ -35,6 +35,7 @@ SHOWN = (
     "feature",
     "version",
     "report_status",
+    "review_state",
     "report_version",
     "pending_conditions",
     "overall_status",
@@ -44,6 +45,8 @@ SHOWN = (
     "options",
     "section",
     "type",  # which case communication
+    "rule",  # which timing rule
+    "step",  # which held step
 )
 CODE = re.compile(r"^[a-z0-9_.@-]{1,64}$")
 KEY_WIDTH = 20  # numeric keys are padded so that they order as text

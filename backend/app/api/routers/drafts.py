@@ -15,7 +15,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import jobs
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_roles,
+)
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.drafts import (
     DraftAccepted,
@@ -100,7 +106,7 @@ def _refused(exc: Exception) -> ApiError:
     if isinstance(exc, drafts.FixedSectionError):
         return ApiError(422, "fixed_section", "Only the sections written for the draft can change.")
     if isinstance(exc, drafts.ReleaseRefusedError):
-        return ApiError(409, exc.code, str(exc))
+        return ApiError(409, exc.code, str(exc), details=exc.details)
     if isinstance(exc, drafts.NotAvailableError):
         return ApiError(409, "not_available_yet", str(exc))
     assert isinstance(exc, drafts.DraftConflictError)
@@ -181,6 +187,7 @@ async def create_draft(
     the case summary and the status update need a report. A second request while it is being written
     is answered with the same job."""
     await _acting(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         job, draft = await jobs.start_draft(session, queue, user, case_id, body.type)
     except REFUSALS as exc:
@@ -235,6 +242,7 @@ async def edit_draft_section(
 ) -> DraftOut:
     """Change one written section. The change is a new version and is checked again."""
     draft = await _draft(session, user, case_id, draft_id, acting=True)
+    await require_may_change(session, case_id, user)
     try:
         await jobs.hold_for_person(session, draft)
         await drafts.edit_section(session, user, draft, section_id, body.text, body.version)
@@ -259,6 +267,7 @@ async def regenerate_draft_section(
 ) -> DraftJobAccepted:
     """Have one written section drafted again, as a new version."""
     draft = await _draft(session, user, case_id, draft_id, acting=True)
+    await require_may_change(session, case_id, user)
     try:
         job = await jobs.start_regeneration(session, queue, user, draft, section_id)
     except REFUSALS as exc:

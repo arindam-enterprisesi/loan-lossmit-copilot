@@ -52,6 +52,10 @@ ANSWER_PHASE = (
     "Do not ask for more tools."
 )
 NO_RESULTS_YET = "(none yet: use the tools)"
+RUN_THE_RULES = (
+    "You have not called rules_what_if, so there is no scenario to describe yet. Call it now with "
+    "one change."
+)
 
 Answer = TypeVar("Answer", bound=BaseModel)
 
@@ -75,6 +79,7 @@ def _tool_context(ctx: AgentContext, **changes: Any) -> ToolContext:
             else ctx.agentic.allowed_numbers
         ),
         "lock": ctx.lock,
+        "scenario_numbers": ctx.scenario_numbers,
     }
     values.update(changes)
     return ToolContext(**values)
@@ -102,6 +107,8 @@ async def _tool_agent(
     *,
     scope: str | None = None,
     skills: Sequence[Skill] = (),
+    require_tool: str | None = None,
+    reminder: str = "",
 ) -> tuple[Answer, ToolLoopResult, dict[str, Any]]:
     """A tool-using agent's two calls: the loop in which code runs the tools it asks for, then one
     schema-checked answer that reads what they returned. The call info names the skills given."""
@@ -116,6 +123,8 @@ async def _tool_agent(
         ctx=tool_ctx,
         max_steps=ctx.config.tools.steps_for(agent.value),
         record=tool_call_recorder(ctx.session, ctx.run, agent, scope, ctx.lock),
+        require_tool=require_tool,
+        reminder={"phase": f"{reminder} {TOOL_PHASE}"} if require_tool else None,
     )
     answer = await _gateway(ctx).run(
         task,
@@ -341,7 +350,7 @@ async def lm_guideline_work(
         case,
         task,
         AgentRunName.GUIDELINE_RESEARCHER,
-        "lm-guide-researcher@1",
+        "lm-guide-researcher@3",
         "guidelines",
         "get_waterfall_option",
         select_all("guideline_researcher", case.reached(task["findings"])),
@@ -373,7 +382,7 @@ async def lm_whatif_work(
     note, loop, info = await _tool_agent(
         ctx,
         AgentRunName.WHATIF_ANALYST,
-        "lm-whatif-analyst@1",
+        "lm-whatif-analyst@4",
         {
             "task": clean_text(task["ask"]),
             "items": render_items(case.items, task["findings"]),
@@ -384,6 +393,8 @@ async def lm_whatif_work(
         WhatIfNote,
         scope=",".join(task["findings"]),
         skills=skills,
+        require_tool="rules_what_if",
+        reminder=RUN_THE_RULES,
     )
     scenarios, removed = validate_whatif_note(
         note, executed=loop.executed, allowed=tool_ctx.computed_numbers | tool_ctx.allowed_numbers

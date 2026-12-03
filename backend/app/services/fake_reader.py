@@ -269,6 +269,19 @@ _APPLICATION_PREFIX = {
 }
 
 
+def _read_hardship_letter(lines: Sequence[DocLine]) -> ExtractionOutcome:
+    """Who signed the letter: the first line after the closing. What it says is not read here."""
+    r = _Reader(lines)
+    closing = False
+    for ln in r.lines:
+        text = ln.text.strip()
+        if closing and text:
+            r.put("borrower_name", text, ln.ref)
+            break
+        closing = closing or text.lower().startswith(("sincerely", "yours faithfully"))
+    return ExtractionOutcome(r.fields, [], PROVIDER, MODEL, "fake-extract@1")
+
+
 def _read_application(lines: Sequence[DocLine]) -> ExtractionOutcome:
     """The generated mortgage assistance application: the reasons ticked, the intent, and the
     stated income, expenses and assets as the borrower wrote them."""
@@ -320,4 +333,6 @@ class FakeExtractor:
             return _read_mortgage_statement(lines)
         if doc_type == "mortgage_assistance_application":
             return _read_application(lines)
+        if doc_type == "hardship_letter":
+            return _read_hardship_letter(lines)
         return ExtractionOutcome({}, [], PROVIDER, MODEL, "fake-extract@1")

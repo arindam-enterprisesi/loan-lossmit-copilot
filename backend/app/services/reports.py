@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,9 @@ from app.db.models import (
     SignOff,
     WaterfallResult,
 )
+
+if TYPE_CHECKING:
+    from app.services.second_review import Review
 
 # The order the run log is shown in within one attempt.
 WORKFLOW_ORDER = (
@@ -64,6 +68,7 @@ class WaterfallView:
     report_out_of_date: bool = False
     # People's notes on the report shown, oldest first.
     annotations: list[ReportAnnotation] = field(default_factory=list)
+    review: Review | None = None
 
 
 async def latest_report(
@@ -197,7 +202,7 @@ async def load_waterfall_view(session: AsyncSession, run: AnalysisRun) -> Waterf
             .all()
         )
         calcs = {c.id: c for c in rows}
-    from app.services import case_stages  # it reads the waterfall through this module
+    from app.services import case_stages, second_review  # they read through this module
 
     report = await session.scalar(
         sa.select(Report).where(Report.run_id == run.id).order_by(Report.version.desc()).limit(1)
@@ -212,6 +217,7 @@ async def load_waterfall_view(session: AsyncSession, run: AnalysisRun) -> Waterf
             report and await case_stages.report_is_out_of_date(session, report)
         ),
         annotations=await _annotations(session, report) if report else [],
+        review=await second_review.load(session, run.case_id),
     )
 
 

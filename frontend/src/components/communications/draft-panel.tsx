@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { FlagChip } from "@/components/shared/flag-chip";
 import { Button } from "@/components/ui/button";
 import { BLOCKER_TEXT, checkLabel, DRAFT_LABEL, NOT_SENT, ORIGIN_LABEL, STATE_LABEL, STATE_TONE } from "@/lib/drafts";
@@ -22,13 +22,15 @@ interface DraftPanelProps {
   /** The text of the release just recorded, to copy. */
   copyText: string | null;
   actions: DraftActions;
+  /** The timing hold on this release, with its override. */
+  hold?: ReactNode;
 }
 
 /**
  * One draft: every section in order, what the checks found beside it, and what a person may do. Code wrote
  * the fixed text and the lists; only the sections written for the draft can be changed.
  */
-export function DraftPanel({ draft, busy, copyText, actions }: DraftPanelProps) {
+export function DraftPanel({ draft, busy, copyText, actions, hold }: DraftPanelProps) {
   /** Sections with text that has not been saved. */
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const mark = (id: string, dirty: boolean) =>
@@ -98,6 +100,7 @@ export function DraftPanel({ draft, busy, copyText, actions }: DraftPanelProps) 
               ))}
             </ul>
           ) : null}
+          {hold}
           {copyText !== null ? <CopyBox text={copyText} /> : null}
         </div>
       ) : null}

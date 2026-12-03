@@ -1,12 +1,26 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
+import { CommunicationsWorkspace } from "@/components/communications/communications-workspace";
+import { PipelineWorkspace } from "@/components/pipeline/pipeline-workspace";
 import { RecommendationWorkspace } from "@/components/recommendation/recommendation-workspace";
+import { recordCaseEvent, reviewDraft } from "@/lib/api";
 import { ANGELA_CASE_ID, DANIEL_CASE_ID, mockCases } from "@/mocks/data";
-import { resetMockStore, runCopilotMock } from "@/mocks/store";
+import {
+  confirmProfileItemMock,
+  createDraftMock,
+  getLatestLmMock,
+  getPipelineMock,
+  overrideConditionMock,
+  resetMockStore,
+  runCompletenessMock,
+  runCopilotMock,
+  signOffMock,
+  startPipelineMock,
+} from "@/mocks/store";
 import { UnderwritingCopilotWorkspace } from "./underwriting-copilot-workspace";
 
 // CLAUDE.md rule 3: people make every decision, so no screen says approve, deny, offer, eligible or
-// qualifies, even to say "never". Both agent screens are rendered the way a reviewer uses them (report,
+// qualifies, even to say "never". The agent screens and the loss mitigation pipeline screens are rendered the way a reviewer uses them (report,
 // expanded cards, open windows, the sign-off) and every word they show, and every label a screen reader
 // would read, is scanned.
 const BANNED = /approv|deny|denied|denial|eligib|qualif|\boffer/i;
@@ -105,6 +119,79 @@ describe("decision wording on the Loss Mitigation recommendation", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: /^Override / })[0]);
     await screen.findByRole("dialog");
+    expectNoDecisionWords();
+  });
+});
+
+describe("decision wording on the Loss Mitigation pipeline screens", () => {
+  const angela = mockCases.filter((c) => c.id === ANGELA_CASE_ID);
+  const received = () => recordCaseEvent(ANGELA_CASE_ID, { kind: "application_received", event_date: "2026-10-14" });
+  const closeDialog = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  };
+
+  it("shows none of them in the stages, the event log, the intake or the compliance clock", async () => {
+    await received();
+    startPipelineMock(ANGELA_CASE_ID, 0); // a pass that has long reached its pause
+    render(<PipelineWorkspace cases={angela} pillar="loss_mitigation" />);
+    await screen.findByRole("list", { name: "Events" });
+    await screen.findByTestId("date-application_received");
+    await screen.findByTestId("timing-acknowledge_application");
+    expectNoDecisionWords();
+
+    fireEvent.click(screen.getByRole("button", { name: "Override hold: Release of: Borrower status update" }));
+    await screen.findByRole("dialog");
+    expectNoDecisionWords();
+    await closeDialog();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open passage reg-x-1024-41.b" }));
+    await screen.findByRole("dialog");
+    expectNoDecisionWords();
+  });
+
+  it("shows none of them in the three communications, their records or the text to copy", async () => {
+    runCompletenessMock(ANGELA_CASE_ID, "pillar2-hardship@1", 0);
+    runCopilotMock("lm", ANGELA_CASE_ID, 0);
+    for (const type of ["case_summary", "missing_document_request", "borrower_status_update"] as const) {
+      const { draft_id } = createDraftMock(ANGELA_CASE_ID, type, 0);
+      await reviewDraft(ANGELA_CASE_ID, draft_id, 1);
+    }
+    render(<CommunicationsWorkspace cases={angela} />);
+    for (const name of ["Internal case summary", "Missing-document request", "Borrower status update"]) {
+      fireEvent.click(await screen.findByRole("button", { name: `Open ${name}` }));
+      await waitFor(() => expect(within(screen.getByTestId("draft")).getByRole("heading", { name })).toBeInTheDocument());
+      expectNoDecisionWords();
+      fireEvent.click(screen.getByRole("button", { name: "Record release" }));
+      await screen.findByTestId("copy-box");
+      expectNoDecisionWords();
+    }
+  });
+
+  it("shows none of them while the recommendation waits for a second reviewer", async () => {
+    // Demo jobs started this long ago are over by the time they are read.
+    const pass = (at: number) => {
+      startPipelineMock(ANGELA_CASE_ID, at);
+      getPipelineMock(ANGELA_CASE_ID);
+    };
+    pass(0);
+    for (const key of ["primary_reason", "onset", "duration", "intent"] as const) {
+      confirmProfileItemMock(ANGELA_CASE_ID, { key, action: "confirm" }, 600_000);
+    }
+    getPipelineMock(ANGELA_CASE_ID);
+    const condition = getLatestLmMock(ANGELA_CASE_ID).waterfall[1].conditions[0];
+    overrideConditionMock(ANGELA_CASE_ID, condition.id, { status: "met", reason: "Seen on paper." });
+    pass(1_200_000); // research and report written again
+    signOffMock("lm", ANGELA_CASE_ID);
+    render(<RecommendationWorkspace cases={angela} />);
+    await screen.findByText("Waiting for a second reviewer");
+    expectNoDecisionWords();
+
+    fireEvent.click(screen.getByRole("button", { name: "Return with a reason" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Check the override." } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Return report" }));
+    await within(dialog).findByText(/different person/);
     expectNoDecisionWords();
   });
 });

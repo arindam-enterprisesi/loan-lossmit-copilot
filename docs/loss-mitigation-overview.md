@@ -66,8 +66,13 @@ flowchart LR
     D --> E[Investor rules and lender view]
     E --> F[Agents draft the report]
     F --> G[Specialist reviews and signs off]
-    G --> H[Letters and case summary - planned]
+    G --> H[Letters and case summary drafted and reviewed]
 ```
+
+One start of the **pipeline** runs these steps in order, pauses for the specialist's confirmations
+and carries on to the report. After a correction, the steps that need no AI recalculate at once and
+the report is marked out of date until the pipeline is started again. How the agents work is in
+[loss-mitigation-agent-architecture.md](loss-mitigation-agent-architecture.md).
 
 | Step | What happens | Done by |
 |---|---|---|
@@ -76,9 +81,13 @@ flowchart LR
 | 3. Budget | Income, expenses and arrears are compared on two bases: as stated and as the documents show | Code (AI labels bank transactions) |
 | 4. Confirmation | The specialist confirms or corrects the profile. Corrections need a reason | Person |
 | 5. Rules and lender view | Each option's conditions are evaluated in the investor's order; modification is compared with foreclosure | Code only |
-| 6. Report | A Researcher, a Writer and a Critic agent draft and check the report; code removes unverified figures and decision wording | AI, then code |
-| 7. Review | The specialist can override a condition with a reason, re-run an agent and sign off | Person |
-| 8. Communication | Case summary, missing-document request and borrower status update are drafted from templates | **Designed, not yet built** |
+| 6. Report | A Supervisor, two researchers, a what-if analyst, a Writer and a Critic research, draft and check the report; code removes unverified figures, unsupported claims and decision wording | AI, then code |
+| 7. Review | The specialist can override a condition with a reason, add notes, re-run an agent and sign off. Some cases then need a second, different reviewer | People |
+| 8. Communication | Case summary, missing-document request and borrower status update are drafted from templates, checked, reviewed and released as text to copy | Code and AI, then a person |
+
+Alongside these, a person can record the request and its dates, and a **compliance clock** shows
+cited, code-computed dates with alerts. Some items hold a release until a person deals with them or
+overrides the hold with a reason. The dates and holds are illustrative and are not legal advice.
 
 ### The sample rules (Sample Investor A, illustrative)
 
@@ -121,7 +130,7 @@ statement, pay stubs, bank statements and a utility bill, and writes that they w
 ### Step by step
 
 **1. The specialist opens the case.** The documents are classified and read. The completeness check
-shows that the August 2026 bank statement is missing.
+shows one missing item: the August 2026 bank statement.
 
 **2. The hardship letter is read.** Each item comes with a quote the specialist can trace to its line.
 
@@ -180,9 +189,11 @@ method".
 reason if they disagree, and record their review. Any decision on the loan is made by authorised
 people.
 
-**9. Follow-up with the borrower (planned).** The system drafts a request for the August bank
-statement and a status update saying only that the request is under review and what is still needed.
-A person reviews the drafts and sends them outside the system.
+**9. Follow-up with the borrower.** The system drafts a request listing the one missing item, the
+August bank statement, and a status update saying only that the request is under review and what is
+still needed. A person reviews each draft, records its release, copies the text and sends it outside
+the system. Had the specialist overridden a condition, the status update would also wait for a
+second reviewer.
 
 ### Acceptance criteria
 
@@ -197,14 +208,15 @@ A person reviews the drafts and sends them outside the system.
 | 7 | No screen or report presents a decision |
 | 8 | Nothing is sent to the borrower by the system |
 
-## 5. What is not built yet
+## 5. Limits of what is built
 
 | Item | State |
 |---|---|
-| Letters and case summary (Feature 9) | Designed; no backend yet |
-| Notes on report sections | The screen has them; the backend has no endpoint yet |
-| Code check that the report describes an option's conditions as met only when the rules did | Relies on the AI's instructions today |
-| Tracking of regulatory deadlines | The report cites provisions and facts to check; no deadlines or alerts |
+| Loan records from the SAP replica | The replica holds no investor, so such a case stops at rule set selection |
+| Loan records, investor rules, templates, timing rules and holds | Simulated or illustrative demo data and settings |
+| Wording checks on agent and drafted text | They read the usual wordings; a person still reviews every report and draft |
+| Compliance clock | Three sample timing rules and a 2026 to 2027 holiday list; it never says whether anyone complied |
+| Sending to the borrower | Out of scope: the system gives text to copy |
 | Final modification terms | Out of scope by design |
 
 ## 6. Glossary
@@ -217,5 +229,5 @@ A person reviews the drafts and sends them outside the system.
 | Waterfall | The investor's fixed order for checking options |
 | Lender view | A simplified comparison of an option's cost with the loss from foreclosure |
 | Housing ratio | Monthly housing payment divided by gross monthly income |
-| Override | A person's change to a rule result, recorded with a reason |
+| Override | A person's change to a rule result, or to a timing hold, recorded with a reason |
 | Sign-off | A record that a person reviewed a report. Not a decision |

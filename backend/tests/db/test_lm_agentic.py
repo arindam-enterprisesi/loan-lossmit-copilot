@@ -19,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.dossier import LM_FEATURES, build_dossier
+from app.agents.final_wording import suggests_change
+from app.agents.guardrails import blocked_words, iter_texts
 from app.agents.lm import NOT_FOUND, NOT_REACHED_REASON, run_lm_agents
 from app.agents.tools import ToolContext, execute, tools_for
 from app.db.enums import AgentName, AgentRunName, AgentRunStatus
@@ -26,6 +28,7 @@ from app.db.models import AnalysisRun, HardshipProfile, Line, Report
 from app.llm.types import AdapterRequest, AdapterResponse, ToolCall
 from app.rag.store import get_rag_store
 from app.services import reports as report_views
+from app.services.lm_pipeline_config import get_pipeline_config
 from tests.db.lm_pipeline_helpers import (
     ANGELA,
     Fakes,
@@ -369,6 +372,46 @@ async def test_an_unknown_ref_or_an_unread_citation_is_removed(
     assert report.sections["items_for_human_review"] == ["Confirm the hardship duration."]
     wheres = {where for where, _ in removed(report)}
     assert {"items_for_human_review[0]", "items_for_human_review[1]"} <= wheres
+
+
+async def test_no_field_of_a_saved_report_holds_decision_wording_or_a_suggested_override(
+    session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    class Leaking(LmModel):
+        def plan(self, user: str) -> list[dict[str, Any]]:
+            tasks = super().plan(user)
+            tasks[0]["ask"] = "Is the borrower eligible for a repayment plan?"
+            return tasks
+
+        def note(self, user: str) -> dict[str, Any]:
+            facts = [
+                "Whether the duration should be overridden to resolved",
+                "the date received",
+                "The date received.",
+                "Whether the hardship override is in the file",
+            ]
+            return {**super().note(user), "facts_to_check": facts}
+
+    suggesting = draft(
+        items_for_human_review=[
+            "Whether the hardship can be confirmed as temporary given the file.",
+            "Confirm the hardship duration.",
+        ]
+    )
+
+    report, _ = await finished(session, session_factory, Leaking(drafts=[suggesting]))
+
+    assert report.sections["items_for_human_review"] == ["Confirm the hardship duration."]
+    # Nothing is overridden on this case, repeats go and each line starts with a capital.
+    assert report.sections["facts_to_check"] == ["The date received"]
+    held = [report.sections, report.guardrail_results]
+    extra = get_agents_config().extra_blocked_words
+    patterns = get_pipeline_config().config.change_suggestions
+    assert [
+        (path, text)
+        for path, text in iter_texts(held)
+        if blocked_words(text, extra) or suggests_change(text, patterns)
+    ] == []
 
 
 # --- scenario 4: one agent fails, and is run again ----------------------------------------------

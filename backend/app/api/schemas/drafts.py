@@ -16,7 +16,9 @@ from app.api.schemas.jobs import JobOut
 from app.db.enums import DraftActionKind, DraftOrigin, DraftSectionKind, DraftType
 
 DraftState = Literal["writing", "failed", "draft", "reviewed", "released"]
-ReleaseBlocker = Literal["not_reviewed", "failed_checks", "out_of_date"]
+ReleaseBlocker = Literal[
+    "not_reviewed", "failed_checks", "out_of_date", "on_hold", "second_review_outstanding"
+]
 
 
 class DraftCreateIn(BaseModel):

@@ -153,6 +153,7 @@ export interface RealLmRecommendation {
   report_out_of_date?: boolean;
   /** The reviewer's notes, oldest first. */
   annotations?: LmRecommendation["annotations"];
+  review?: LmRecommendation["review"];
 }
 
 export interface RealSignOffResult {
@@ -434,6 +435,7 @@ export function toLmRecommendation(real: RealLmRecommendation): LmRecommendation
     run_log: real.report ? toRunLog(real.report.agent_runs, real.report.agent_tool_calls ?? []) : [],
     agent_runs,
     sign_offs: real.report ? real.report.sign_offs.map(toSignOff) : [],
+    review: real.review ?? { state: "not_reviewed", second_required: false, reasons: [], records: [] },
   };
 }
 

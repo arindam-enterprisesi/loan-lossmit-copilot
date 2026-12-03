@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, cast
@@ -20,7 +21,7 @@ from app.agents.dossier import Dossier, Fact
 from app.agents.tools import ToolContext, execute, tools_for
 from app.agents.tools import lm as lm_tools
 from app.agents.tools.claims import option_claims
-from app.db.enums import Role, WaterfallOption, WaterfallStatus
+from app.db.enums import CaseEventKind, Role, WaterfallOption, WaterfallStatus
 from app.llm.types import ToolCall
 from app.rag.store import get_rag_store
 from app.services import hardship_runs, recommendation_runs
@@ -253,11 +254,17 @@ async def test_case_facts_come_from_the_case_and_name_its_documents(
         return [SimpleNamespace(id=uuid.UUID(int=7))]
 
     monkeypatch.setattr(lm_tools, "facts_for_case", facts)
+
+    async def recorded(session: Any, case_id: uuid.UUID) -> dict[Any, Any]:
+        return {CaseEventKind.APPLICATION_RECEIVED: SimpleNamespace(event_date=date(2026, 10, 14))}
+
     monkeypatch.setattr(lm_tools, "load_case_documents", documents)
+    monkeypatch.setattr(lm_tools.case_events, "current_values", recorded)
     done = await run_tool(make_ctx(), "get_case_facts")
 
     assert seen == [Role.LM_SPECIALIST]
     assert "LM-2001" in done.result.content
+    assert "application received: 2026-10-14" in done.result.content
     assert "</case_facts>" not in done.result.content  # case text cannot close a tag
     assert done.output.evidence_refs == (str(uuid.UUID(int=7)),)
 
@@ -282,6 +289,13 @@ async def test_a_what_if_runs_the_investors_rules_and_labels_every_figure_hypoth
         "hypothetical" in line for line in done.result.content.splitlines() if "what_if." in line
     )
     assert all(ref.startswith("what_if.1.") for ref in done.output.evidence_refs)
+    # A condition's line says which ref to give for it, so none has to be made up.
+    conditions = [
+        x for x in done.result.content.splitlines() if x.lstrip().startswith("- hypothetical ")
+    ]
+    assert conditions and all("(ref what_if.1." in line for line in conditions)
+    assert "A condition has no ref of its own" in done.result.content
+    assert len(done.result.content) < ctx.config.tools.max_result_chars  # nothing is cut off
     assert Decimal("900.00") in ctx.computed_numbers
     assert done.arguments == {"duration": "temporary", "monthly_surplus": "900.00"}
 
@@ -375,6 +389,18 @@ async def test_the_claims_tool_keeps_only_the_length_of_the_text(waterfall: None
         {"sentence": "The forbearance conditions are met.", "options": ["forbearance"]}
     ]
     assert done.output.evidence_refs == ("forbearance",)
+
+
+async def test_the_claims_tool_also_finds_a_checked_option_called_not_reached(
+    waterfall: None,
+) -> None:
+    done = await run_tool(make_ctx(), "check_option_claims", text="Forbearance was not reached.")
+
+    assert done.output.data["claims"] == []
+    assert done.output.data["not_reached"] == [
+        {"sentence": "Forbearance was not reached.", "options": ["forbearance"]}
+    ]
+    assert "not met" in done.output.text and done.output.evidence_refs == ("forbearance",)
 
 
 # --- the existing tools -----------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # The agents' settings (Feature Design 6.3, 6.5 and 8.5). Read by app/agents/config.py.
 # Every setting carries a label and a source (CLAUDE.md rule 4). Bump `version` when a value changes.
-version: "2026-12-03.1"
+version: "2026-12-04.1"
 label: illustrative
 source: "Feature Design 6.3, 6.5 and 8.5; the tool and context budgets are illustrative settings chosen for the demo"
 
@@ -53,7 +53,7 @@ tools:
   max_steps_by_agent:        # per agent, over the default
     guideline_researcher: 3  # a search, maybe a read, then the answer
     regulation_researcher: 3
-    whatif_analyst: 3
+    whatif_analyst: 4        # one more, for the reminder to run the rules
     critic: 3
   max_calls_per_step: 2      # tool calls run from one model turn; the rest get an error
   max_result_chars: 4000     # one tool result, as the model reads it

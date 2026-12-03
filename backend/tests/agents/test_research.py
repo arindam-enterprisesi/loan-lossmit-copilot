@@ -405,6 +405,57 @@ def test_with_no_successful_tool_call_every_scenario_is_removed() -> None:
     assert scenarios[0]["figures"] == [] and removed == []
 
 
+def option_lookup() -> Executed:
+    call = ToolCall("g1", "get_waterfall_option", {"option": "forbearance"})
+    output = ToolOutput(text="...", evidence_refs=("forbearance.hardship_temporary",))
+    return Executed(call, ToolResult(call.id, "..."), output, None, 5, call.arguments)
+
+
+def test_a_scenario_written_without_running_the_rules_is_removed() -> None:
+    scenarios, removed = validate_whatif_note(
+        WhatIfNote(scenarios=[scenario([], "The loan modification would become met.")]),
+        executed=[option_lookup()],
+        allowed=ALLOWED,
+    )
+
+    assert scenarios == []
+    assert removed[0]["reason"] == "the rules were not run for this scenario"
+
+
+def test_a_scenario_that_cites_no_what_if_result_is_removed() -> None:
+    scenarios, removed = validate_whatif_note(
+        WhatIfNote(
+            scenarios=[scenario(["forbearance.hardship_temporary"], "Forbearance would differ.")]
+        ),
+        executed=[option_lookup(), what_if_run()],
+        allowed=ALLOWED,
+    )
+
+    assert scenarios == [] and removed[0]["reason"] == "cites no what-if result"
+
+
+def test_a_ref_another_tool_returned_does_not_cost_the_scenario() -> None:
+    refs = ["what_if.1.dti", "forbearance.hardship_temporary"]
+    scenarios, removed = validate_whatif_note(
+        WhatIfNote(scenarios=[scenario(refs, "The DTI would be 44.11%.")]),
+        executed=[option_lookup(), what_if_run()],
+        allowed=ALLOWED,
+    )
+
+    assert removed == []
+    assert [f["ref"] for f in scenarios[0]["figures"]] == ["what_if.1.dti"]
+
+
+def test_a_removed_scenario_records_the_refs_that_were_not_returned() -> None:
+    scenarios, removed = validate_whatif_note(
+        WhatIfNote(scenarios=[scenario(["what_if.1.dti", "what_if.9.dti"], "It is 44.11%.")]),
+        executed=[what_if_run()],
+        allowed=ALLOWED,
+    )
+
+    assert scenarios == [] and removed[0]["refs"] == "what_if.9.dti"
+
+
 # --- putting the reports together --------------------------------------------------------------
 
 
@@ -517,3 +568,45 @@ def test_the_working_notes_say_what_was_tried_and_what_is_still_without_a_passag
         ("F2", "guideline_researcher failed on: q"),
         ("F3", "no supporting passage found yet"),
     ]
+
+
+def test_a_scenario_is_written_in_plain_words() -> None:
+    scenarios, removed = validate_whatif_note(
+        WhatIfNote(
+            scenarios=[
+                scenario(
+                    ["what_if.1.payment_deferral"],
+                    "Hypothetically payment_deferral stays not_met (what_if.1.payment_deferral).",
+                )
+            ]
+        ),
+        executed=[status_run()],
+        allowed=ALLOWED,
+    )
+
+    assert removed == []
+    assert scenarios[0]["explanation"] == "Hypothetically payment deferral stays not met."
+    assert scenarios[0]["figures"] == [
+        {
+            "ref": "what_if.1.payment_deferral",
+            "value": "not met",
+            "working": "payment_deferral.surplus: met; payment_deferral.hardship_resolved: not met",
+        }
+    ]
+
+
+def status_run() -> Executed:
+    figures = {
+        "payment_deferral": {
+            "value": "not_met",
+            "unit": "status",
+            "working": "payment_deferral.surplus: met; payment_deferral.hardship_resolved: not_met",
+        }
+    }
+    call = ToolCall("s1", "rules_what_if", {"monthly_surplus": "0.00"})
+    output = ToolOutput(
+        text="...",
+        data={"scenario": 1, "figures": figures},
+        evidence_refs=("what_if.1.payment_deferral",),
+    )
+    return Executed(call, ToolResult(call.id, "..."), output, None, 5, call.arguments)

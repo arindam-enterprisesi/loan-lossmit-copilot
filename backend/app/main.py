@@ -15,6 +15,7 @@ from app.api.routers import (
     auth,
     cases,
     completeness,
+    compliance_clock,
     credit_analysis,
     documents,
     drafts,
@@ -83,6 +84,7 @@ app.include_router(lm_recommendation.router, prefix=API_PREFIX)
 app.include_router(lm_pipeline.router, prefix=API_PREFIX)
 app.include_router(drafts.router, prefix=API_PREFIX)
 app.include_router(intake.router, prefix=API_PREFIX)
+app.include_router(compliance_clock.router, prefix=API_PREFIX)
 app.include_router(audit.router, prefix=API_PREFIX)
 app.include_router(guidelines.router, prefix=API_PREFIX)
 app.include_router(completeness.router, prefix=API_PREFIX)

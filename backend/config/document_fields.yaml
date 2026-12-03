@@ -10,7 +10,7 @@
 #
 # `rows` flattens a repeating group of his schema (earnings lines, transactions, Box 12 entries)
 # into fields named <prefix><nnn>_<part>, numbered from 001 in document order.
-version: "2026-11-23.1"
+version: "2026-12-03.1"
 label: illustrative
 
 types:
@@ -233,5 +233,11 @@ types:
 
   benefits_letter: {label: benefits letter}
   expense_bill: {label: expense bill}
-  hardship_letter: {label: hardship letter}
+  # Only who wrote it, so that the letter has an owner on the completeness checklist. What it says
+  # is read by the hardship task (Feature 7).
+  hardship_letter:
+    label: hardship letter
+    borrower_field: borrower_name
+    fields:
+      - {name: borrower_name, label: Borrower, kind: text, required: true}
   unrecognized: {label: unrecognized document}

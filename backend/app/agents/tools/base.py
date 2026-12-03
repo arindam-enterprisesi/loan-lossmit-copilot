@@ -17,9 +17,10 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
+from itertools import count
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -66,8 +67,8 @@ class ToolContext:
     retrieved: set[str] = field(default_factory=set)
     # Figures tools computed this run (what-if): they may be cited beside the stored ones.
     computed_numbers: set[Decimal] = field(default_factory=set)
-    # How many what-if scenarios were tried this run: numbers them, so refs never collide.
-    scenarios: int = 0
+    # Numbers the what-if scenarios. Agents of one run share it, so refs never collide.
+    scenario_numbers: Iterator[int] = field(default_factory=lambda: count(1))
     # Taken around every use of ``session``: agents may run side by side, a session cannot.
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 

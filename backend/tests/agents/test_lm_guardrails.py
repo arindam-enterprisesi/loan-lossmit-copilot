@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from app.agents.config import get_agents_config
+from app.agents.final_wording import CaseWording
 from app.agents.guardrails import strip
 from app.agents.lm_checks import LmCheck
 from app.agents.workflow import DraftSpec, code_checks
@@ -32,6 +33,11 @@ def check() -> LmCheck:
         statuses=STATUSES,
         claims=settings.option_claims,
         label=settings.hypothetical_label,
+        wording=CaseWording(
+            change_suggestions=tuple(settings.change_suggestions),
+            documented_expenses=tuple(settings.documented_expense_patterns),
+            nothing_overridden=True,
+        ),
         scenario_only=frozenset(numbers_in(SCENARIO_ONLY)),
         retrieved=frozenset({READ}),
         sources=frozenset(s.id for s in get_rag_store().source_info()),
@@ -43,7 +49,7 @@ def check() -> LmCheck:
 def spec(pillar: LmCheck) -> DraftSpec:
     return DraftSpec(
         task="lm_writer",
-        prompt_id="lm-writer@2",
+        prompt_id="lm-writer@5",
         output_model=LmDraftV2,
         variables=lambda fixes: {},
         evidence="",
@@ -156,3 +162,69 @@ def test_without_a_pillar_check_the_other_reports_are_checked_as_before() -> Non
     )
     value = {"potential_risks": ["The forbearance conditions are met."]}
     assert code_checks(plain, value, get_agents_config()) == []
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "The rules did not reach repayment_plan.",
+        "This option was not reached.",
+        "The rules never reached it.",
+    ],
+)
+def test_a_checked_option_may_not_be_called_not_reached(wording: str) -> None:
+    value = draft(option_reasons=[{"option": "repayment_plan", "reason": wording}])
+
+    assert found(value) == [("option_reasons[0].reason", "wrong option status")]
+    kept, removed = final(value)
+    assert kept["option_reasons"] == []
+    assert [r["reason"] for r in removed] == ["wrong option status"]
+
+
+def test_a_paragraph_loses_only_the_sentence_calling_a_checked_option_not_reached() -> None:
+    value = draft(lender_view="The arrears are 5,160.00. Forbearance was not reached.")
+
+    kept, _ = final(value)
+
+    assert kept["lender_view"] == "The arrears are 5,160.00."
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "All conditions are met, so a short sale was not reached.",
+        "Later options are not reached once one has its conditions met.",
+        "In this hypothetical case the repayment plan would not be reached.",
+        "The surplus does not reach the amount a repayment plan needs.",
+    ],
+)
+def test_other_uses_of_not_reached_are_left_alone(wording: str) -> None:
+    value = draft(lender_view=wording)
+
+    assert "wrong option status" not in [kind for _, kind in found(value)]
+
+
+def test_an_item_suggesting_an_override_is_returned_to_the_writer() -> None:
+    suggesting = draft(
+        items_for_human_review=[
+            "Whether the duration should be overridden to resolved.",
+            "Confirm the hardship duration.",
+        ]
+    )
+
+    assert found(suggesting) == [
+        ("items_for_human_review[0]", "suggests changing a recorded value"),
+        ("items_for_human_review[0]", "mentions a change nobody made"),
+    ]
+
+
+def test_an_override_nobody_made_and_documented_expenses_are_returned_to_the_writer() -> None:
+    wrong = draft(
+        borrower_situation="Pay fell. The documented expenses are higher than the income.",
+        items_for_human_review=["Check the hardship override."],
+    )
+
+    assert found(wrong) == [
+        ("borrower_situation", "calls expenses documented"),
+        ("items_for_human_review[0]", "mentions a change nobody made"),
+    ]

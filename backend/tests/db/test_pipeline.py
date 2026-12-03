@@ -42,7 +42,8 @@ STUB = "daniel_reyes/pay_stub_2026-09-27.pdf"
 AUGUST = "daniel_reyes/bank_statement_2026-08.pdf"
 SEPTEMBER = "daniel_reyes/bank_statement_2026-09.pdf"
 CREDIT_REPORT = "daniel_reyes/credit_report_2026-10-12.pdf"
-HARDSHIP_LETTER = "angela_whitfield/hardship_letter.pdf"  # read by the hardship task
+HARDSHIP_LETTER = "angela_whitfield/hardship_letter.pdf"  # what it says: the hardship task
+UTILITY_BILL = "angela_whitfield/utility_bill_2026-09.pdf"
 ANGELA_JULY = "angela_whitfield/bank_statement_2026-07.pdf"
 CONFIG = get_ingestion_config().model_copy(update={"render_dpi": 50})
 NET_PAY_MESSAGE = "Gross 3,070.50 minus deductions 1,036.89 is 2,033.61, not 2,083.61."
@@ -344,7 +345,26 @@ async def test_a_type_nobody_can_read_yet_says_so(
     session_factory: async_sessionmaker[AsyncSession],
     rendered: Rendered,
 ) -> None:
-    # The hardship letter's facts are read by the hardship task, not by the field extractor.
+    body = await upload_files(
+        docs_client, rendered, [UTILITY_BILL], case=ANGELA, role=Role.LM_SPECIALIST
+    )
+    [doc] = body["documents"]
+    await run(body, s3_storage, session_factory)
+
+    d = await document(session, doc["id"])
+    assert (d.status, d.doc_type, d.summary) == ("needs_review", "expense_bill", None)
+    [flag] = await flags_of(session, doc["id"])
+    assert (flag.code, flag.message) == ("DI-W604", "No fields were extracted from this document.")
+    assert await rows(session, "SELECT 1 FROM fields WHERE document_id = :d", d=doc["id"]) == []
+
+
+async def test_the_hardship_letter_has_an_owner_read_from_its_own_lines(
+    docs_client: httpx.AsyncClient,
+    session: AsyncSession,
+    s3_storage: Storage,
+    session_factory: async_sessionmaker[AsyncSession],
+    rendered: Rendered,
+) -> None:
     body = await upload_files(
         docs_client, rendered, [HARDSHIP_LETTER], case=ANGELA, role=Role.LM_SPECIALIST
     )
@@ -352,10 +372,16 @@ async def test_a_type_nobody_can_read_yet_says_so(
     await run(body, s3_storage, session_factory)
 
     d = await document(session, doc["id"])
-    assert (d.status, d.doc_type, d.summary) == ("needs_review", "hardship_letter", None)
-    [flag] = await flags_of(session, doc["id"])
-    assert (flag.code, flag.message) == ("DI-W604", "No fields were extracted from this document.")
-    assert await rows(session, "SELECT 1 FROM fields WHERE document_id = :d", d=doc["id"]) == []
+    assert (d.status, d.doc_type) == ("reviewed", "hardship_letter")
+    assert await flags_of(session, doc["id"]) == []
+    found = await rows(
+        session,
+        "SELECT name, value, cardinality(line_refs) FROM fields WHERE document_id = :d",
+        d=doc["id"],
+    )
+    assert [tuple(r) for r in found] == [("borrower_name", "Angela Whitfield", 1)]
+    owner = await rows(session, "SELECT borrower FROM documents WHERE id = :d", d=doc["id"])
+    assert [tuple(r) for r in owner] == [("Angela Whitfield",)]
 
 
 async def test_the_credit_report_is_read_into_scores_tradelines_and_inquiries(

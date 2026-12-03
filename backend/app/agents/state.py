@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from itertools import count
 from typing import Annotated, Any, TypedDict
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -115,6 +116,7 @@ class AgentContext:
     agentic: AgenticSetup | None = None
     # Taken around every use of ``session``: sub-agents run side by side and a session cannot.
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    scenario_numbers: Iterator[int] = field(default_factory=lambda: count(1))  # what-ifs
     progress_floor: float = 0.0  # progress never goes back, even when a round of research repeats
 
 

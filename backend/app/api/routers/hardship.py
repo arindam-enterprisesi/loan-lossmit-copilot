@@ -22,7 +22,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.jobs import queue_resume
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_roles,
+)
 from app.api.errors import ApiError
 from app.api.schemas.hardship import (
     BudgetAdjustIn,
@@ -78,6 +84,7 @@ async def run_hardship_reading(
     """Queue a reading of the case's hardship letter. Poll the job, then read ``/latest``. The
     earlier reading, such as the seeded sample, stays as history."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         job = await hardship.start_reading(session, queue, user, case_id)
     except hardship.HardshipError as exc:
@@ -117,6 +124,7 @@ async def confirm_hardship_items(
     value as read stays beside the confirmation (labelled "reviewer-confirmed"). When all four are
     confirmed and a pipeline pass is waiting for them, the pass is resumed (``resumed_job``)."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     given = {
         item: hardship.ItemConfirmation(sent.value, sent.reason)
         for item in hardship.ITEMS
@@ -160,6 +168,7 @@ async def adjust_budget_line(
     """Count a different observed amount for a budget line (for example, part of it was one-off),
     with a reason, or clear an earlier adjustment. The measures update at once, with no model."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         wanted = uuid.UUID(line_id)
     except ValueError:

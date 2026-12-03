@@ -1,7 +1,7 @@
 # The loss mitigation pipeline (specs/002-lm-agent-pipeline). Code reads this file; no model does.
 # Bump `version` whenever a value changes: every pipeline pass records the version it used.
 
-version: "2026-12-03.2"
+version: "2026-12-04.2"
 label: illustrative
 source: specs/002-lm-agent-pipeline/research.md (R7, R8, R11). Demo settings, not any investor's requirements.
 
@@ -42,6 +42,17 @@ option_claims:
     - "meets the criteria"
     - "requirements are met"
     - "meets the requirements"
+  # A sentence with one of these that names only options the rules did check is wrong: those are
+  # "not met" or "met". A sentence holding the hypothetical label below is left alone.
+  not_reached_phrases:
+    - "was not reached"
+    - "were not reached"
+    - "is not reached"
+    - "are not reached"
+    - "not been reached"
+    - "never reached"
+    - "rules did not reach"
+    - "rules do not reach"
   negations:
     - "not all conditions are met"
     - "not all of the conditions are met"
@@ -63,6 +74,21 @@ option_claims:
 # A figure that exists only in a what-if scenario must sit in a sentence that holds this word.
 hypothetical_label: hypothetical
 
+# A sentence matching one of these suggests that a recorded value or an option's status be changed,
+# or asks what would justify that. A person weighs those; a report only asks what the file shows.
+# Such a sentence is taken out of a report before it is saved.
+change_suggestions:
+  - '\bwhat\b[^.?!]{0,40}\bshould\b[^.?!]{0,60}\bbe\b[^.?!]{0,20}\bto (meet|satisfy)\b'
+  - '\b(supports?|justif(y|ies)|warrants?)\b[^.?!]{0,40}\b(confirming|recording|changing|treating|reclassifying|marking)\b[^.?!]{0,40}\b(as|to) (resolved|temporary|long[- ]term)\b'
+  - '\b(should|could|can|may|might|whether to|needs? to)\b[^.?!]{0,80}?\b(overrid(e|es|ing|den)|overrode)\b'
+  - '\b(supports?|justif(y|ies)|warrants?)\b[^.?!]{0,60}\boverrid(e|es|ing|den)\b'
+  - '\b(should|could|can|may|might)\b[^.?!]{0,60}?\bbe (changed|updated|reclassified|recorded|treated|confirmed) (to be |to |as )(resolved|temporary|long[- ]term)\b'
+
+# Expenses are stated by the borrower or observed in bank statements. A sentence calling them
+# documented is wrong and is taken out. (The investor's "documented surplus" is not touched.)
+documented_expense_patterns:
+  - '\bdocumented (total )?(monthly )?(living )?expenses\b'
+
 # What the Regulation X researcher looks up, and when: every case ("always"), an application that is
 # not complete ("incomplete"), or a loan with months delinquent ("delinquent").
 regulation_topics:
@@ -72,3 +98,10 @@ regulation_topics:
   - id: evaluation_time
     when: always
     question: "How long does a servicer have to evaluate a complete application?"
+
+# When a second, different reviewer must also record a review of the recommendation (research R15).
+# overridden_condition: a person overrode a rule condition. no_home_keeping_option_met: none of the
+# options below has its conditions met.
+second_review:
+  triggers: [overridden_condition, no_home_keeping_option_met]
+  home_keeping_options: [repayment_plan, forbearance, payment_deferral, loan_modification]

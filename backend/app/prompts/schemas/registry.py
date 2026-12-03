@@ -1,8 +1,9 @@
 """Schema Registry (CPS-03): one entry per document type.
 
 Each type has a one-paragraph description that the classify prompt shows the
-model, and the field schema extract@1 reads (``None`` for types that are only
-classified here: hardship letters are read by hardship@1 in Feature 7).
+model, and the field schema extract@1 reads (``None`` for a type that is only
+classified). Of a hardship letter extract@1 reads only who wrote it; the rest is
+read by hardship@1 in Feature 7.
 Adding a type means adding it here. The type names must match
 ``DocumentType`` in contracts/openapi.yaml; a test checks.
 """
@@ -128,7 +129,7 @@ REGISTRY: dict[DocumentType, DocumentTypeSpec] = {
             "A letter written by a borrower to their mortgage servicer explaining a financial "
             "hardship: what happened, when it started, how it affects their ability to pay, and "
             "what they hope to do with the home.",
-            None,
+            d.HardshipLetterFields,
         ),
     ]
 }

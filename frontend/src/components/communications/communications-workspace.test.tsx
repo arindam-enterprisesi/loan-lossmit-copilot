@@ -157,3 +157,23 @@ describe("CommunicationsWorkspace with a report", () => {
     expect(container.textContent).not.toMatch(BLOCKED);
   });
 });
+
+describe("CommunicationsWorkspace with a timing hold", () => {
+  it("holds the status update's release until its timing hold is overridden", async () => {
+    await api.recordCaseEvent(ANGELA_CASE_ID, { kind: "application_received", event_date: "2026-10-14" });
+    runCopilotMock("lm", ANGELA_CASE_ID, 0);
+    const found = earlierDraft("borrower_status_update");
+    await api.reviewDraft(ANGELA_CASE_ID, found.id, 1);
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: "Open Borrower status update" }));
+
+    expect(await screen.findByTestId("hold-notice")).toHaveTextContent("Release of: Borrower status update is on hold");
+    expect(screen.getByRole("button", { name: "Record release" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Override hold" }));
+    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Sent by post." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save override" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Record release" })).toBeEnabled());
+    expect(screen.queryByTestId("hold-notice")).not.toBeInTheDocument();
+  });
+});

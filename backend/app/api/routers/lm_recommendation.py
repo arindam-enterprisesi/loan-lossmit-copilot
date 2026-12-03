@@ -18,7 +18,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.jobs import NothingToRerunError, start_agents
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_roles,
+)
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.jobs import JobOut
 from app.api.schemas.reports import (
@@ -26,6 +32,7 @@ from app.api.schemas.reports import (
     LmRecommendationOut,
     OverrideIn,
     RecommendationRunAccepted,
+    ReturnIn,
     SignOffIn,
     SignOffResult,
     recommendation_from_view,
@@ -68,6 +75,7 @@ async def run_lm_recommendation(
     (hardship duration, intent) is reported as needing confirmation, never assumed. Earlier
     overrides carry to the new result with the system's own status beside them."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         await recommendation_runs.rule_set_for_case(session, case_id)  # before anything is queued
         job = await recommendation_runs.start_recommendation(session, queue, user, case_id)
@@ -90,6 +98,7 @@ async def rerun_lm_agent(
 ) -> RecommendationRunAccepted:
     """Run one agent again on the newest waterfall, from the others' stored outputs."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         job = await start_agents(session, queue, user, case_id, "lm", agent)
     except NothingToRerunError:
@@ -129,6 +138,7 @@ async def override_condition(
     """Override a condition, with a reason. The statuses recompute at once; the rules' own status
     stays beside the override. Choosing the status the rules found removes it."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         view = await review_conditions.override_condition(
             session,
@@ -160,6 +170,7 @@ async def add_annotation(
     )  # a case the caller cannot see is a 404, whatever the role
     if user.role is not Role.LM_SPECIALIST:
         raise forbidden()
+    await require_may_change(session, case_id, user)
     try:
         view = await review_conditions.add_annotation(
             session, user, case_id, section=body.section, text=body.text
@@ -186,7 +197,7 @@ async def sign_off(
             session, user, case_id, ReportKind.LM_RECOMMENDATION, note=body.note
         )
     except review_conditions.ReviewError as exc:
-        raise ApiError(exc.status, exc.code, exc.message) from None
+        raise ApiError(exc.status, exc.code, exc.message, details=exc.details) from None
     report = await reports.latest_report(session, case_id, ReportKind.LM_RECOMMENDATION)
     assert report is not None
     return SignOffResult(
@@ -194,3 +205,21 @@ async def sign_off(
         report_status=report.status,
         pending_conditions=extra["pending_conditions"],
     )
+
+
+@router.post(
+    "/latest/return",
+    response_model=LmRecommendationOut,
+    operation_id="returnLmRecommendation",
+    dependencies=[Reviewer],
+)
+async def return_recommendation(
+    case_id: CaseIdPath, body: ReturnIn, user: User, session: Session
+) -> LmRecommendationOut:
+    """The second reviewer returns the report to the first, with a reason. Not a decision."""
+    await _visible(session, user, case_id)
+    try:
+        view = await review_conditions.return_review(session, user, case_id, reason=body.reason)
+    except review_conditions.ReviewError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
+    return recommendation_from_view(view)

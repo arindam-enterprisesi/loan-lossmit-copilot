@@ -32,10 +32,11 @@ from app.db.enums import (
     DraftSectionKind,
     DraftType,
     ReportKind,
+    TimingStep,
 )
 from app.db.models import AnalysisRun, Draft, DraftAction, DraftVersion, Report
 from app.llm.gateway import Gateway
-from app.services import audit, case_stages, report_writer, reports
+from app.services import audit, case_stages, report_writer, reports, second_review, timing_runs
 from app.services.case_lock import lock_drafts
 from app.services.config_versions import record_config_versions
 from app.services.draft_checks import UNWRITTEN_TEXT, DraftCheck, DraftRules
@@ -59,10 +60,13 @@ NOT_SENT = "The system does not send this document."
 NOT_REVIEWED = "not_reviewed"
 FAILED_CHECKS = "failed_checks"
 OUT_OF_DATE = "out_of_date"
+SECOND_REVIEW = "second_review_outstanding"
 REFUSALS = {
     NOT_REVIEWED: "Mark this version reviewed before recording its release.",
     FAILED_CHECKS: "A check on this version is still unresolved.",
     OUT_OF_DATE: "The case has changed since this version was written. Draft it again.",
+    timing_runs.ON_HOLD: "An open timing item holds this release.",
+    SECOND_REVIEW: "This letter waits for the second review of the recommendation.",
 }
 
 NO_COMPLETENESS = "Completeness has not run for this case."
@@ -90,9 +94,11 @@ class DraftConflictError(Exception):
 
 
 class ReleaseRefusedError(Exception):
-    def __init__(self, code: str) -> None:
-        super().__init__(REFUSALS[code])
-        self.code = code
+    def __init__(
+        self, code: str, message: str | None = None, details: dict[str, Any] | None = None
+    ) -> None:
+        super().__init__(message or REFUSALS[code])
+        self.code, self.details = code, details
 
 
 class DrafterFailedError(Exception):
@@ -220,6 +226,13 @@ async def release_blockers(
         out_of_date = await is_out_of_date(session, draft, version)
     if out_of_date:
         found.append(OUT_OF_DATE)
+    if await timing_runs.holds(session, draft.case_id, TimingStep.RELEASE, draft.type):
+        found.append(timing_runs.ON_HOLD)
+    if (
+        draft.type == DraftType.BORROWER_STATUS_UPDATE
+        and (await second_review.load(session, draft.case_id)).needed_and_missing
+    ):
+        found.append(SECOND_REVIEW)
     return found
 
 
@@ -526,7 +539,12 @@ async def release(session: AsyncSession, user: CurrentUser, draft: Draft, number
     """Record the release of this version and return its text to copy. Nothing is sent."""
     latest = await _at_version(session, draft, number)
     if blockers := await release_blockers(session, draft, latest):
-        raise ReleaseRefusedError(blockers[0])
+        if blockers[0] != timing_runs.ON_HOLD:
+            raise ReleaseRefusedError(blockers[0])
+        held = await timing_runs.holds(session, draft.case_id, TimingStep.RELEASE, draft.type)
+        message, details = timing_runs.held_message(held), timing_runs.held_details(held)
+        await session.commit()  # keep the items the message names
+        raise ReleaseRefusedError(timing_runs.ON_HOLD, message, details)
     session.add(
         DraftAction(
             case_id=draft.case_id,

@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.dossier import LM_FEATURES, Dossier, build_dossier
+from app.agents.final_wording import CaseWording, tidy_lines, why_withheld, withhold
 from app.agents.findings import build_findings
 from app.agents.graph import AgentContext, AgenticSetup, GraphState, ProgressFn, run_graph
 from app.agents.lm_checks import LmCheck
@@ -81,6 +82,7 @@ from app.rag.store import RagStore, get_rag_store
 from app.services import case_stages, hardship_runs, report_writer
 from app.services.completeness_runs import latest_view
 from app.services.config_versions import record_config_versions
+from app.services.hardship import corrected
 from app.services.lm_pipeline_config import LoadedPipelineConfig, get_pipeline_config
 from app.services.report_writer import ReportDraft
 from app.services.reports import load_waterfall_view
@@ -108,6 +110,18 @@ def render_waterfall(options: list[Any]) -> tuple[str, list[str]]:
             if o.status.value != "not_reached" and c.get("passage_id"):
                 passages.append(str(c["passage_id"]))
     return "\n".join(clean_text(r) for r in rows), list(dict.fromkeys(passages))
+
+
+async def _nothing_overridden(
+    session: AsyncSession, case_id: uuid.UUID, options: Sequence[Any], profile: Any
+) -> bool:
+    """Whether no person has replaced a rule result, a checklist result or a hardship value."""
+    checklist = await latest_view(session, case_id)
+    return not (
+        any(o.overridden for o in options)
+        or (checklist is not None and any(i.effective == "overridden" for i in checklist.items()))
+        or (profile is not None and corrected(profile))
+    )
 
 
 def render_hardship(profile: Any) -> str:
@@ -363,6 +377,13 @@ async def run_lm_agents(
     waterfall_text, rule_passages = render_waterfall(view.options)
     hardship = await hardship_runs.latest(session, run.case_id)
     hardship_text = render_hardship(hardship.profile if hardship else None)
+    wording = CaseWording(
+        change_suggestions=tuple(pipeline.config.change_suggestions),
+        documented_expenses=tuple(pipeline.config.documented_expense_patterns),
+        nothing_overridden=await _nothing_overridden(
+            session, run.case_id, view.options, hardship.profile if hardship else None
+        ),
+    )
     case_facts = await facts_for_case(session, Role.LM_SPECIALIST, run.case_id)
     dossier_text = dossier.render()
     case = f"{dossier.case_ref}: {dossier.borrower}"
@@ -425,7 +446,7 @@ async def run_lm_agents(
         )
         return DraftSpec(
             task="lm_writer",
-            prompt_id="lm-writer@2",
+            prompt_id="lm-writer@5",
             output_model=LmDraftV2,
             variables=variables,
             evidence=evidence,
@@ -441,6 +462,7 @@ async def run_lm_agents(
                 sources=frozenset(s.id for s in store.source_info()),
                 known_refs=frozenset(known_refs),
                 known_findings=frozenset(known_findings),
+                wording=wording,
             ),
         )
 
@@ -465,6 +487,17 @@ async def run_lm_agents(
             "scenarios": scenario_entries(found, pipeline.config.hypothetical_label),
             "note": NOTE,
         }
+        checks_record: dict[str, Any] = {
+            **state["guardrails"],
+            "agents_failed": state["failed"],
+            **research_record(state["research"]),
+        }
+        # Once more over everything about to be stored, whichever agent or field it came from.
+        reason = why_withheld(config.extra_blocked_words, wording)
+        sections, held = withhold(sections, reason)
+        sections["facts_to_check"] = tidy_lines(sections["facts_to_check"])
+        checks_record, held_record = withhold(checks_record, reason, "checks_record")
+        checks_record["removed"] = [*checks_record.get("removed", []), *held, *held_record]
         report = await report_writer.write_report(
             session,
             run,
@@ -473,11 +506,7 @@ async def run_lm_agents(
                 sections=sections,
                 findings=[f.draft for f in findings],
                 conditions=[],
-                guardrail_results={
-                    **state["guardrails"],
-                    "agents_failed": state["failed"],
-                    **research_record(state["research"]),
-                },
+                guardrail_results=checks_record,
             ),
         )
         await _record_stages(session, run, state, report.id, pipeline_run_id)

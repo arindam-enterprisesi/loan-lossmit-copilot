@@ -537,6 +537,17 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   (Feature Design 9.8). The scenario version is `2026-12-03.1`; her case now has nine documents. A
   database or rendered folder made before this needs `make data` and `make reset-demo`.
 
+### 2026-12-03: compliance clock (feature 002, tasks T080 to T093)
+
+- **Illustrative settings:** `backend/config/timing_rules.yaml` holds three timing rules read from the
+  loaded Regulation X paraphrase, a 3 day "due soon" lead time (chosen for the demo) and our own
+  choice that the acknowledgment item holds the release of the borrower status update. Holiday dates
+  were copied from the opm.gov federal holiday list on 2026-12-03 (2026 and 2027). Real rules and
+  holds need compliance.
+- **Mock:** `frontend/src/mocks/clock.ts` stands in for the three compliance clock endpoints in demo
+  mode. It computes nothing: it holds worked dates for the demo's own sample values only.
+- **Not tried:** the clock screens have not been tried against a running backend.
+
 ### 2026-12-03: loss mitigation pipeline, stages and screens (feature 002, tasks T013 to T035)
 
 - **Mock:** `frontend/src/mocks/pipeline.ts` (with the pipeline parts of `mocks/store.ts`) stands in
@@ -550,4 +561,29 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   cannot be signed off (409 `out_of_date`).
 - **Not tried:** the pipeline has run with fake reader, labeller and model only, and the Pipeline
   screen has not been tried against a running backend.
+
+
+### 2026-12-03: second review (feature 002, tasks T094 to T102)
+
+- Migration 0039 adds `stage`, `outcome`, `basis_fingerprint` and `second_reasons` to `sign_offs`.
+  Loss mitigation sign-offs recorded before it name no waterfall, so they show as earlier.
+- The triggers are in `config/lm_pipeline.yaml` (`second_review`, illustrative).
+- Stand-ins: the second reviewer is the seeded demo user `lm_reviewer`. The frontend mock has one
+  signed-in person, so it shows "waiting for a second reviewer" and refuses both the second review
+  and the return; those steps need the real backend.
+- Locked while a second review is outstanding (first reviewer only): the actions listed in
+  `specs/002-lm-agent-pipeline/contracts/http-api.md` "Phase 6". The underwriting analyses are not
+  locked: no loss mitigation result, report or draft reads them.
+
+### 2026-12-03: loss mitigation pipeline, what the demo stands in for (feature 002, close)
+
+- **Second reviewer:** the seeded demo user `lm_reviewer`; real user management is not built.
+- **Loan record:** Angela's loan facts and investor are a simulated servicing record, seeded from the
+  synthetic scenario.
+- **Timing rules and holds:** `config/timing_rules.yaml` is illustrative (three rules from the loaded
+  Regulation X paraphrase; the hold and the lead time are our own choices).
+- **Templates:** the three drafts in `config/templates/lm/` and the phrase lists in
+  `config/communications.yaml` are sample wording; real ones come from compliance.
+- **SAP limits (research R21):** a loan record built from the SAP replica holds no investor, so no rule
+  set is selected and the pipeline stops there. Mapping it properly is separate work.
 

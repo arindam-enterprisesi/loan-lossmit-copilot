@@ -47,10 +47,10 @@ def test_a_flag_message_cannot_break_out_of_the_dossier() -> None:
 
 LM_PROMPTS = [
     "lm-supervisor@1",
-    "lm-guide-researcher@1",
+    "lm-guide-researcher@3",
     "regulation-researcher@1",
-    "lm-whatif-analyst@1",
-    "lm-writer@2",
+    "lm-whatif-analyst@4",
+    "lm-writer@5",
     "lm-critic@1",
     "comms-drafter@1",
 ]

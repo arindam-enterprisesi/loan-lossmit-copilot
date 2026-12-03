@@ -713,6 +713,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cases/{case_id}/lm-recommendation/latest/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return Recommendation
+         * @description The second reviewer returns the report to the first, with a reason. Not a decision.
+         */
+        post: operations["returnLmRecommendation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cases/{case_id}/lm-recommendation/latest/annotations": {
         parameters: {
             query?: never;
@@ -1117,10 +1137,138 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cases/{case_id}/compliance-clock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Compliance Clock
+         * @description The case's timing items, each with the paragraph it comes from, its date with the working and its status against the date in use. Not legal advice.
+         */
+        get: operations["getComplianceClock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/compliance-clock/items/{item_id}/dealt-with": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Timing Item Dealt With
+         * @description Record, with a reason, that a person dealt with this item. It then holds nothing. It does not say that anyone complied.
+         */
+        post: operations["markTimingItemDealtWith"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/compliance-clock/items/{item_id}/hold-override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Override Timing Hold
+         * @description Let one held step proceed, with a reason. The override stays visible and belongs to this item only.
+         */
+        post: operations["overrideTimingHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        TimingStep: "release" | "sign_off";
+        TimingHold: {
+            step: components["schemas"]["TimingStep"];
+            /**
+             * @description The communication whose release is held; null for a sign-off.
+             * @enum {string|null}
+             */
+            draft_type: "case_summary" | "missing_document_request" | "borrower_status_update" | null;
+            overridden: boolean;
+        };
+        TimingActionOut: {
+            /** @enum {string} */
+            kind: "dealt_with" | "hold_override";
+            /** @enum {string|null} */
+            step: "release" | "sign_off" | null;
+            /** @enum {string|null} */
+            draft_type: "case_summary" | "missing_document_request" | "borrower_status_update" | null;
+            reason: string;
+            by: components["schemas"]["TimingPersonOut"];
+            /** Format: date-time */
+            at: string;
+        };
+        TimingPersonOut: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        TimingItemOut: {
+            /** Format: uuid */
+            id: string;
+            rule_id: string;
+            title: string;
+            passage_id: string;
+            /** @enum {string} */
+            label: "illustrative" | "authoritative";
+            /** Format: date */
+            due_date: string | null;
+            /** @description How code reached the date, or why there is none. */
+            working: string;
+            /** @enum {string} */
+            status: "not_computed" | "open" | "due_soon" | "overdue" | "dealt_with";
+            holds: components["schemas"]["TimingHold"][];
+            actions: components["schemas"]["TimingActionOut"][];
+            facts_to_check: string[];
+        };
+        ComplianceClockOut: {
+            /** Format: date */
+            date_in_use: string;
+            /** @enum {string} */
+            date_source: "reference_date" | "today";
+            notice: string;
+            /** @description Set when no timing rules are configured. */
+            message: string | null;
+            items: components["schemas"]["TimingItemOut"][];
+        };
+        TimingDealtWithIn: {
+            reason: string;
+        };
+        TimingHoldOverrideIn: {
+            step: components["schemas"]["TimingStep"];
+            /**
+             * @description Required for a release, and only for a release.
+             * @enum {string|null}
+             */
+            draft_type?: "case_summary" | "missing_document_request" | "borrower_status_update" | null;
+            reason: string;
+        };
         /** @enum {string} */
         CaseEventKind: "application_received" | "application_complete" | "earliest_unpaid_due_date" | "foreclosure_sale_date" | "first_foreclosure_filing";
         CaseEventIn: {
@@ -2396,6 +2544,7 @@ export interface components {
              * @description The notes people left on the report shown, oldest first. A note never changes the report's text.
              */
             annotations: components["schemas"]["AnnotationOut"][];
+            review: components["schemas"]["ReviewOut"];
         };
         /**
          * LoanScenarioIn
@@ -2853,6 +3002,64 @@ export interface components {
              * Current
              * @description False when this review was of a report that is now out of date.
              * @default true
+             */
+            current: boolean;
+        };
+        /**
+         * ReturnIn
+         * @description Send a report back to the first reviewer. The reason is required.
+         */
+        ReturnIn: {
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ReviewOut
+         * @description Where the review of the recommendation stands. A record of reviews, not a decision.
+         */
+        ReviewOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_reviewed" | "reviewed" | "awaiting_second" | "returned";
+            /** Second Required */
+            second_required: boolean;
+            /** Reasons */
+            reasons: string[];
+            /**
+             * Records
+             * @description Every first and second review and return on the case, oldest first.
+             */
+            records: components["schemas"]["ReviewRecordOut"][];
+        };
+        /** ReviewRecordOut */
+        ReviewRecordOut: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "first" | "second";
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "reviewed" | "returned";
+            /**
+             * By
+             * Format: uuid
+             */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Current
+             * @description False when it is about an earlier report version or waterfall.
              */
             current: boolean;
         };
@@ -3342,7 +3549,7 @@ export interface components {
             /** Check Results */
             check_results: components["schemas"]["DraftCheckOut"][];
             /** Release Blockers */
-            release_blockers: ("not_reviewed" | "failed_checks" | "out_of_date")[];
+            release_blockers: ("not_reviewed" | "failed_checks" | "out_of_date" | "on_hold" | "second_review_outstanding")[];
             /** Actions */
             actions: components["schemas"]["DraftActionOut"][];
             /** History */
@@ -3647,6 +3854,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             422: components["responses"]["ValidationFailed"];
         };
     };
@@ -3736,6 +3952,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             413: components["responses"]["TooLarge"];
             415: components["responses"]["UnsupportedMedia"];
             422: components["responses"]["ValidationFailed"];
@@ -3795,7 +4020,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["EditConflict"];
+            /** @description edit_conflict: someone else changed this field first; reload and retry. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             422: components["responses"]["ValidationFailed"];
         };
     };
@@ -3841,6 +4074,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             422: components["responses"]["ValidationFailed"];
         };
     };
@@ -3873,6 +4115,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             422: components["responses"]["ValidationFailed"];
         };
     };
@@ -4127,6 +4378,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4257,6 +4517,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4326,6 +4595,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4362,6 +4640,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4563,6 +4850,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4641,7 +4937,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description no_loan_record: the case has no loan record. no_rule_set: no rule set is configured for its investor */
+            /** @description no_loan_record: the case has no loan record. no_rule_set: no rule set is configured for its investor. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4715,6 +5011,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4752,6 +5057,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4788,7 +5102,70 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description no_report: there is no report on the newest result. out_of_date: the report was written before the latest changes. already_signed: this person recorded a review of this version */
+            /** @description no_report: there is no report on the newest result. out_of_date: the report was written before the latest changes. already_signed: this person recorded a review of this version. on_hold: an open timing item holds recording a review; details name it. same_reviewer: the second review needs a different person. awaiting_first_reviewer: the report was returned and the first reviewer records their review again first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    returnLmRecommendation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmRecommendationOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: only the loss mitigation specialist returns a report */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader, or no recommendation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description no_report: there is no report on the newest result. out_of_date: the report was written before the latest changes. not_awaiting_second: no second review is waiting. same_reviewer: the first reviewer cannot return their own review */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4851,7 +5228,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description no_report: there is no report to leave a note on */
+            /** @description no_report: there is no report to leave a note on. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5350,7 +5727,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_available_yet: completeness lists nothing outstanding, or there is no report */
+            /** @description not_available_yet: completeness lists nothing outstanding, or there is no report. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5458,7 +5835,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description edit_conflict: the draft has changed since that version, or is being written */
+            /** @description edit_conflict: the draft has changed since that version, or is being written. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5519,7 +5896,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description edit_conflict: the draft is being written, or has no version yet */
+            /** @description edit_conflict: the draft is being written, or has no version yet. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5648,7 +6025,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_reviewed, failed_checks or out_of_date: why the release cannot be recorded. on_hold and second_review_outstanding are reserved for the compliance clock and the second review. edit_conflict: the draft has changed since that version */
+            /** @description not_reviewed, failed_checks, out_of_date or on_hold (an open timing item holds this release; details name it): why the release cannot be recorded. second_review_outstanding: the borrower status update waits for a second review that is needed. edit_conflict: the draft has changed since that version */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5753,7 +6130,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description already_recorded: this kind has a value, so correct it; already_corrected: that value is not the current one */
+            /** @description already_recorded: this kind has a value, so correct it; already_corrected: that value is not the current one. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5772,6 +6149,166 @@ export interface operations {
                 };
             };
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getComplianceClock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceClockOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description not_found: no such loss mitigation case for this reader */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    markTimingItemDealtWith: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimingDealtWithIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceClockOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the administrator makes no case actions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader, or no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description already_recorded: the item is already marked; stale_item: a newer item has replaced it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description reason_required or validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    overrideTimingHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimingHoldOverrideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceClockOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the administrator makes no case actions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader, or no such item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description already_recorded: this hold is already overridden; stale_item: a newer item has replaced it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_held: the item does not hold that step; reason_required or validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }

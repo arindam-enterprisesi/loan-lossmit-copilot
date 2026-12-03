@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.agents.context import Note
+from app.agents.final_wording import suggests_change
 from app.agents.research import (
     GUIDELINE,
     MAX_ASK_CHARS,
@@ -26,10 +27,11 @@ from app.agents.research import (
     merge_research,
 )
 from app.db.enums import WaterfallStatus
+from app.llm.checks import decision_words
 from app.llm.tasks import clean_text
 from app.prompts.schemas.research import LmSupervisorDecision
 from app.rag.store import RagStore
-from app.services.lm_pipeline_config import RegulationTopic
+from app.services.lm_pipeline_config import RegulationTopic, get_pipeline_config
 
 __all__ = [
     "GUIDELINE",
@@ -159,6 +161,12 @@ def validate_lm_plan(
     for number, item in enumerate(decision.tasks, start=1):
         covered = [i for i in dict.fromkeys(item.items) if kinds.get(i) == COVERS[item.agent]]
         ask = clean_text(item.ask)
+        replaced = bool(covered and ask) and (
+            bool(decision_words(ask))
+            or suggests_change(ask, get_pipeline_config().config.change_suggestions)
+        )
+        if replaced:
+            ask = next(i.question for i in items if i.id == covered[0])
         change = item.change if item.agent == WHATIF else None
         key = (item.agent, ask.lower(), change)
         if not covered:
@@ -176,6 +184,8 @@ def validate_lm_plan(
         else:
             seen.add(key)
             tasks.append({"findings": covered, "agent": item.agent, "ask": ask, "change": change})
+            if replaced:
+                dropped.append(f"task {number}: its ask was replaced by the standard question")
     if overflow:
         dropped.append(f"over the limit of {limit} tasks")
     return tasks, dropped

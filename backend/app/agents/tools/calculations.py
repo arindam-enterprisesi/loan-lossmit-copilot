@@ -63,8 +63,7 @@ async def what_if(ctx: ToolContext, args: WhatIfArgs) -> ToolOutput:
         raise ToolError(
             "no finished asset analysis for this case, so there is nothing to recompute"
         )
-    ctx.scenarios += 1
-    number = ctx.scenarios
+    number = next(ctx.scenario_numbers)
     figures = {c.name: (shown(c.value, c.unit), c.unit, c.working) for c in result.calcs}
     changed = ", ".join(f"{k}={v}" for k, v in result.changed.items())
     lines = [clean_text(f"Scenario {number}, what if {changed}:")]

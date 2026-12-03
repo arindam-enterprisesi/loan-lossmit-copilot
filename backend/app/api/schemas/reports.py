@@ -14,6 +14,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.agents.config import get_agents_config
+from app.agents.final_wording import DECISION_WORDING, withhold
+from app.agents.guardrails import blocked_words
 from app.api.schemas.assets import CalcOut, calc_from_row
 from app.api.schemas.income import exact
 from app.api.schemas.jobs import JobOut
@@ -28,6 +31,8 @@ from app.db.enums import (
     ReportSource,
     ReportStatus,
     ReviewPriority,
+    SignOffOutcome,
+    SignOffStage,
     WaterfallOption,
     WaterfallStatus,
 )
@@ -41,6 +46,7 @@ from app.db.models import (
 )
 from app.services.reports import ReportView, WaterfallView
 from app.services.review_conditions import SIGN_OFF_STATEMENT
+from app.services.second_review import REASONS, Review
 from app.services.waterfall_status import effective_status
 
 SEEDED_NOTICE = "Seeded sample: written by hand, not by the agents or the rules engine."
@@ -223,6 +229,27 @@ class AnnotationOut(BaseModel):
     at: datetime
 
 
+class ReviewRecordOut(BaseModel):
+    """A first or second reviewer's record: a review, or a return with its reason."""
+
+    stage: SignOffStage
+    outcome: SignOffOutcome
+    by: uuid.UUID
+    at: datetime
+    note: str | None
+    # False when it is about an earlier report version or waterfall.
+    current: bool
+
+
+class ReviewOut(BaseModel):
+    """Where the review of the recommendation stands. A record of reviews, not a decision."""
+
+    state: Literal["not_reviewed", "reviewed", "awaiting_second", "returned"]
+    second_required: bool
+    reasons: list[str]
+    records: list[ReviewRecordOut]  # oldest first
+
+
 class LmRecommendationOut(BaseModel):
     run_id: uuid.UUID
     run_status: AnalysisStatus
@@ -238,6 +265,7 @@ class LmRecommendationOut(BaseModel):
     report_out_of_date: bool = False
     # People's notes on the report shown, oldest first.
     annotations: list[AnnotationOut]
+    review: ReviewOut
 
 
 # --- what a person sends ---------------------------------------------------------------------
@@ -320,6 +348,22 @@ class AnnotationIn(BaseModel):
         return value
 
 
+class ReturnIn(BaseModel):
+    """Send a report back to the first reviewer. The reason is required."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("a reason is required")
+        return value
+
+
 class SignOffIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -355,6 +399,19 @@ def condition_from_row(row: ReviewCondition) -> ConditionOut:
     )
 
 
+def _sendable(output: dict[str, Any] | None) -> dict[str, Any] | None:
+    """An agent's raw output as it may leave the server: it is what the model said before any
+    check, so sentences with decision wording are taken out (CLAUDE.md rule 3). The stored record
+    is not changed."""
+    if output is None:
+        return None
+    extra = get_agents_config().extra_blocked_words
+    cleaned: dict[str, Any] = withhold(
+        output, lambda text: DECISION_WORDING if blocked_words(text, extra) else None
+    )[0]
+    return cleaned
+
+
 def agent_run_from_row(row: AgentRun) -> AgentRunOut:
     return AgentRunOut(
         id=row.id,
@@ -364,7 +421,7 @@ def agent_run_from_row(row: AgentRun) -> AgentRunOut:
         provider=row.provider,
         model=row.model,
         prompt_id=row.prompt_id,
-        output=row.output,
+        output=_sendable(row.output),
         error=row.error,
         input_tokens=row.input_tokens,
         output_tokens=row.output_tokens,
@@ -508,6 +565,27 @@ def recommendation_from_view(view: WaterfallView) -> LmRecommendationOut:
             AnnotationOut(id=a.id, section=a.section, text=a.text, by=a.created_by, at=a.created_at)
             for a in view.annotations
         ],
+        review=review_out(view.review),
+    )
+
+
+def review_out(review: Review | None) -> ReviewOut:
+    assert review is not None  # the waterfall view always loads it
+    return ReviewOut(
+        state=review.state,
+        second_required=review.second_required,
+        reasons=[REASONS[r] for r in review.reasons],
+        records=[
+            ReviewRecordOut(
+                stage=r.sign_off.stage,
+                outcome=r.sign_off.outcome,
+                by=r.sign_off.signed_by,
+                at=r.sign_off.signed_at,
+                note=r.sign_off.note,
+                current=r.current,
+            )
+            for r in review.records
+        ],
     )
 
 
@@ -517,6 +595,15 @@ def _recommendation_report(view: WaterfallView) -> UnderwritingReportOut | None:
     if view.report is None:
         return None
     out = report_from_view(view.report)
+    assert view.review is not None
+    # A return is not a review of the report: it shows among the review's records only.
+    earlier = {r.sign_off.id for r in view.review.records if not r.current}
+    out.sign_offs = [
+        sign_off_from_row(s) for s in view.report.sign_offs if s.outcome == SignOffOutcome.REVIEWED
+    ]
+    if view.report.report.source != ReportSource.SEEDED_SAMPLE:
+        for sign_off in out.sign_offs:
+            sign_off.current = sign_off.id not in earlier
     if not view.report_out_of_date:
         return out
     if out.report.status == ReportStatus.SIGNED_OFF:

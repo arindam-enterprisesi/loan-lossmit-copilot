@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ComplianceClockPanel } from "@/components/compliance/compliance-clock-panel";
 import { RunProgress } from "@/components/copilot/run-progress";
 import { SELECT_CLASS } from "@/components/documents/select-class";
 import { RuleSetBanner } from "@/components/recommendation/rule-set-banner";
@@ -150,6 +151,16 @@ export function PipelineWorkspace({ cases, pillar }: { cases: Case[]; pillar: Pi
             key={`intake-${caseId}`}
             caseId={caseId}
             onRecorded={() => {
+              setRecorded((n) => n + 1);
+              void load(caseId);
+            }}
+          />
+
+          <ComplianceClockPanel
+            key={`clock-${caseId}`}
+            caseId={caseId}
+            version={recorded}
+            onChanged={() => {
               setRecorded((n) => n + 1);
               void load(caseId);
             }}

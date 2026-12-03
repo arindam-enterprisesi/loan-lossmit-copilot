@@ -334,6 +334,28 @@ export interface AnnotationRequest {
   text: string;
 }
 
+export type ReviewState = "not_reviewed" | "reviewed" | "awaiting_second" | "returned";
+
+/** A first or second reviewer's record: a review, or a return with its reason. */
+export interface ReviewRecord {
+  stage: "first" | "second";
+  outcome: "reviewed" | "returned";
+  by: string;
+  at: string;
+  note: string | null;
+  /** False when it is about an earlier report version or waterfall. */
+  current: boolean;
+}
+
+/** Where the review of the recommendation stands. A record of reviews, not a decision. */
+export interface Review {
+  state: ReviewState;
+  second_required: boolean;
+  reasons: string[];
+  /** Oldest first. */
+  records: ReviewRecord[];
+}
+
 export interface LmRecommendation {
   run_id: string;
   run_status: RunStatus;
@@ -352,6 +374,7 @@ export interface LmRecommendation {
   run_log: RunLogEntry[];
   agent_runs: AgentRun[];
   sign_offs: SignOff[];
+  review: Review;
 }
 
 export interface OverrideRequest {

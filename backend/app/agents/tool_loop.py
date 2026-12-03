@@ -7,6 +7,9 @@ tools and bad arguments (each answered with an error result the model can read a
 the audit callback for every call that ran. The schema-checked answer is a separate gateway call
 the agent makes afterwards, reading what the tools returned (``render_tool_results``).
 
+``require_tool`` names a tool the agent's answer depends on: an agent that stops without having
+asked for it is reminded once (``reminder`` replaces some prompt variables), within the budget.
+
 A model that fails raises ``GatewayError`` to the caller, which records the agent as failed
 (``_logged``); a tool that fails never stops the loop, and neither does a failing audit write.
 """
@@ -93,6 +96,8 @@ async def run_tool_loop(
     max_steps: int,
     record: RecordFn | None = None,
     provider: str | None = None,
+    require_tool: str | None = None,
+    reminder: Mapping[str, Any] | None = None,
 ) -> ToolLoopResult:
     if max_steps < 1:
         raise ValueError("a tool loop needs at least one step")
@@ -101,6 +106,7 @@ async def run_tool_loop(
     result = ToolLoopResult(text="", steps=0)
     asked: set[str] = set()
     history: list[Message] = []
+    reminded = False
     for step in range(1, max_steps + 1):
         turn = await gateway.step(
             task, prompt_id, variables, specs, history=history, provider=provider
@@ -111,6 +117,13 @@ async def run_tool_loop(
         result.output_tokens += turn.output_tokens
         result.provider, result.model = turn.provider, turn.model
         if not turn.tool_calls:
+            missing = require_tool is not None and all(
+                done.call.name != require_tool for done in result.executed
+            )
+            if missing and not reminded and step < max_steps:
+                reminded = True
+                variables = {**variables, **(reminder or {})}
+                continue
             result.history = history
             return result
         answers: list[ToolResult] = []

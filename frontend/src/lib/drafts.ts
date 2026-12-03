@@ -40,6 +40,8 @@ export const BLOCKER_TEXT: Record<ReleaseBlocker, string> = {
   not_reviewed: "Mark this version reviewed before recording its release.",
   failed_checks: "A check on this version is still unresolved. Edit or draft the section again.",
   out_of_date: "The case has changed since this version was written. Draft it again.",
+  on_hold: "An open timing item holds this release.",
+  second_review_outstanding: "This letter waits for the second review of the recommendation.",
 };
 
 const CHECK_LABEL: Record<string, string> = {

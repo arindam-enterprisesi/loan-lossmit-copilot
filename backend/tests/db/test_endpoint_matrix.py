@@ -210,6 +210,24 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         takes_body=True,
         body={"kind": "application_received", "event_date": "2026-10-14"},
     ),
+    # compliance clock
+    ep("GET", f"{C}/compliance-clock"),
+    ep(
+        "POST",
+        f"{C}/compliance-clock/items/{{item_id}}/dealt-with",
+        roles=ONLY_LM,
+        hides=True,
+        takes_body=True,
+        body={"reason": "Sent."},
+    ),
+    ep(
+        "POST",
+        f"{C}/compliance-clock/items/{{item_id}}/hold-override",
+        roles=ONLY_LM,
+        hides=True,
+        takes_body=True,
+        body={"step": "sign_off", "reason": "Sent."},
+    ),
     # case communications
     ep(
         "POST",
@@ -263,6 +281,13 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         body={"status": "met", "reason": "checked"},
     ),
     ep("POST", f"{C}/lm-recommendation/latest/sign-off", roles=ONLY_LM, takes_body=True, body={}),
+    ep(
+        "POST",
+        f"{C}/lm-recommendation/latest/return",
+        roles=ONLY_LM,
+        takes_body=True,
+        body={"reason": "Check the override."},
+    ),
     ep(
         "POST",
         f"{C}/lm-recommendation/latest/annotations",

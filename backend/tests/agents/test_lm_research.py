@@ -215,3 +215,20 @@ def test_the_supervisor_reads_the_items_and_what_earlier_rounds_found() -> None:
     lines = [f"{n.key}: {n.text}" for n in notes]
     assert any("searched Regulation X" in line and "1 passages" in line for line in lines)
     assert "option:forbearance: no supporting passage found yet" in lines
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        "Is the borrower eligible for forbearance?",
+        "Could the duration be changed to temporary?",
+    ],
+)
+def test_an_ask_with_wording_the_report_may_not_use_is_replaced_by_codes_question(
+    ask: str,
+) -> None:
+    tasks, dropped = plan(decide((["option:forbearance"], GUIDELINE, ask, None)))
+
+    question = next(i.question for i in items() if i.id == "option:forbearance")
+    assert [t["ask"] for t in tasks] == [question]
+    assert dropped == ["task 1: its ask was replaced by the standard question"]

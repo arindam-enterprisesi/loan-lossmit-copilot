@@ -17,6 +17,7 @@ code on plain data, so the state the graph carries stays plain data too.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Sequence
 from decimal import Decimal
 from typing import Any
@@ -163,14 +164,43 @@ def _clean_lines(lines: Sequence[str], name: str, removed: list[Removed]) -> lis
 # --- a what-if analyst's report ----------------------------------------------------------------
 
 
+_BRACKETED_REFS = re.compile(r"\s*\((?:what_if\.[\w.]+[,;\s]*)+\)")
+_REF_PREFIX = re.compile(r"\bwhat_if\.\d+\.")
+_CODE_WORD = re.compile(r"\b[a-z]+(?:_[a-z]+)+\b")
+_STATUS_CODE = re.compile(r"\b(?:not_met|not_reached|not_evaluable)\b")
+
+
+def _spaced(match: re.Match[str]) -> str:
+    return match[0].replace("_", " ")
+
+
+def _plain_words(text: str) -> str:
+    """A scenario's sentence without refs, and with codes such as ``not_met`` written as words.
+    The refs stay with the scenario's figures."""
+    return _CODE_WORD.sub(_spaced, _REF_PREFIX.sub("", _BRACKETED_REFS.sub("", text)))
+
+
+def _shown_figure(ref: str, figure: dict[str, str]) -> dict[str, str]:
+    value, working = figure["value"], figure["working"]
+    if figure.get("unit") == "status":
+        value, working = _STATUS_CODE.sub(_spaced, value), _STATUS_CODE.sub(_spaced, working)
+    return {"ref": ref, "value": value, "working": working}
+
+
 def validate_whatif_note(
     note: WhatIfNote, *, executed: Sequence[Executed], allowed: Collection[Decimal]
 ) -> tuple[list[dict[str, Any]], list[Removed]]:
     """The scenarios whose figures are the tool's. ``allowed`` is every figure the explanation may
     contain: the numbers the tool computed and the stored results."""
     returned: dict[str, dict[str, str]] = {}
+    others: set[str] = set()  # refs the other tools returned: real, but not a scenario's result
+    could_not_try = False
     for done in executed:
-        if done.call.name not in WHATIF_TOOLS or done.output is None:
+        if done.call.name not in WHATIF_TOOLS:
+            others.update(done.output.evidence_refs if done.output else ())
+            continue
+        if done.output is None:
+            could_not_try = True
             continue
         number = done.output.data["scenario"]
         for name, figure in done.output.data["figures"].items():
@@ -179,10 +209,22 @@ def validate_whatif_note(
     removed: list[Removed] = []
     for index, item in enumerate(note.scenarios):
         where = f"scenarios[{index}]"
-        explanation = clean_text(item.explanation)
+        explanation = _plain_words(clean_text(item.explanation))
         reason = None
-        if any(ref not in returned for ref in item.figure_refs):
+        cited = [ref for ref in dict.fromkeys(item.figure_refs) if ref in returned]
+        unknown = [
+            ref
+            for ref in dict.fromkeys(item.figure_refs)
+            if ref not in returned and (ref.startswith("what_if.") or ref not in others)
+        ]
+        if unknown:
             reason = "cites a figure no tool call returned"
+        elif not cited and not could_not_try:
+            reason = (
+                "cites no what-if result"
+                if returned
+                else "the rules were not run for this scenario"
+            )
         elif decision_words(explanation) or decision_words(item.label):
             reason = "decision wording"
         elif unverified := check_figures(explanation, allowed):
@@ -190,20 +232,16 @@ def validate_whatif_note(
         elif not explanation:
             reason = "empty explanation"
         if reason is not None:
-            removed.append({"where": where, "reason": reason})
+            entry = {"where": where, "reason": reason}
+            if unknown:  # kept so a wrong reference can be traced
+                entry["refs"] = clean_text(", ".join(unknown))[:200]
+            removed.append(entry)
             continue
         scenarios.append(
             {
-                "label": clean_text(item.label) or "scenario",
+                "label": _plain_words(clean_text(item.label)) or "scenario",
                 "explanation": explanation,
-                "figures": [
-                    {
-                        "ref": ref,
-                        "value": returned[ref]["value"],
-                        "working": returned[ref]["working"],
-                    }
-                    for ref in dict.fromkeys(item.figure_refs)
-                ],
+                "figures": [_shown_figure(ref, returned[ref]) for ref in cited],
             }
         )
     return scenarios, removed

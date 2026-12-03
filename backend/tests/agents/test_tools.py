@@ -505,7 +505,25 @@ async def test_each_what_if_is_its_own_numbered_scenario_so_refs_never_collide(
     assert (
         "Scenario 2" in second.result.content and "what_if.2.dti | 44.11%" in second.result.content
     )
-    assert ctx.scenarios == 2
+    assert next(ctx.scenario_numbers) == 3
+
+
+async def test_agents_sharing_a_run_never_give_two_scenarios_one_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake(*args: Any, **kwargs: Any) -> WhatIfResult:
+        return stored_what_if()
+
+    monkeypatch.setattr(asset_runs, "what_if", fake)
+    one, other = make_ctx(), make_ctx()
+    other.scenario_numbers = one.scenario_numbers  # as the agents of one run are set up
+
+    first = await execute(tools_for("what_if"), one, call("what_if", loan_amount="300000"))
+    second = await execute(tools_for("what_if"), other, call("what_if", loan_amount="310000"))
+
+    assert first.output is not None and second.output is not None
+    assert first.output.evidence_refs[0] == "what_if.1.dti"
+    assert second.output.evidence_refs[0] == "what_if.2.dti"
 
 
 # --- search by meaning through the tool --------------------------------------------------------

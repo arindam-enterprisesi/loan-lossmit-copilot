@@ -23,6 +23,8 @@ servers:
 security:
   - bearerAuth: []
 tags:
+  - name: compliance-clock
+    description: Loss mitigation timing items computed by code, with holds a person may override.
   - name: auth
     description: Seeded demo login (three roles); Cognito later with the same claims.
   - name: cases
@@ -144,6 +146,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CaseProfile"
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -214,6 +222,12 @@ paths:
                       $ref: "#/components/schemas/DocumentSummary"
                   job:
                     $ref: "#/components/schemas/Job"
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -307,7 +321,11 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/EditConflict"
+          description: 'edit_conflict: someone else changed this field first; reload and retry. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         "422":
           $ref: "#/components/responses/ValidationFailed"
 
@@ -351,6 +369,12 @@ paths:
                     $ref: "#/components/schemas/DocumentSummary"
                   job:
                     $ref: "#/components/schemas/Job"
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -386,6 +410,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CompletenessResult"
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -694,6 +724,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CompletenessResultOut'
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -838,6 +874,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HardshipRunAccepted'
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -916,6 +958,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HardshipAssessmentOut'
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -957,6 +1005,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConfirmationsOut'
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           description: 'The confirmations were saved, but the paused pipeline could not be resumed'
           content:
@@ -1102,6 +1156,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PipelineAccepted'
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1249,7 +1309,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/RecommendationRunAccepted'
         '409':
-          description: 'no_loan_record: the case has no loan record. no_rule_set: no rule set is configured for its investor'
+          description: 'no_loan_record: the case has no loan record. no_rule_set: no rule set is configured for its investor. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
           content:
             application/json:
               schema:
@@ -1323,6 +1383,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RecommendationRunAccepted'
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -1369,6 +1435,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LmRecommendationOut'
+        '409':
+          description: 'second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '422':
           description: Validation Error
           content:
@@ -1407,7 +1479,62 @@ paths:
               schema:
                 $ref: '#/components/schemas/SignOffResult'
         '409':
-          description: 'no_report: there is no report on the newest result. out_of_date: the report was written before the latest changes. already_signed: this person recorded a review of this version'
+          description: 'no_report: there is no report on the newest result. out_of_date: the report was written before the latest changes. already_signed: this person recorded a review of this version. on_hold: an open timing item holds recording a review; details name it. same_reviewer: the second review needs a different person. awaiting_first_reviewer: the report was returned and the first reviewer records their review again first'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /cases/{case_id}/lm-recommendation/latest/return:
+    post:
+      tags:
+      - lm-recommendation
+      summary: Return Recommendation
+      description: The second reviewer returns the report to the first, with a reason. Not a decision.
+      operationId: returnLmRecommendation
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Case Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LmRecommendationOut'
+        '403':
+          description: 'forbidden: only the loss mitigation specialist returns a report'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'not_found: no such case for this reader, or no recommendation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'no_report: there is no report on the newest result. out_of_date: the report was written before the latest changes. not_awaiting_second: no second review is waiting. same_reviewer: the first reviewer cannot return their own review'
           content:
             application/json:
               schema:
@@ -1463,7 +1590,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: 'no_report: there is no report to leave a note on'
+          description: 'no_report: there is no report to leave a note on. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
           content:
             application/json:
               schema:
@@ -1922,7 +2049,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: 'not_available_yet: completeness lists nothing outstanding, or there is no report'
+          description: 'not_available_yet: completeness lists nothing outstanding, or there is no report. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
           content:
             application/json:
               schema:
@@ -2071,7 +2198,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: 'edit_conflict: the draft has changed since that version, or is being written'
+          description: 'edit_conflict: the draft has changed since that version, or is being written. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
           content:
             application/json:
               schema:
@@ -2133,7 +2260,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: 'edit_conflict: the draft is being written, or has no version yet'
+          description: 'edit_conflict: the draft is being written, or has no version yet. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
           content:
             application/json:
               schema:
@@ -2258,8 +2385,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: 'not_reviewed, failed_checks or out_of_date: why the release cannot be recorded.
-            on_hold and second_review_outstanding are reserved for the compliance clock and the second review.
+          description: 'not_reviewed, failed_checks, out_of_date or on_hold (an open timing item holds this release;
+            details name it): why the release cannot be recorded. second_review_outstanding: the borrower status update waits for a second review that is needed.
             edit_conflict: the draft has changed since that version'
           content:
             application/json:
@@ -2356,7 +2483,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: 'already_recorded: this kind has a value, so correct it; already_corrected: that value is not the current one'
+          description: 'already_recorded: this kind has a value, so correct it; already_corrected: that value is not the current one. second_review_in_progress: a second review is outstanding and only the first reviewer may change the case'
           content:
             application/json:
               schema:
@@ -2369,6 +2496,154 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /cases/{case_id}/compliance-clock:
+    get:
+      tags:
+      - compliance-clock
+      summary: Get Compliance Clock
+      description: The case's timing items, each with the paragraph it comes from, its date with the working and its status against the date in use. Not legal advice.
+      operationId: getComplianceClock
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClockOut'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 'not_found: no such loss mitigation case for this reader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /cases/{case_id}/compliance-clock/items/{item_id}/dealt-with:
+    post:
+      tags:
+      - compliance-clock
+      summary: Mark Timing Item Dealt With
+      description: Record, with a reason, that a person dealt with this item. It then holds nothing. It does not say that anyone complied.
+      operationId: markTimingItemDealtWith
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: item_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimingDealtWithIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClockOut'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: the administrator makes no case actions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'not_found: no such case for this reader, or no such item'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'already_recorded: the item is already marked; stale_item: a newer item has replaced it'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'reason_required or validation_failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /cases/{case_id}/compliance-clock/items/{item_id}/hold-override:
+    post:
+      tags:
+      - compliance-clock
+      summary: Override Timing Hold
+      description: Let one held step proceed, with a reason. The override stays visible and belongs to this item only.
+      operationId: overrideTimingHold
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: item_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimingHoldOverrideIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClockOut'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: the administrator makes no case actions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'not_found: no such case for this reader, or no such item'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'already_recorded: this hold is already overridden; stale_item: a newer item has replaced it'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'not_held: the item does not hold that step; reason_required or validation_failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -2439,6 +2714,130 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    TimingStep:
+      type: string
+      enum:
+      - release
+      - sign_off
+    TimingHold:
+      type: object
+      required: [step, draft_type, overridden]
+      properties:
+        step:
+          $ref: '#/components/schemas/TimingStep'
+        draft_type:
+          type: [string, 'null']
+          enum: [case_summary, missing_document_request, borrower_status_update, null]
+          description: The communication whose release is held; null for a sign-off.
+        overridden:
+          type: boolean
+    TimingActionOut:
+      type: object
+      required: [kind, step, draft_type, reason, by, at]
+      properties:
+        kind:
+          type: string
+          enum: [dealt_with, hold_override]
+        step:
+          type: [string, 'null']
+          enum: [release, sign_off, null]
+        draft_type:
+          type: [string, 'null']
+          enum: [case_summary, missing_document_request, borrower_status_update, null]
+        reason:
+          type: string
+        by:
+          $ref: '#/components/schemas/TimingPersonOut'
+        at:
+          type: string
+          format: date-time
+    TimingPersonOut:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    TimingItemOut:
+      type: object
+      required: [id, rule_id, title, passage_id, label, due_date, working, status, holds, actions, facts_to_check]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rule_id:
+          type: string
+        title:
+          type: string
+        passage_id:
+          type: string
+        label:
+          type: string
+          enum: [illustrative, authoritative]
+        due_date:
+          type: [string, 'null']
+          format: date
+        working:
+          type: string
+          description: How code reached the date, or why there is none.
+        status:
+          type: string
+          enum: [not_computed, open, due_soon, overdue, dealt_with]
+        holds:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimingHold'
+        actions:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimingActionOut'
+        facts_to_check:
+          type: array
+          items:
+            type: string
+    ComplianceClockOut:
+      type: object
+      required: [date_in_use, date_source, notice, message, items]
+      properties:
+        date_in_use:
+          type: string
+          format: date
+        date_source:
+          type: string
+          enum: [reference_date, today]
+        notice:
+          type: string
+        message:
+          type: [string, 'null']
+          description: Set when no timing rules are configured.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimingItemOut'
+    TimingDealtWithIn:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+    TimingHoldOverrideIn:
+      type: object
+      additionalProperties: false
+      required: [step, reason]
+      properties:
+        step:
+          $ref: '#/components/schemas/TimingStep'
+        draft_type:
+          type: [string, 'null']
+          enum: [case_summary, missing_document_request, borrower_status_update, null]
+          description: Required for a release, and only for a release.
+        reason:
+          type: string
+          maxLength: 1000
     CaseEventKind:
       type: string
       enum:
@@ -4900,6 +5299,8 @@ components:
           title: Annotations
           description: The notes people left on the report shown, oldest first. A note never changes
             the report's text.
+        review:
+          $ref: '#/components/schemas/ReviewOut'
       type: object
       required:
       - run_id
@@ -4911,6 +5312,7 @@ components:
       - lender_view
       - report
       - annotations
+      - review
       title: LmRecommendationOut
     LoanScenarioIn:
       properties:
@@ -5766,6 +6168,90 @@ components:
       - signed_at
       - note
       title: SignOffOut
+    ReturnIn:
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          title: Reason
+      additionalProperties: false
+      type: object
+      required:
+      - reason
+      title: ReturnIn
+      description: Send a report back to the first reviewer. The reason is required.
+    ReviewOut:
+      properties:
+        state:
+          type: string
+          enum:
+          - not_reviewed
+          - reviewed
+          - awaiting_second
+          - returned
+          title: State
+        second_required:
+          type: boolean
+          title: Second Required
+        reasons:
+          items:
+            type: string
+          type: array
+          title: Reasons
+        records:
+          items:
+            $ref: '#/components/schemas/ReviewRecordOut'
+          type: array
+          title: Records
+          description: Every first and second review and return on the case, oldest first.
+      type: object
+      required:
+      - state
+      - second_required
+      - reasons
+      - records
+      title: ReviewOut
+      description: Where the review of the recommendation stands. A record of reviews, not a decision.
+    ReviewRecordOut:
+      properties:
+        stage:
+          type: string
+          enum:
+          - first
+          - second
+          title: Stage
+        outcome:
+          type: string
+          enum:
+          - reviewed
+          - returned
+          title: Outcome
+        by:
+          type: string
+          format: uuid
+          title: By
+        at:
+          type: string
+          format: date-time
+          title: At
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+        current:
+          type: boolean
+          title: Current
+          description: False when it is about an earlier report version or waterfall.
+      type: object
+      required:
+      - stage
+      - outcome
+      - by
+      - at
+      - note
+      - current
+      title: ReviewRecordOut
     SignOffResult:
       properties:
         sign_off:
@@ -6709,6 +7195,8 @@ components:
             - not_reviewed
             - failed_checks
             - out_of_date
+            - on_hold
+            - second_review_outstanding
           type: array
           title: Release Blockers
         actions:

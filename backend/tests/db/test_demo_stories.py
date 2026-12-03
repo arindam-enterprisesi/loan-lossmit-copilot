@@ -304,6 +304,25 @@ async def test_angelas_story_from_upload_to_sign_off(
         angela, case, rendered, "angela_whitfield", s3_storage, session_factory
     )
     assert "hardship_letter" in [d["doc_type"] for d in items] and len(items) == 9
+    # Her checklist, from what the reader itself read: one item is outstanding, the August bank
+    # statement. Nothing here fills in a document's owner for it.
+    ok(
+        await angela.put(
+            f"{base}/profile",
+            {
+                "borrower_names": [ANGELA_DATA["borrower"]["name"]],
+                "employment_type": "wage_earner",
+                "reference_date": ANGELA_DATA["borrower"]["reference_date"],
+            },
+        )
+    )
+    checklist = ok(
+        await angela.post(f"{base}/completeness", {"checklist_id": "pillar2-hardship@1"})
+    )
+    outstanding = [i for i in checklist["items"] if i["status"] != "satisfied"]
+    assert [(i["item_id"], i["status"]) for i in outstanding] == [
+        ("bank_statements_2_months", "partial")
+    ], outstanding
 
     # 2. The hardship letter is read (Arindam's worked example stands in for the model) and the
     # budget is built on both bases from the documents the reader read.

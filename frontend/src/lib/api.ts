@@ -18,7 +18,10 @@ import {
   getLatestIncomeMock,
   getLatestLmMock,
   getLatestUnderwritingMock,
+  getComplianceClockMock,
   getIntakeMock,
+  markTimingDealtWithMock,
+  overrideTimingHoldMock,
   getPipelineMock,
   recordCaseEventMock,
   listPipelineEventsMock,
@@ -36,6 +39,7 @@ import {
   listGuidelineSourcesMock,
   overrideCompletenessItemMock,
   overrideConditionMock,
+  returnReviewMock,
   pageImageUrlMock,
   putLoanScenarioMock,
   reviewFieldMock,
@@ -95,6 +99,8 @@ import {
   type RealSignOffResult,
 } from "./copilot-real";
 import { cleanReason } from "./documents";
+import { toComplianceClock, type RealComplianceClock } from "./clock-real";
+import type { ComplianceClock, HoldOverrideRequest } from "./clock-types";
 import { toIntake, type RealIntake } from "./intake-real";
 import type { CaseEventRequest, Intake } from "./intake-types";
 import { toPipeline, type RealPipeline } from "./pipeline-real";
@@ -146,13 +152,15 @@ async function rawRequest(path: string, init?: RequestInit): Promise<Response> {
     // The token ended or was refused: go to the sign-in page, which says the session ended.
     if (res.status === 401 && typeof window !== "undefined") sessionEnded.redirect();
     let message = `API ${res.status} on ${path}`;
+    let code: string | undefined;
     try {
-      const body = (await res.json()) as { message?: string };
+      const body = (await res.json()) as { code?: string; message?: string };
       if (body.message) message = body.message;
+      code = body.code;
     } catch {
       // keep the default message
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, code);
   }
   return res;
 }
@@ -695,6 +703,15 @@ export async function signOffLm(caseId: string, note?: string): Promise<SignOffR
   );
 }
 
+/** POST .../lm-recommendation/latest/return: the second reviewer sends the report back, with a reason. Not a decision. */
+export async function returnLmReview(caseId: string, reason: string): Promise<LmRecommendation> {
+  const body = { reason: reason.trim() };
+  if (USE_MOCKS) return returnReviewMock(caseId, body.reason);
+  return toLmRecommendation(
+    await request<RealLmRecommendation>(`/cases/${caseId}/lm-recommendation/latest/return`, { method: "POST", body: JSON.stringify(body) }),
+  );
+}
+
 /**
  * POST /cases/{id}/lm-pipeline: starts the loss mitigation pipeline, or continues it. It runs what code
  * can and stops where a person must act. A second start while one is running answers with that job.
@@ -714,6 +731,29 @@ export async function getIntake(caseId: string): Promise<Intake> {
 export async function recordCaseEvent(caseId: string, event: CaseEventRequest): Promise<Intake> {
   if (USE_MOCKS) return recordCaseEventMock(caseId, event);
   return toIntake(await request<RealIntake>(`/cases/${caseId}/events`, { method: "POST", body: JSON.stringify(event) }));
+}
+
+/** GET /cases/{id}/compliance-clock: the timing items, their dates, statuses and holds. */
+export async function getComplianceClock(caseId: string): Promise<ComplianceClock> {
+  if (USE_MOCKS) return getComplianceClockMock(caseId);
+  return toComplianceClock(await request<RealComplianceClock>(`/cases/${caseId}/compliance-clock`));
+}
+
+async function actOnTimingItem(caseId: string, itemId: string, action: string, body: object): Promise<ComplianceClock> {
+  const path = `/cases/${caseId}/compliance-clock/items/${itemId}/${action}`;
+  return toComplianceClock(await request<RealComplianceClock>(path, { method: "POST", body: JSON.stringify(body) }));
+}
+
+/** Records, with a reason, that a person dealt with the item. It says nothing about compliance. */
+export async function markTimingDealtWith(caseId: string, itemId: string, reason: string): Promise<ComplianceClock> {
+  if (USE_MOCKS) return markTimingDealtWithMock(caseId, itemId, reason);
+  return actOnTimingItem(caseId, itemId, "dealt-with", { reason });
+}
+
+/** Lets one held step proceed, with a reason. The override stays visible. */
+export async function overrideTimingHold(caseId: string, itemId: string, override: HoldOverrideRequest): Promise<ComplianceClock> {
+  if (USE_MOCKS) return overrideTimingHoldMock(caseId, itemId, override);
+  return actOnTimingItem(caseId, itemId, "hold-override", override);
 }
 
 /** GET /cases/{id}/lm-pipeline: each stage's status, the next thing to do and the newest job. */

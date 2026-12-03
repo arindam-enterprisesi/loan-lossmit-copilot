@@ -1,7 +1,9 @@
 """The checks only a loss mitigation draft gets, in code (FR-027, research R10 and R11).
 
 They run beside the checks every report gets (``app.agents.guardrails``): a sentence may not say
-conditions are met for an option the rules did not mark met; a figure that exists only in a
+conditions are met for an option the rules did not mark met, nor that the rules did not reach an
+option they checked; nothing may break the case's wording rules (``CaseWording``); a figure that
+exists only in a
 what-if scenario must sit in a sentence that says hypothetical; and a passage, section, evidence
 ref or finding it names must be one read or stored in this run.
 """
@@ -14,8 +16,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from app.agents.final_wording import CaseWording
 from app.agents.guardrails import Issue, iter_texts
-from app.agents.tools.claims import option_claims
+from app.agents.tools.claims import not_reached_claims, option_claims
 from app.llm.checks import numbers_in
 from app.services.lm_pipeline_config import OptionClaims
 
@@ -36,6 +39,7 @@ class LmCheck:
     sources: frozenset[str]  # guideline source IDs, to recognise a passage ID in text
     known_refs: frozenset[str]
     known_findings: frozenset[str]
+    wording: CaseWording | None = None  # what a sentence about this case may not say
 
     def _unresolved_citations(self, sentence: str) -> list[str]:
         named = [f"reg-x-{part}-{sub}.{letter}" for part, sub, letter in _SECTION.findall(sentence)]
@@ -51,11 +55,20 @@ class LmCheck:
     def problems(self, sentence: str, option: str | None = None) -> list[tuple[str, str]]:
         """``(kind, problem)`` for one sentence. ``option`` is the one an option reason is about."""
         found: list[tuple[str, str]] = []
+        if self.wording is not None:
+            found += self.wording.problems(sentence)
         for claim in option_claims(sentence, self.statuses, self.claims, option):
             found.append(
                 (
                     "unsupported option claim",
                     "says conditions are met for " + ", ".join(claim.options),
+                )
+            )
+        for claim in not_reached_claims(sentence, self.statuses, self.claims, self.label, option):
+            found.append(
+                (
+                    "wrong option status",
+                    "says not reached of an option the rules checked: " + ", ".join(claim.options),
                 )
             )
         if numbers_in(sentence) & self.scenario_only and self.label not in sentence.lower():

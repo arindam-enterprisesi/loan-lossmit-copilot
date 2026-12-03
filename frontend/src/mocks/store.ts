@@ -2,6 +2,8 @@
 // It mirrors the contract rules the screens depend on (409 on a stale version, 422 on a missing
 // reason, corrections keep original_value) so the UI is built against real behaviour. A page reload
 // resets it. It is replaced by the real API, never extended with business logic.
+import { holdingItems } from "@/lib/clock";
+import type { ComplianceClock, HoldOverrideRequest } from "@/lib/clock-types";
 import { ApiError } from "@/lib/api-error";
 import type { ChecklistResult } from "@/lib/completeness";
 import { DOCUMENT_TYPES, TYPE_REASON_MAX } from "@/lib/documents";
@@ -60,7 +62,7 @@ import {
   addCondition,
   decideCondition,
   overrideCondition,
-  recommendationAt,
+  recommendationAt, returnReview,
   rerunAgent,
   signOff,
   startRun,
@@ -73,6 +75,7 @@ import {
 import { buildGuidelineAnswer, getMockPassage, mockSources, type AskInput } from "./guidelines";
 import { ANGELA_CASE_ID, DANIEL_CASE_ID, mockCases, mockDocuments } from "./data";
 import type { CaseEvent, CaseEventRequest, Intake } from "@/lib/intake-types";
+import { buildClock, timingAction, type MockTimingAction } from "./clock";
 import { addEvent, buildIntake } from "./intake";
 import { applyBudgetAdjustment, applyConfirmation, buildAngelaHardship, hasHardshipSeed } from "./hardship";
 import { MOCK_PAGE_IMAGES, PAYSTUB_DOC_ID, seedExtractions } from "./extraction";
@@ -138,6 +141,8 @@ interface StoreState {
   pipelineLogs: Map<string, PipelineEvent[]>;
   /** The dates recorded on each case, earlier values included. */
   caseEvents: Map<string, CaseEvent[]>;
+  /** What a person did about timing items, by case. */
+  timingActions: Map<string, MockTimingAction[]>;
   /** Every event in the audit trail, oldest first. Only ever added to. */
   audit: MockAuditEvent[];
   counter: number;
@@ -167,6 +172,7 @@ function createState(): StoreState {
     drafts: new Map(),
     pipelineLogs: new Map(),
     caseEvents: new Map(),
+    timingActions: new Map(),
     audit: seedAudit(),
     counter: 0,
   };
@@ -367,6 +373,27 @@ export function recordCaseEventMock(caseId: string, request: CaseEventRequest, n
   return getIntakeMock(caseId);
 }
 
+/** GET .../compliance-clock: the sample items for the dates recorded on the case. */
+export function getComplianceClockMock(caseId: string, now: number = Date.now()): ComplianceClock {
+  requireLmCase(caseId);
+  return buildClock(caseId === ANGELA_CASE_ID, state.caseEvents.get(caseId) ?? [], state.timingActions.get(caseId) ?? [], iso(now).slice(0, 10));
+}
+
+function recordTiming(caseId: string, itemId: string, reason: string, now: number, override?: HoldOverrideRequest): ComplianceClock {
+  const added = timingAction(getComplianceClockMock(caseId, now), itemId, reason, iso(now), override);
+  state.timingActions.set(caseId, [...(state.timingActions.get(caseId) ?? []), added]);
+  const action = override ? "lm.timing_hold_overridden" : "lm.timing_dealt_with";
+  logAudit(caseId, action, "timing_item", { entityId: itemId, reason }, now);
+  logPipeline(caseId, pipelineEvent(action, "lm_specialist", action, now));
+  return getComplianceClockMock(caseId, now);
+}
+
+export const markTimingDealtWithMock = (caseId: string, itemId: string, reason: string, now: number = Date.now()): ComplianceClock =>
+  recordTiming(caseId, itemId, reason, now);
+
+export const overrideTimingHoldMock = (caseId: string, itemId: string, request: HoldOverrideRequest, now: number = Date.now()): ComplianceClock =>
+  recordTiming(caseId, itemId, request.reason, now, request);
+
 /** GET .../lm-pipeline: where the case stands. */
 export function getPipelineMock(caseId: string, now: number = Date.now()): Pipeline {
   requireLmCase(caseId);
@@ -419,7 +446,8 @@ function requireDraft(caseId: string, draftId: string) {
 function mockDraftView(draft: MockDraft & { caseId: string }, now: number): Draft {
   const job = getJobMock(draft.jobId, now);
   const outOfDate = draft.type !== "missing_document_request" && Boolean(state.copilot.get(copilotKey("lm", draft.caseId))?.outOfDate);
-  return draftView(draft, job, outOfDate);
+  const held = holdingItems(getComplianceClockMock(draft.caseId, now), "release", draft.type).length > 0;
+  return draftView(draft, job, outOfDate, held);
 }
 
 export function createDraftMock(caseId: string, type: DraftType, now: number = Date.now()): DraftAccepted {
@@ -1033,6 +1061,12 @@ export function addConditionMock(caseId: string, req: ConditionAddRequest, now: 
 }
 
 /** PUT .../latest/conditions/{id}/override: the statuses are recomputed. Returns the recommendation as it stands. */
+export function returnReviewMock(caseId: string, reason: string, now: number = Date.now()): LmRecommendation {
+  const run = copilotRun("lm", caseId);
+  returnReview(run, reason, now);
+  return recommendationAt(run, now);
+}
+
 export function overrideConditionMock(caseId: string, id: string, req: OverrideRequest, now: number = Date.now()): LmRecommendation {
   const run = copilotRun("lm", caseId);
   overrideCondition(run, id, req, now);

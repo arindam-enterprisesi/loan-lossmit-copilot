@@ -135,6 +135,41 @@ async def test_several_calls_in_one_turn_all_run_and_all_answer(prompts_dir: Pat
     assert [r.call_id for r in results] == ["a", "b"]  # each call gets its own answer
 
 
+# --- a tool the agent has to run ---------------------------------------------------------------
+
+
+async def test_an_agent_that_stops_without_the_required_tool_is_reminded_once(
+    prompts_dir: Path,
+) -> None:
+    adapter = FakeAdapter([answers("Ready."), asks(count_call("loan")), answers("Done.")])
+
+    result = await loop(
+        adapter, prompts_dir, require_tool="count_characters", reminder={"word": "reminded"}
+    )
+
+    assert [e.call.name for e in result.executed] == ["count_characters"]
+    assert result.steps == 3 and result.text == "Done."
+    assert "reminded" in adapter.requests[1].messages[0].content
+
+
+async def test_the_reminder_is_given_once_and_never_past_the_budget(prompts_dir: Path) -> None:
+    twice = FakeAdapter([answers("Ready."), answers("Still ready.")])
+    result = await loop(twice, prompts_dir, require_tool="count_characters", reminder={})
+    assert result.steps == 2 and result.executed == []
+
+    one = FakeAdapter([answers("Ready.")])
+    result = await loop(one, prompts_dir, require_tool="count_characters", reminder={}, max_steps=1)
+    assert result.steps == 1 and not result.exhausted
+
+
+async def test_no_reminder_once_the_required_tool_has_run(prompts_dir: Path) -> None:
+    adapter = FakeAdapter([asks(count_call("loan")), answers()])
+
+    result = await loop(adapter, prompts_dir, require_tool="count_characters", reminder={})
+
+    assert result.steps == 2
+
+
 # --- budgets and guards ------------------------------------------------------------------------
 
 

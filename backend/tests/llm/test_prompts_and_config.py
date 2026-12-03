@@ -79,10 +79,10 @@ def test_repo_prompts_and_config_load() -> None:
     ("prompt_id", "variables"),
     [
         ("lm-supervisor@1", {"items", "notes", "round"}),
-        ("lm-guide-researcher@1", {"skills", "task", "items", "tool_results", "phase"}),
+        ("lm-guide-researcher@3", {"skills", "task", "items", "tool_results", "phase"}),
         ("regulation-researcher@1", {"skills", "task", "items", "tool_results", "phase"}),
-        ("lm-whatif-analyst@1", {"skills", "task", "items", "tool_results", "phase"}),
-        ("lm-writer@2", {"case", "dossier", "waterfall", "hardship", "guidance", "fixes"}),
+        ("lm-whatif-analyst@4", {"skills", "task", "items", "tool_results", "phase"}),
+        ("lm-writer@5", {"case", "dossier", "waterfall", "hardship", "guidance", "fixes"}),
         ("lm-critic@1", {"evidence", "code_checks", "draft", "tool_results", "phase"}),
         ("comms-drafter@1", {"skills", "draft_type", "audience", "sections", "facts", "fixes"}),
     ],

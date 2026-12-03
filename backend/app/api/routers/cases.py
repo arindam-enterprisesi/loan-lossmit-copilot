@@ -11,7 +11,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_roles,
+)
 from app.api.errors import forbidden
 from app.api.schemas.cases import CaseCreate, CaseList, CaseOut, CaseProfile
 from app.db.enums import Pillar, Role
@@ -56,6 +62,9 @@ async def get_case(case_id: CaseIdPath, user: User, session: Session) -> CaseOut
 async def put_case_profile(
     case_id: CaseIdPath, body: CaseProfile, user: User, session: Session
 ) -> CaseProfile:
+    if await case_service.get_case(session, user.role, case_id) is None:
+        raise case_not_found()
+    await require_may_change(session, case_id, user)
     view = await case_service.set_profile(
         session,
         user,

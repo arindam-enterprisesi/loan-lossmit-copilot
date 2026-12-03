@@ -16,7 +16,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_roles,
+)
 from app.api.errors import ApiError
 from app.api.schemas.completeness import (
     CompletenessResultOut,
@@ -56,6 +62,7 @@ async def run_completeness(
 ) -> CompletenessResultOut:
     """Check the case's documents against the checklist. Code decides every status."""
     case = await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         view = await completeness_runs.run_completeness(session, user, case, body.checklist_id, cfg)
     except completeness_runs.CompletenessError as exc:
@@ -89,6 +96,7 @@ async def override_completeness_item(
 ) -> CompletenessResultOut:
     """Override an item with a written reason (it counts as satisfied), or clear the override."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         view = await completeness_runs.set_override(
             session, user, case_id, item_id, action=body.action, reason=body.reason

@@ -627,10 +627,32 @@ async def load_states(
     return states
 
 
+_SECOND_REVIEW = {
+    "awaiting_second": "A second reviewer must read the report and record their review.",
+    "returned": "The second reviewer returned the report. Deal with the reason and record your "
+    "review again.",
+}
+
+
 def next_action(
-    states: Sequence[StageState], *, job_active: bool = False, report_signed_off: bool = False
+    states: Sequence[StageState],
+    *,
+    job_active: bool = False,
+    report_signed_off: bool = False,
+    timing_notes: Sequence[str] = (),
+    review_state: str | None = None,
 ) -> NextAction:
-    """The next thing to happen: what the first stage that is not done needs."""
+    """The next thing to happen: what the first stage that is not done needs, followed by the
+    compliance clock's alerts and held steps (``timing_runs.notes``)."""
+    found = _next_action(states, job_active=job_active, report_signed_off=report_signed_off)
+    if found.kind == "review" and review_state in _SECOND_REVIEW:
+        found = NextAction("review", _SECOND_REVIEW[review_state])
+    return NextAction(found.kind, " ".join([found.message, *timing_notes]))
+
+
+def _next_action(
+    states: Sequence[StageState], *, job_active: bool, report_signed_off: bool
+) -> NextAction:
     if job_active:
         return NextAction("none", "The pipeline is running.")
     first = next((s for s in states if s.status != "done"), None)

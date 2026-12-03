@@ -25,6 +25,7 @@ import type {
   OverrideRequest,
   ReportScenario,
   ReportStatus,
+  Review,
   RuleSet,
   RunLogAgent,
   RunLogEntry,
@@ -393,13 +394,46 @@ export function signOff(run: CopilotRun, note: string | undefined, now: number):
     note: trimmed || null,
     statement: SIGN_OFF_STATEMENT,
   };
+  // The mock has one signed-in person, so the second review, which needs another, is never theirs to record.
+  if (run.kind === "lm" && reviewOf(run).state === "awaiting_second") throw new ApiError(409, SAME_REVIEWER);
   run.signOffs.push(entry);
-  run.reportStatus = "signed_off";
+  run.reportStatus = run.kind === "lm" && reviewOf(run).state === "awaiting_second" ? "in_review" : "signed_off";
   return {
     sign_off: structuredClone(entry),
-    report_status: "signed_off",
+    report_status: run.reportStatus,
     pending_conditions: run.conditions.filter((c) => c.decision === "pending").length,
   };
+}
+
+const SAME_REVIEWER = "The second review must be recorded by a different person.";
+const HOME_KEEPING = ["repayment_plan", "forbearance", "payment_deferral", "loan_modification"];
+
+/** Whether a second review is needed and where it stands, as the backend works it out. */
+export function reviewOf(run: CopilotRun): Review {
+  const reasons: string[] = [];
+  if (run.options.some((o) => o.overridden)) reasons.push("A rule condition was overridden.");
+  if (run.options.length > 0 && !run.options.some((o) => HOME_KEEPING.includes(o.option) && o.status === "met")) {
+    reasons.push("No option that keeps the borrower in the home has its conditions met.");
+  }
+  const records = run.signOffs.map((s) => ({
+    stage: "first" as const,
+    outcome: "reviewed" as const,
+    by: s.signed_by,
+    at: s.signed_at,
+    note: s.note,
+    current: !run.outOfDate && s.report_version === run.reportVersion,
+  }));
+  const reviewed = records.some((r) => r.current);
+  const state = !reviewed ? "not_reviewed" : reasons.length > 0 ? "awaiting_second" : "reviewed";
+  return { state, second_required: reasons.length > 0, reasons, records };
+}
+
+/** A return is the second reviewer's. The mock's one person is the first, so it is always refused. */
+export function returnReview(run: CopilotRun, reason: string, now: number): void {
+  requireReport(run, now);
+  if (!reasonOf(reason)) throw new ApiError(422, "A reason is required.");
+  if (reviewOf(run).state !== "awaiting_second") throw new ApiError(409, "No second review is waiting to be recorded.");
+  throw new ApiError(409, SAME_REVIEWER);
 }
 
 // ---- Loss mitigation: Angela Whitfield -------------------------------------------------------------
@@ -748,5 +782,6 @@ export function recommendationAt(run: CopilotRun, now: number): LmRecommendation
         },
     agent_runs,
     sign_offs: run.signOffs.map((s) => (run.outOfDate ? { ...s, current: false } : { ...s })),
+    review: reviewOf(run),
   };
 }
