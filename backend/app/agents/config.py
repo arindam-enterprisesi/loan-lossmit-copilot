@@ -76,6 +76,10 @@ class GraphSettings(BaseModel):
     research_rounds: int = Field(ge=1, le=3)  # the Supervisor's plan, then at most this many in all
     max_research_tasks: int = Field(ge=1, le=12)  # sub-agent tasks in one round
     research_concurrency: int = Field(ge=1, le=8)  # sub-agents running at once
+    # The same for the loss mitigation recommendation. Off, its Researcher asks about the reached
+    # options' rule passages and the configured Regulation X topics, with no Supervisor.
+    agentic_lm: bool
+    max_lm_research_tasks: int = Field(ge=1, le=12)  # sub-agent tasks in one round
 
 
 class InputsSettings(BaseModel):

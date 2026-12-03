@@ -24,7 +24,8 @@ Adds `lm_pipeline` and `lm_communication`.
 
 ### `config_versions.kind` (CHECK)
 Adds `pipeline_settings`, for the pipeline, timing, communications and skill settings files
-(FR-054). Templates use the existing `templates` kind.
+(FR-054). Templates use the existing `templates` kind. The same value is added to the kind check of
+`analysis_run_config_versions`.
 
 ### `case_stage_records` (new)
 | Column | Type | Notes |
@@ -33,8 +34,9 @@ Adds `pipeline_settings`, for the pipeline, timing, communications and skill set
 | stage | enum | `intake`, `documents`, `hardship_reading`, `budget`, `confirmation`, `rules`, `research`, `report` |
 | outcome | enum | `done`, `waiting`, `blocked`, `failed` |
 | input_fingerprint | char(64) | see research R4 |
-| output_run_id | FK `analysis_runs`, null | the auditable output (FR-007) |
-| detail | jsonb | reason codes and IDs only, never document text |
+| output_run_id | FK `analysis_runs`, null | the auditable output (FR-007) when it is a run |
+| detail | jsonb | reason codes and IDs only, never document text; an output that is not a run (loan record, hardship profile, report) is `output: {type, id}` |
+| seq | bigint identity | write order, so "newest" is certain within one transaction |
 | created_by | FK `users`, null | null for the system |
 
 Current stage status, computed and never stored: `not_started`, `running`, `done`, `out_of_date`,

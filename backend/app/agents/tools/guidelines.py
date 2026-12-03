@@ -48,7 +48,23 @@ def _mode(record: SearchRecord) -> str:
     return f"{record.mode}: {record.reason}" if record.reason else record.mode
 
 
+def _may_search(ctx: ToolContext, source_set: str) -> None:
+    if ctx.sources is not None and source_set not in ctx.sources:
+        raise ToolError(
+            f"this agent may not search {source_set!r}; use source_set "
+            + " or ".join(repr(s) for s in sorted(ctx.sources))
+        )
+
+
+def _may_open(ctx: ToolContext, passage_id: str) -> None:
+    if ctx.sources is None:
+        return
+    if not any(passage_id in ctx.store.allowed(s) for s in ctx.sources):
+        raise ToolError("this agent may not open that passage; use an ID from a search result")
+
+
 async def search_passages(ctx: ToolContext, args: SearchPassagesArgs) -> ToolOutput:
+    _may_search(ctx, args.source_set)
     searched = await ctx.store.retrieve(args.query, args.source_set, args.top_k)
     hits = searched.hits
     if not hits:
@@ -104,6 +120,7 @@ async def get_passage(ctx: ToolContext, args: GetPassageArgs) -> ToolOutput:
     found = ctx.store.passage(args.passage_id)
     if found is None:
         raise ToolError("no passage with that ID; use an ID from a search result")
+    _may_open(ctx, found.id)
     ctx.retrieved.add(found.id)
     header = clean_text(f"[{found.id}] {found.source_title}: {found.heading} | {found.label}")
     return ToolOutput(

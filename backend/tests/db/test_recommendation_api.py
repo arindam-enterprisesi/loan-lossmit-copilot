@@ -445,6 +445,7 @@ async def test_with_no_documents_each_condition_says_what_it_needs_and_there_is_
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await seed_hardship_profile(session, ANGELA)
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
 
     body = await evaluate(docs_client, session_factory)
 
@@ -452,7 +453,7 @@ async def test_with_no_documents_each_condition_says_what_it_needs_and_there_is_
     assert surplus["status"] == "not_evaluable"
     assert surplus["note"] == "Needs the hardship budget's monthly surplus or deficit."
     assert body["lender_view"] is None
-    assert condition(body, "payment_deferral.months_delinquent")["status"] == "not_evaluable"
+    assert condition(body, "loan_modification.target_payment")["status"] == "not_evaluable"
     assert statuses(body)["loan_modification"] != "met"
 
 
@@ -461,6 +462,8 @@ async def test_with_no_letter_read_the_judgements_are_not_evaluable(
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
+
     body = await evaluate(docs_client, session_factory)
 
     assert condition(body, "forbearance.hardship_temporary")["status"] == "not_evaluable"
@@ -495,6 +498,7 @@ async def test_a_worker_that_fails_marks_the_job_failed_and_stores_no_run_and_no
         raise RuntimeError("Angela Whitfield 5,160.00 PINEBROOK")
 
     monkeypatch.setattr(recommendation_runs, "gather_inputs", broken)
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
     response = await start(docs_client)
     await run_recommendation_rules(
         {"session_factory": session_factory},
@@ -514,6 +518,7 @@ async def test_a_worker_that_fails_marks_the_job_failed_and_stores_no_run_and_no
 async def test_a_queue_that_is_down_is_a_503_and_the_job_is_marked_failed(
     docs_client: httpx.AsyncClient, session: AsyncSession, fake_queue: FakeQueue
 ) -> None:
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
     fake_queue.fail = True
 
     response = await start(docs_client)

@@ -6,7 +6,7 @@ cannot see a Pillar 2 case (404) and the administrator, who maintains the rule s
 decisions, gets 403. ``POST`` applies the rule set in code, then the agents (``app.agents.lm``)
 write the report on the same run; re-running one agent writes its next version.
 
-The contract has no entries for these yet; ``docs/contract-proposal-d4.md`` has the YAML.
+A person may leave notes on parts of the report; a note never changes the report's text.
 """
 
 from __future__ import annotations
@@ -19,9 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.jobs import NothingToRerunError, start_agents
 from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
-from app.api.errors import ApiError
+from app.api.errors import ApiError, forbidden
 from app.api.schemas.jobs import JobOut
 from app.api.schemas.reports import (
+    AnnotationIn,
     LmRecommendationOut,
     OverrideIn,
     RecommendationRunAccepted,
@@ -68,7 +69,10 @@ async def run_lm_recommendation(
     overrides carry to the new result with the system's own status beside them."""
     await _visible(session, user, case_id)
     try:
+        await recommendation_runs.rule_set_for_case(session, case_id)  # before anything is queued
         job = await recommendation_runs.start_recommendation(session, queue, user, case_id)
+    except recommendation_runs.RuleSetError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
     except UploadFailedError as exc:
         raise ApiError(503, exc.kind, exc.message) from None
     return RecommendationRunAccepted(job=JobOut.model_validate(job))
@@ -133,6 +137,32 @@ async def override_condition(
             condition_id,
             status=WaterfallStatus(body.status),
             reason=body.reason,
+        )
+    except review_conditions.ReviewError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
+    return recommendation_from_view(view)
+
+
+@router.post(
+    "/latest/annotations",
+    status_code=201,
+    response_model=LmRecommendationOut,
+    operation_id="addLmAnnotation",
+    dependencies=[Reader],
+)
+async def add_annotation(
+    case_id: CaseIdPath, body: AnnotationIn, user: User, session: Session
+) -> LmRecommendationOut:
+    """Leave a note on one part of the newest report. Notes are only added; the report's text is
+    never changed."""
+    await _visible(
+        session, user, case_id
+    )  # a case the caller cannot see is a 404, whatever the role
+    if user.role is not Role.LM_SPECIALIST:
+        raise forbidden()
+    try:
+        view = await review_conditions.add_annotation(
+            session, user, case_id, section=body.section, text=body.text
         )
     except review_conditions.ReviewError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from None

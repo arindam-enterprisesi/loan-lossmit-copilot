@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { SELECT_CLASS } from "@/components/documents/select-class";
-import { AgentSteps } from "@/components/copilot/agent-steps";
+import { AgentSteps, RunLog } from "@/components/copilot/agent-steps";
 import { ReportNotices } from "@/components/copilot/report-notices";
 import { SignOffBar } from "@/components/copilot/sign-off-bar";
 import { PassagePanel } from "@/components/guidelines/passage-panel";
@@ -10,14 +10,17 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorNotice } from "@/components/shared/error-notice";
 import { CardsSkeleton } from "@/components/shared/skeletons";
 import { Button } from "@/components/ui/button";
-import { addLmAnnotation, getLatestLmRecommendation, overrideLmCondition, rerunLmAgent, runLmRecommendation, signOffLm } from "@/lib/api";
+import { addLmAnnotation, getLatestLmRecommendation, overrideLmCondition, rerunLmAgent, runLmRecommendation, signOffLm, startPipeline } from "@/lib/api";
 import type { AnnotationSection, OverrideRequest, SignOffResult } from "@/lib/copilot-types";
 import { notesFor } from "@/lib/copilot";
 import { formatDate } from "@/lib/format";
 import type { Case } from "@/lib/types";
 import { useAgentRun } from "@/lib/use-agent-run";
+import { useJobPoll } from "@/lib/use-job";
 import { RunProgress } from "@/components/copilot/run-progress";
 import { LenderView } from "./lender-view";
+import { OutOfDateNotice } from "./out-of-date-notice";
+import { GuidelineReferences, Removals, ReportOptions, Scenarios } from "./report-parts";
 import { RuleSetBanner } from "./rule-set-banner";
 import { SectionNotes } from "./section-notes";
 import { Waterfall } from "./waterfall";
@@ -62,6 +65,29 @@ export function RecommendationWorkspace({ cases }: RecommendationWorkspaceProps)
   const selectedCase = cases.find((c) => c.id === caseId);
   const report = data?.report ?? null;
   const anyOverride = data?.waterfall.some((o) => o.overridden) ?? false;
+  const outOfDate = Boolean(report && data?.report_out_of_date);
+
+  // "Run research and report again" is a pipeline run: it is followed here, then the result is loaded again.
+  const [again, setAgain] = useState<{ caseId: string; jobId: string | null } | null>(null);
+  const running = again !== null && again.caseId === caseId;
+  useJobPoll(running ? again.jobId : null, (ended) => {
+    setAgain(null);
+    void run.reload().then(() => {
+      if (ended.status === "failed") run.setError({ message: ended.error ?? "The pipeline did not finish.", retry: () => void onRunAgain() });
+    });
+  });
+  const onRunAgain = async () => {
+    if (!caseId) return;
+    setAgain({ caseId, jobId: null });
+    run.setError(null);
+    try {
+      const job = await startPipeline(caseId);
+      setAgain({ caseId, jobId: job.id });
+    } catch (e) {
+      setAgain(null);
+      run.setError({ message: e instanceof Error ? e.message : "Could not start the pipeline.", retry: () => void onRunAgain() });
+    }
+  };
 
   // The backend recomputes every option's status and answers with the recommendation as it now stands.
   const onOverride = async (conditionId: string, req: OverrideRequest) => {
@@ -129,12 +155,15 @@ export function RecommendationWorkspace({ cases }: RecommendationWorkspaceProps)
               Agents
             </h2>
             <AgentSteps runs={data?.agent_runs ?? []} onRerun={run.rerun} />
+            <RunLog entries={data?.run_log ?? []} onRerun={run.rerun} />
           </section>
 
           {!report || !data ? (
             <EmptyState title="Writing the report">The report appears here when the agents are done.</EmptyState>
           ) : (
             <>
+              {outOfDate ? <OutOfDateNotice running={running} onRunAgain={() => void onRunAgain()} /> : null}
+
               <section aria-labelledby="report-heading" className="space-y-4">
                 <h2 id="report-heading" className="text-lg">
                   Report
@@ -160,13 +189,23 @@ export function RecommendationWorkspace({ cases }: RecommendationWorkspaceProps)
                     {notes("borrower_situation")}
                   </section>
                 ) : null}
+                <ReportOptions options={report.sections.options} onOpenPassage={setPassageId} notes={notes("options")} />
+                <Scenarios scenarios={report.sections.scenarios} />
                 <BulletSection id="missing-heading" title="Missing information" items={report.sections.missing_information} notes={notes("missing_information")} />
                 <BulletSection id="compliance-heading" title="Compliance points" items={report.sections.compliance_points} notes={notes("compliance_points")} />
                 <BulletSection id="review-heading" title="Items for human review" items={report.sections.items_for_human_review} notes={notes("items_for_human_review")} />
+                <BulletSection id="facts-heading" title="Facts to check" items={report.sections.facts_to_check} />
+                <GuidelineReferences references={report.sections.guideline_references} onOpenPassage={setPassageId} />
+                <Removals removals={data.removals} />
                 {report.sections.note ? <p className="text-xs text-muted-foreground">{report.sections.note}</p> : null}
               </section>
 
-              <SignOffBar signOffs={data.sign_offs} reportStatus={report.status} onSignOff={onSignOff} />
+              <SignOffBar
+                signOffs={data.sign_offs}
+                reportStatus={report.status}
+                blocked={outOfDate ? "The report is out of date. Run research and report again, then record your review." : undefined}
+                onSignOff={onSignOff}
+              />
             </>
           )}
         </>

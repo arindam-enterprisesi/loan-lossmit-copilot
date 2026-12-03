@@ -21,11 +21,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.jobs import queue_resume
 from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
 from app.api.errors import ApiError
 from app.api.schemas.hardship import (
     BudgetAdjustIn,
     ConfirmationsIn,
+    ConfirmationsOut,
     HardshipAssessmentOut,
     HardshipRunAccepted,
     assessment_from_view,
@@ -34,7 +36,7 @@ from app.api.schemas.jobs import JobOut
 from app.db.enums import Role
 from app.db.session import get_session
 from app.prompts.schemas.hardship import HardshipConfig
-from app.services import budget_runs, hardship, hardship_runs
+from app.services import budget_runs, case_pipeline, hardship, hardship_runs
 from app.services import cases as case_service
 from app.services.documents import UploadFailedError
 from app.services.queue import JobQueue, get_queue
@@ -99,15 +101,21 @@ async def get_latest_hardship_assessment(
 
 @router.put(
     "/latest/confirmations",
-    response_model=HardshipAssessmentOut,
+    response_model=ConfirmationsOut,
     operation_id="confirmHardshipItems",
     dependencies=[Reviewer],
 )
 async def confirm_hardship_items(
-    case_id: CaseIdPath, body: ConfirmationsIn, user: User, session: Session, config: Config
-) -> HardshipAssessmentOut:
+    case_id: CaseIdPath,
+    body: ConfirmationsIn,
+    user: User,
+    session: Session,
+    config: Config,
+    queue: Queue,
+) -> ConfirmationsOut:
     """Confirm the reading's reason, onset, duration or intent, or correct it with a reason. The
-    value as read stays beside the confirmation (labelled "reviewer-confirmed")."""
+    value as read stays beside the confirmation (labelled "reviewer-confirmed"). When all four are
+    confirmed and a pipeline pass is waiting for them, the pass is resumed (``resumed_job``)."""
     await _visible(session, user, case_id)
     given = {
         item: hardship.ItemConfirmation(sent.value, sent.reason)
@@ -118,7 +126,21 @@ async def confirm_hardship_items(
         view = await hardship.confirm_items(session, user, case_id, given, config=config)
     except hardship.HardshipError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from None
-    return assessment_from_view(view, config, await budget_runs.load_view(session, view.run))
+    resumed = None
+    waiting = await case_pipeline.paused_pass(session, case_id)
+    if waiting is not None and case_pipeline.all_confirmed(view):
+        try:
+            resumed = JobOut.model_validate(await queue_resume(session, queue, user, case_id))
+        except UploadFailedError as exc:
+            raise ApiError(
+                503,
+                exc.kind,
+                "Your confirmations were saved, but the pipeline could not be resumed. "
+                "Start it again from the pipeline screen.",
+            ) from None
+        view = await hardship_runs.latest(session, case_id) or view
+    assessment = assessment_from_view(view, config, await budget_runs.load_view(session, view.run))
+    return ConfirmationsOut(**assessment.model_dump(), resumed_job=resumed)
 
 
 @router.patch(

@@ -72,7 +72,7 @@ async def test_the_tables_have_the_schema_docs_columns(conn: AsyncConnection) ->
         "sign_offs": "id report_id case_id report_version signed_by role signed_at note created_at",
         "agent_runs": (
             "id run_id case_id agent attempt status provider model prompt_id output error "
-            "input_tokens output_tokens started_at finished_at created_at"
+            "input_tokens output_tokens started_at finished_at created_at skills"
         ),
         "waterfall_results": (
             "id run_id rule_set_version order_no option status original_status conditions "

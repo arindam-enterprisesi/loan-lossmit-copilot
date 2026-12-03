@@ -19,13 +19,16 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.agents.prerequisites import case_lock, case_lock_key
+from app.db.demo.loan_record import seed_loan_record
 from app.db.enums import Role
 from app.db.seed import case_id, seed
+from app.services.case_lock import case_lock, case_lock_key
 from tests.db.conftest import FakeQueue, auth_headers
+from tests.db.test_hardship_budget_api import DATA
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
+ANGELA_LOAN = DATA["loan_record"]
 UW = f"/api/v1/cases/{DANIEL}/underwriting-report"
 RERUN = f"{UW}/latest/agents/critic/rerun"
 
@@ -144,8 +147,9 @@ async def test_the_window_is_a_setting_and_a_crashed_worker_blocks_a_case_only_t
 
 
 async def test_a_run_on_another_case_is_not_blocked(
-    client: httpx.AsyncClient, queue: FakeQueue
+    client: httpx.AsyncClient, queue: FakeQueue, session: AsyncSession
 ) -> None:
+    await seed_loan_record(session, ANGELA, ANGELA_LOAN)
     daniel = await start(client)
     angela = await start(client, f"/api/v1/cases/{ANGELA}/lm-recommendation", Role.LM_SPECIALIST)
 

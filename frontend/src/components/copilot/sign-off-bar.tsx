@@ -13,6 +13,8 @@ interface SignOffBarProps {
   reportStatus: ReportStatus;
   /** Underwriting only: suggested conditions nobody has reviewed. The sign-off waits until each has a decision (Feature Design 6.2). */
   undecided?: number;
+  /** Why a sign-off cannot be recorded now, in a sentence. The button waits. */
+  blocked?: string;
   onSignOff: (note: string) => Promise<SignOffResult>;
 }
 
@@ -27,7 +29,7 @@ export const REPORT_STATUS_LABEL: Record<ReportStatus, string> = {
  * report. It is never a decision about the loan. A change made after a sign-off puts the report back
  * in review and keeps the earlier sign-off, so the bar says so and allows another.
  */
-export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }: SignOffBarProps) {
+export function SignOffBar({ signOffs, reportStatus, undecided = 0, blocked, onSignOff }: SignOffBarProps) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +50,7 @@ export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }:
     }
   };
 
-  const changedSince = reportStatus === "in_review" && signOffs.length > 0;
+  const changedSince = !blocked && reportStatus === "in_review" && signOffs.length > 0;
   const blockedId = `${noteId}-blocked`;
   // The most recent sign-off, whichever order the backend lists them in.
   const latestSignOff = signOffs.reduce<SignOff | null>((best, s) => (!best || s.signed_at > best.signed_at ? s : best), null);
@@ -72,6 +74,11 @@ export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }:
         <p id={blockedId} role="note" className="rounded-lg border border-gold/50 bg-gold/10 px-3 py-2 text-sm text-navy">
           {undecided === 1 ? "1 suggested condition has" : `${undecided} suggested conditions have`} not been reviewed. Accept, edit or reject
           {undecided === 1 ? " it" : " each one"} to sign off.
+        </p>
+      ) : null}
+      {blocked ? (
+        <p id={blockedId} role="note" className="rounded-lg border border-gold/50 bg-gold/10 px-3 py-2 text-sm text-navy">
+          {blocked}
         </p>
       ) : null}
       {signedNow && latestSignOff ? (
@@ -102,7 +109,7 @@ export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }:
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={submit} disabled={busy || undecided > 0} aria-describedby={undecided > 0 ? blockedId : undefined}>
+        <Button onClick={submit} disabled={busy || undecided > 0 || Boolean(blocked)} aria-describedby={undecided > 0 || blocked ? blockedId : undefined}>
           Sign off review
         </Button>
         {recorded ? (
@@ -124,6 +131,7 @@ export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }:
             {signOffs.map((s) => (
               <li key={s.id}>
                 {s.signed_by} · {formatDate(s.signed_at)} · version {s.report_version}
+                {s.current === false ? " · on earlier inputs" : ""}
                 {s.note ? ` · ${s.note}` : ""}
               </li>
             ))}

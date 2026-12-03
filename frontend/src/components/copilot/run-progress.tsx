@@ -8,6 +8,10 @@ interface RunProgressProps {
   hasPreviousReport: boolean;
   /** The last attempt to ask about the job failed (the run itself may be fine). */
   askFailed?: boolean;
+  /** The step in words, when this is not a report run. */
+  label?: string;
+  /** What to expect meanwhile, when this is not a report run. */
+  note?: string;
 }
 
 /**
@@ -15,9 +19,9 @@ interface RunProgressProps {
  * written the screen still shows the previous one (or a seeded sample), so this says so, and says it is
  * running, because otherwise nothing on the page changes for minutes.
  */
-export function RunProgress({ job, hasPreviousReport, askFailed = false }: RunProgressProps) {
+export function RunProgress({ job, hasPreviousReport, askFailed = false, label: given, note }: RunProgressProps) {
   const percent = progressPercent(job?.progress);
-  const label = jobStageLabel(job?.stage, job?.status);
+  const label = given ?? jobStageLabel(job?.stage, job?.status);
   return (
     <section aria-label="Run progress" data-testid="run-progress" className="space-y-2 rounded-xl border bg-card p-4">
       <div className="flex items-baseline justify-between gap-3">
@@ -37,9 +41,10 @@ export function RunProgress({ job, hasPreviousReport, askFailed = false }: RunPr
         <div className="h-full rounded-full bg-navy transition-all" style={{ width: `${percent}%` }} />
       </div>
       <p className="text-xs text-muted-foreground">
-        {hasPreviousReport
-          ? "A new report is being written. The report below is the previous one; the new one replaces it when the run finishes. A run takes a few minutes."
-          : "The report appears here when the run finishes. A run takes a few minutes."}
+        {note ??
+          (hasPreviousReport
+            ? "A new report is being written. The report below is the previous one; the new one replaces it when the run finishes. A run takes a few minutes."
+            : "The report appears here when the run finishes. A run takes a few minutes.")}
       </p>
       {askFailed ? <p className="text-xs text-muted-foreground">Could not check the progress just now; still trying.</p> : null}
     </section>

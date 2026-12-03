@@ -23,6 +23,7 @@ from app.db.models import (
     Finding,
     LenderView,
     Report,
+    ReportAnnotation,
     ReviewCondition,
     SignOff,
     WaterfallResult,
@@ -32,10 +33,12 @@ from app.db.models import (
 WORKFLOW_ORDER = (
     AgentRunName.SUPERVISOR,
     AgentRunName.GUIDELINE_RESEARCHER,
+    AgentRunName.REGULATION_RESEARCHER,
     AgentRunName.WHATIF_ANALYST,
     AgentRunName.RESEARCHER,
     AgentRunName.WRITER,
     AgentRunName.CRITIC,
+    AgentRunName.COMMUNICATIONS_DRAFTER,
 )
 
 
@@ -56,7 +59,11 @@ class WaterfallView:
     options: list[WaterfallResult]
     lender_view: LenderView | None
     calculations: dict[uuid.UUID, Calculation]
+    # The run's newest report, or else the newest one of an earlier run, marked out of date.
     report: ReportView | None
+    report_out_of_date: bool = False
+    # People's notes on the report shown, oldest first.
+    annotations: list[ReportAnnotation] = field(default_factory=list)
 
 
 async def latest_report(
@@ -190,13 +197,28 @@ async def load_waterfall_view(session: AsyncSession, run: AnalysisRun) -> Waterf
             .all()
         )
         calcs = {c.id: c for c in rows}
+    from app.services import case_stages  # it reads the waterfall through this module
+
     report = await session.scalar(
         sa.select(Report).where(Report.run_id == run.id).order_by(Report.version.desc()).limit(1)
-    )
+    ) or await latest_report(session, run.case_id, ReportKind.LM_RECOMMENDATION)
     return WaterfallView(
         run=run,
         options=list(options),
         lender_view=lender,
         calculations=calcs,
         report=await load_report_view(session, report) if report else None,
+        report_out_of_date=bool(
+            report and await case_stages.report_is_out_of_date(session, report)
+        ),
+        annotations=await _annotations(session, report) if report else [],
     )
+
+
+async def _annotations(session: AsyncSession, report: Report) -> list[ReportAnnotation]:
+    rows = await session.execute(
+        sa.select(ReportAnnotation)
+        .where(ReportAnnotation.report_id == report.id)
+        .order_by(ReportAnnotation.created_at, ReportAnnotation.id)
+    )
+    return list(rows.scalars())

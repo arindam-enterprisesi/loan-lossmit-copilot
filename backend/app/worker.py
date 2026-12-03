@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 from arq.connections import RedisSettings
 
-from app.agents.jobs import run_agents_job
+from app.agents.jobs import run_agents_job, run_draft_job, run_pipeline_job_lm
 from app.db.session import get_sessionmaker
 from app.rag import meaning
 from app.services.asset_runs import run_asset_job
@@ -136,6 +136,32 @@ async def run_agents(
     )
 
 
+async def run_lm_pipeline(ctx: dict[str, Any], job_id: str, user_id: str) -> None:
+    """Run a loss mitigation case's pipeline until it pauses for a person or ends."""
+    await run_pipeline_job_lm(
+        ctx.get("session_factory") or get_sessionmaker(),
+        uuid.UUID(job_id),
+        uuid.UUID(user_id),
+        reader=ctx.get("hardship_reader"),
+        labeller=ctx.get("labeller"),
+        gateway=ctx.get("gateway"),
+    )
+
+
+async def run_lm_draft(
+    ctx: dict[str, Any], job_id: str, user_id: str, draft_id: str, section_id: str | None = None
+) -> None:
+    """Write a case communication, or one of its sections again. Nothing is sent anywhere."""
+    await run_draft_job(
+        ctx.get("session_factory") or get_sessionmaker(),
+        uuid.UUID(job_id),
+        uuid.UUID(user_id),
+        uuid.UUID(draft_id),
+        section_id,
+        gateway=ctx.get("gateway"),
+    )
+
+
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [
         ping,
@@ -146,6 +172,8 @@ class WorkerSettings:
         run_recommendation_rules,
         run_credit_analysis,
         run_agents,
+        run_lm_pipeline,
+        run_lm_draft,
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

@@ -1,4 +1,4 @@
-"""The seed script: three demo users (one per role) and two empty cases."""
+"""The seed script: the demo users (a user per role and a second reviewer) and two empty cases."""
 
 from __future__ import annotations
 
@@ -15,17 +15,22 @@ from app.services.security import verify_password
 PASSWORD = "demo-pass"
 
 
-async def test_creates_one_user_per_role(session: AsyncSession) -> None:
+async def test_creates_the_demo_users(session: AsyncSession) -> None:
     result = await seed(session, PASSWORD)
-    assert (result.users_created, result.cases_created) == (3, 2)
+    assert (result.users_created, result.cases_created) == (4, 2)
 
     users = (await session.execute(sa.select(User).order_by(User.username))).scalars().all()
     assert {u.username: u.role for u in users} == {
         "admin": Role.ADMIN,
+        "lm_reviewer": Role.LM_SPECIALIST,
         "lm_specialist": Role.LM_SPECIALIST,
         "underwriter": Role.UNDERWRITER,
     }
-    assert sorted(u.role for u in users) == sorted(Role)
+    assert {u.role for u in users} == set(Role)
+    reviewer = next(u for u in users if u.username == "lm_reviewer")
+    assert reviewer.name == "Demo Loss Mitigation Reviewer" and reviewer.id == user_id(
+        "lm_reviewer"
+    )
     for u in users:
         assert verify_password(PASSWORD, u.password_hash)
         assert PASSWORD not in u.password_hash

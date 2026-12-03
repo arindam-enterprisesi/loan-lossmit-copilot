@@ -10,6 +10,10 @@ the agents run in the worker's event loop. The saver uses the session it is give
 state is saved in the same transaction as the run it belongs to; call the graph with
 ``durability="sync"`` so a checkpoint is written before the next step starts using that session.
 A lock keeps the saver's own statements from overlapping.
+
+With ``commit`` (loss mitigation) the saver also commits after each store, so a step's own rows and
+the checkpoint that says it finished are kept even when the job fails later, and resume has
+somewhere to carry on from. Without it a failed job rolls both back.
 """
 
 from __future__ import annotations
@@ -48,9 +52,12 @@ def _json_safe(value: Any) -> dict[str, Any]:
 
 
 class PgCheckpointSaver(BaseCheckpointSaver[str]):
-    def __init__(self, session: AsyncSession, lock: asyncio.Lock | None = None) -> None:
+    def __init__(
+        self, session: AsyncSession, lock: asyncio.Lock | None = None, *, commit: bool = False
+    ) -> None:
         super().__init__()
         self._session = session
+        self._commit = commit
         # Shared with everything else that uses the session (``AgentContext.lock``), so a step
         # writing to the run log and the saver writing a checkpoint never overlap.
         self._lock = lock or asyncio.Lock()
@@ -148,6 +155,11 @@ class PgCheckpointSaver(BaseCheckpointSaver[str]):
 
     # --- writing -------------------------------------------------------------------------------
 
+    async def _commit_if_asked(self) -> None:
+        """Called under the lock, so nothing else is using the session while it commits."""
+        if self._commit:
+            await self._session.commit()
+
     async def aput(
         self,
         config: RunnableConfig,
@@ -179,6 +191,7 @@ class PgCheckpointSaver(BaseCheckpointSaver[str]):
         # The case and tenant are filled from the run by a trigger.
         async with self._lock:
             await self._session.execute(statement)
+            await self._commit_if_asked()
         return {
             "configurable": {
                 "thread_id": str(run_id),
@@ -221,6 +234,7 @@ class PgCheckpointSaver(BaseCheckpointSaver[str]):
                 else:
                     statement = statement.on_conflict_do_nothing(constraint=WRITE_KEY)
                 await self._session.execute(statement)
+            await self._commit_if_asked()
 
     async def adelete_thread(self, thread_id: str) -> None:
         run_id = uuid.UUID(thread_id)

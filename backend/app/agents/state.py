@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Annotated, Any, TypedDict
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.config import AgentsConfig
+from app.agents.context import Note
 from app.agents.dossier import Dossier
 from app.agents.findings import CodedFinding
 from app.agents.workflow import DraftSpec
@@ -56,16 +58,43 @@ class GraphState(TypedDict):
     guardrails: dict[str, Any]
     failed: dict[str, str]  # agent (or sub-agent task) -> error class
     report_id: str | None
+    # Loss mitigation: the stage fingerprints taken before the pass read its inputs, so the report
+    # is recorded against what it was written from, even when it finishes in a later job.
+    fingerprints: dict[str, str]
 
 
-@dataclass
+# What one agent's step returns: (output, call info), as ``workflow._logged`` records it.
+AgentResult = tuple[dict[str, Any], dict[str, Any]]
+# The Supervisor: (context, round, working notes, the only items a follow-up may cover).
+Planner = Callable[["AgentContext", int, str, "set[str] | None"], Awaitable[AgentResult]]
+# A research sub-agent: (context, task).
+Worker = Callable[["AgentContext", "dict[str, Any]"], Awaitable[AgentResult]]
+# The tool-using Critic: (context, spec, draft, what the code checks found).
+CriticWork = Callable[
+    ["AgentContext", DraftSpec, "dict[str, Any]", "list[dict[str, str]]"], Awaitable[AgentResult]
+]
+Results = Sequence[dict[str, Any]]
+
+
+@dataclass(frozen=True)
 class AgenticSetup:
-    """What the Supervisor and the sub-agents work from (underwriting only for now)."""
+    """What the Supervisor and the sub-agents work from, supplied by the pillar, so the graph
+    knows nothing about either one's agents."""
 
     dossier: Dossier
-    findings: list[CodedFinding]
     store: RagStore
-    default_tasks: list[dict[str, Any]]  # the fixed questions, when the Supervisor cannot plan
+    default_tasks: list[dict[str, Any]]  # the fixed tasks, when the Supervisor cannot plan
+    planner: Planner
+    workers: Mapping[str, Worker]  # by the agent a task names
+    gaps: Callable[[Results], list[str]]  # code: what a follow-up could still look for
+    notes: Callable[[Results, Sequence[str]], list[Note]]  # what the follow-up reads
+    merge: Callable[[Results, RagStore], dict[str, Any]]  # code: the Researcher's report
+    critic: CriticWork
+    findings: list[CodedFinding] = field(
+        default_factory=list
+    )  # underwriting's research is by these
+    allowed_numbers: frozenset[Decimal] | None = None  # None: the dossier's
+    task_limit: int | None = None  # tasks in one round; None: graph.max_research_tasks
 
 
 @dataclass
@@ -90,7 +119,11 @@ class AgentContext:
 
 
 def initial_state(
-    rerun: AgentName | None, previous: dict[str, dict[str, Any]], *, agentic: bool = False
+    rerun: AgentName | None,
+    previous: dict[str, dict[str, Any]],
+    *,
+    agentic: bool = False,
+    fingerprints: dict[str, str] | None = None,
 ) -> GraphState:
     return {
         "rerun": rerun.value if rerun else None,
@@ -108,4 +141,5 @@ def initial_state(
         "guardrails": {},
         "failed": {},
         "report_id": None,
+        "fingerprints": fingerprints or {},
     }

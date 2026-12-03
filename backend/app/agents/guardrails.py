@@ -132,7 +132,7 @@ def strip(
                 text = (
                     items[i]
                     if isinstance(items[i], str)
-                    else items[i].get("text") or items[i].get("title", "")
+                    else items[i].get("text") or items[i].get("reason") or items[i].get("title", "")
                 )
                 removed.append({"where": f"{section}[{i}]", "text": str(text), "reason": reason})
         out[section] = [item for i, item in enumerate(items) if i not in indexes]

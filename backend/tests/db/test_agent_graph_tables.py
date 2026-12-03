@@ -58,6 +58,8 @@ def test_the_rerun_names_stay_three_and_the_run_log_names_add_the_sub_agents() -
         "supervisor",
         "guideline_researcher",
         "whatif_analyst",
+        "regulation_researcher",
+        "communications_drafter",
     }
     # A rerun name is always a valid run log name (the same string).
     assert {a.value for a in AgentName} <= {a.value for a in AgentRunName}

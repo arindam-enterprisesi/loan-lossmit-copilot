@@ -1,7 +1,7 @@
 {
   "scenario_id": "angela_whitfield",
   "schema_version": 1,
-  "version": "2026-11-17.1",
+  "version": "2026-12-03.1",
   "label": "illustrative",
   "borrower": {
     "name": "Angela Whitfield",
@@ -241,6 +241,69 @@
         "deductions_ytd": "7500.00",
         "net_current": "2175.00",
         "net_ytd": "26100.00",
+        "printed_net_current": null,
+        "direct_deposit_last4": "3358",
+        "pages": 1
+      }
+    },
+    {
+      "id": "pay_stub_2026-09-15",
+      "type": "pay_stub",
+      "file_name": "pay_stub_2026-09-15.pdf",
+      "role": "case",
+      "declared_type": null,
+      "facts": {
+        "employer": {
+          "name": "Brightwater Health Supply, LLC",
+          "address": "77 Commerce Drive, Dayton, OH 45402",
+          "ein": "34-2210987"
+        },
+        "employee": "Angela Whitfield",
+        "employee_id": "B-7731",
+        "address": "2210 Larkspur Court, Dayton, OH 45420",
+        "pay_frequency": "Semi-monthly",
+        "period_start": "2026-09-01",
+        "period_end": "2026-09-15",
+        "pay_date": "2026-09-15",
+        "period_number": 17,
+        "periods_per_year": 24,
+        "earnings": [
+          {
+            "description": "Regular",
+            "hours": "60.00",
+            "rate": "35.00",
+            "current": "2100.00",
+            "ytd": "44100.00"
+          }
+        ],
+        "deductions": [
+          {
+            "description": "Federal income tax",
+            "current": "189.40",
+            "ytd": "4601.00"
+          },
+          {
+            "description": "State income tax",
+            "current": "74.95",
+            "ytd": "1650.35"
+          },
+          {
+            "description": "Social Security",
+            "current": "130.20",
+            "ytd": "2734.20"
+          },
+          {
+            "description": "Medicare",
+            "current": "30.45",
+            "ytd": "639.45"
+          }
+        ],
+        "gross_current": "2100.00",
+        "gross_ytd": "44100.00",
+        "deductions_current": "425.00",
+        "deductions_ytd": "9625.00",
+        "net_current": "1675.00",
+        "net_ytd": "34475.00",
         "printed_net_current": null,
         "direct_deposit_last4": "3358",
         "pages": 1
@@ -732,8 +795,9 @@
       "hourly 35.00 x 80 hours = 2,800.00; x 60 = 2,100.00",
       "payment 1,720.00 satisfies both 40.95% (of 4,200.00) and 30.71% (of 5,600.00); arrears = 3 x 1,720.00",
       "modification target 35% of 4,200.00 = 1,470.00, so the reduction is 250.00",
-      "July statement spends 3,630.00 (3,350.00 in, 280.00 down); September has the same non-housing spending plus a 1,000.00 transfer out so opening and closing (640.25) stay positive"
+      "July statement spends 3,630.00 (3,350.00 in, 280.00 down); September has the same non-housing spending plus a 1,000.00 transfer out so opening and closing (640.25) stay positive",
+      "the 1 to 15 September stub repeats the 16 to 30 September pay with the earlier year to date, so September pay stubs cover 30 days and only the August statement is outstanding (FD 9.8)"
     ],
-    "invented": "names, addresses, employer, servicer, bank, ID last-4s, deduction split, principal/interest/escrow split, interest rate, merchants and individual transaction amounts, the 1,000.00 transfer out"
+    "invented": "names, addresses, employer, servicer, bank, ID last-4s, deduction split, principal/interest/escrow split, interest rate, merchants and individual transaction amounts, the 1,000.00 transfer out, the 1 to 15 September pay stub"
   }
 }

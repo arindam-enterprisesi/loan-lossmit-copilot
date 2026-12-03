@@ -28,12 +28,13 @@ show); `--upload` alone uses a model provider (`PIPELINE_LLM=auto`, see *Documen
 `ARGS=` seeds the users, cases and Angela's sample recommendation only and needs no S3.
 
 API on :8000 (`/health`, docs at http://localhost:8000/docs), web placeholder on :3000. The seed
-creates three demo users, all with the password from `DEMO_PASSWORD` (default `demo`), and two cases:
+creates four demo users, all with the password from `DEMO_PASSWORD` (default `demo`), and two cases:
 
 | Username | Role | Sees |
 | --- | --- | --- |
 | `underwriter` | underwriter | Pillar 1 (`underwriting`) cases, e.g. Daniel Reyes |
 | `lm_specialist` | lm_specialist | Pillar 2 (`loss_mitigation`) cases, e.g. Angela Whitfield |
+| `lm_reviewer` | lm_specialist | the same as `lm_specialist`: a second person, for second review |
 | `admin` | admin | both, read only: the administrator makes no case decisions |
 
 Log in with `POST /api/v1/auth/login` (`{"username", "password"}`) and send the token as
@@ -177,6 +178,21 @@ next evaluation. Angela's worked example: modification conditions met (target pa
 1,720.00), foreclosure loss 16,310.00, modification cost 13,893.00, advantage 2,417.00. Months
 delinquent comes from `loan_records`, the simulated servicing record that `make reset-demo` seeds.
 
+## Loss mitigation pipeline
+
+`POST /api/v1/cases/{id}/lm-pipeline` (specialist only, poll the job) takes a case through intake,
+documents, the hardship letter reading and the budget, then stops until the specialist has confirmed
+the reason, onset, duration and intent. The last confirmation resumes the same pass: rules and lender
+view, then the report. `GET .../lm-pipeline` shows each stage's status, the next thing to do and the
+rule set of the investor on the loan record; `GET .../lm-pipeline/events` is the case's event log (IDs
+and counts, never document text). The graph is `backend/app/agents/case_graph.py`; the settings are
+`backend/config/lm_pipeline.yaml`.
+
+When something changes later (a corrected value, a document type, an override, a budget adjustment),
+the stages that are plain code are recalculated at once with no model call, and the research and report
+show as out of date until the pipeline is started again. An out-of-date report stays readable and
+cannot be signed off. The rules need a loan record naming an investor with a configured rule set.
+
 ## Reports, review, sign-off, audit and guidelines
 
 `GET .../underwriting-report/latest` and `.../lm-recommendation/latest` read the newest report with its
@@ -185,7 +201,8 @@ them. Until the agents run, the underwriting report is empty (the screen says so
 underwriter accepts, edits or rejects each condition (the agents' text stays beside the edit) or adds
 their own, and signs off; the loss mitigation specialist overrides conditions and signs off. A
 sign-off records that a person reviewed a version of the report: "Records a review. Not a decision."
-The recommendation's sign-off needs a report on the newest evaluation (409 `no_report` otherwise).
+The recommendation's sign-off needs a report on the newest evaluation (409 `no_report` otherwise) that
+nothing has changed since (409 `out_of_date`).
 `GET .../audit` lists a case's events newest first (filters `action`, `entity_type`, paging with
 `before`); `GET /api/v1/guidelines/sources` and `/guidelines/passages/{id}` read the cited passages.
 

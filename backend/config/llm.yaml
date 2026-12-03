@@ -1,6 +1,6 @@
 # LLM provider and model per task. Switch a task's provider here; no code change needed.
 # Read by app/llm/config.py. Every result records the provider and model it used.
-version: '2026-12-03.1'
+version: '2026-12-03.3'
 label: illustrative
 
 default_provider: bedrock
@@ -74,6 +74,14 @@ tasks:
       effort: low
   whatif_analyst: # a sub-agent: tries what-if changes with the tool, then reports (6.5)
     max_tokens: 3000
+    options:
+      effort: low
+  regulation_researcher: # a sub-agent: searches Regulation X with tools, then reports (8.5)
+    max_tokens: 4096
+    options:
+      effort: low
+  communications_drafter: # writes the free sections of a case draft; checked in code (9.5)
+    max_tokens: 4096
     options:
       effort: low
 

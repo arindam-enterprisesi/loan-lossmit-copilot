@@ -199,6 +199,8 @@ class AgentRun(Base):
     prompt_id: Mapped[str | None] = mapped_column(sa.String(100), nullable=True)
     output: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # ``name@version`` of each skill the agent loaded (None for an agent that loads none).
+    skills: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     # What the agent's model calls used, summed over its attempts (None when not recorded).
     input_tokens: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)

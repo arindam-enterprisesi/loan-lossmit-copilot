@@ -41,6 +41,30 @@ class LmDraft(Schema):
     items_for_human_review: list[str]
 
 
+LmOption = Literal[
+    "repayment_plan",
+    "forbearance",
+    "payment_deferral",
+    "loan_modification",
+    "short_sale",
+    "deed_in_lieu",
+]
+
+
+class OptionReason(Schema):
+    option: LmOption
+    reason: str  # why the rules gave the option its status; code writes the option and status
+
+
+class LmDraftV2(Schema):
+    lender_view: str
+    borrower_situation: str
+    option_reasons: list[OptionReason]
+    missing_information: list[str]
+    compliance_points: list[str]
+    items_for_human_review: list[str]
+
+
 class CriticFix(Schema):
     where: str  # the section and item, e.g. "conditions[2]" or "lender_view"
     problem: str

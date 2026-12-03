@@ -76,7 +76,7 @@ async def test_every_generated_document_is_classified_to_its_manifest_type(
     rendered: Rendered,
 ) -> None:
     pdfs = [f for f in rendered.manifest["files"] if f["role"] in {"case", "withheld"}]
-    assert len(pdfs) == 17
+    assert len(pdfs) == 18
     for entry in pdfs:
         lines, _ = lines_of(rendered, entry["path"])
         result = await FakeClassifier().classify(lines)

@@ -55,6 +55,9 @@ class ItemResult:
     reason: str
     document_ids: list[str] = field(default_factory=list)
     override: dict[str, Any] | None = None  # {"reason", "by", "at"}
+    # ``coverage_months`` only: the whole months before the reference date's month, among those the
+    # item asks for, that are not covered ("2026-08"), oldest first.
+    missing_months: list[str] = field(default_factory=list)
 
     @property
     def effective(self) -> str:
@@ -69,6 +72,7 @@ class ItemResult:
             "reason": self.reason,
             "document_ids": list(self.document_ids),
             "override": self.override,
+            **({"missing_months": list(self.missing_months)} if self.missing_months else {}),
         }
 
     @staticmethod
@@ -80,6 +84,7 @@ class ItemResult:
             data["reason"],
             list(data.get("document_ids", [])),
             data.get("override"),
+            list(data.get("missing_months", [])),
         )
 
 
@@ -191,16 +196,14 @@ class _Evaluation:
         ids = [str(d.id) for d in mine + unknown]
 
         def result(status: Status, reason: str) -> ItemResult:
-            return ItemResult(item.id, item.label, status, reason, ids)
+            lacked = []
+            if item.rule == "coverage_months" and status in ("missing", "partial"):
+                lacked = self._missing_months(item, mine)
+            return ItemResult(item.id, item.label, status, reason, ids, missing_months=lacked)
 
         # 1. No usable document of the type for this borrower.
         if not mine and not unknown:
-            return ItemResult(
-                item.id,
-                item.label,
-                "missing",
-                self.say("missing", noun=item.noun, borrower=self.borrower()),
-            )
+            return result("missing", self.say("missing", noun=item.noun, borrower=self.borrower()))
         # 2. Needs review: the owner is uncertain.
         if unknown:
             return result(
@@ -290,6 +293,30 @@ class _Evaluation:
                 )
             )
         return ("partial" if short else "satisfied"), "; ".join(parts)
+
+    def _missing_months(self, item: ChecklistItem, docs: list[DocFacts]) -> list[str]:
+        """The months asked for, counted back from the month before the reference date's, that
+        some short account does not cover from first day to last. With no statement, all."""
+        assert item.months is not None
+        required = item.months.value
+        this_month = self.profile.reference_date.replace(day=1)
+        asked = [add_months(this_month, -back) for back in range(required, 0, -1)]
+        by_account: dict[str, list[tuple[date, date]]] = {}
+        for doc in docs:
+            if doc.period_start and doc.period_end:
+                account = doc.text("account_last4") or ""
+                by_account.setdefault(account, []).append((doc.period_start, doc.period_end))
+        missing: set[date] = set(asked) if not by_account else set()
+        for ranges in by_account.values():
+            spans = merge_ranges(ranges)
+            longest_span = longest(spans)
+            if longest_span and months_covered(longest_span) >= required:
+                continue
+            for first in asked:
+                last = add_months(first, 1) - timedelta(days=1)
+                if not any(start <= first and end >= last for start, end in spans):
+                    missing.add(first)
+        return [f"{month:%Y-%m}" for month in sorted(missing)]
 
     # tax_years: W-2s and returns -------------------------------------------------------------
 

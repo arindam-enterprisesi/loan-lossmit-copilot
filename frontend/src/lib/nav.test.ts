@@ -39,6 +39,8 @@ describe("nav config", () => {
     expect(labels("underwriting")).toContain("Underwriting copilot");
     expect(labels("loss_mitigation")).toContain("Hardship and budget");
     expect(labels("loss_mitigation")).toContain("Recommendation");
+    expect(labels("loss_mitigation")).toContain("Pipeline");
+    expect(labels("underwriting")).not.toContain("Pipeline");
     // screens that belong to the other pillar must not leak across
     expect(labels("underwriting")).not.toContain("Recommendation");
     expect(labels("loss_mitigation")).not.toContain("Income analysis");
@@ -54,6 +56,7 @@ describe("nav config", () => {
     expect(findNavItem("loss_mitigation", "document-intake")?.status).toBe("live");
     expect(findNavItem("underwriting", "income-analysis")?.status).toBe("live");
     expect(findNavItem("loss_mitigation", "hardship-budget")?.status).toBe("live");
+    expect(findNavItem("loss_mitigation", "pipeline")?.status).toBe("live");
     expect(findNavItem("underwriting", "guideline-assistant")?.status).toBe("live");
     expect(findNavItem("loss_mitigation", "guideline-assistant")?.status).toBe("live"); // Regulation X questions come from here
     expect(findNavItem("underwriting", "assets-liabilities")?.status).toBe("live");

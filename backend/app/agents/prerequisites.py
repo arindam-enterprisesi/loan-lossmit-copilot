@@ -27,8 +27,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -44,6 +43,7 @@ from app.services import audit
 from app.services.analysis_config import AnalysisConfig, get_analysis_config
 from app.services.asset_runs import ASSET_JOB_KIND, run_asset_job
 from app.services.case_facts import load_case_documents
+from app.services.case_lock import case_lock
 from app.services.credit_runs import CREDIT_JOB_KIND, run_credit_job
 from app.services.income_runs import INCOME_JOB_KIND, run_income_job
 from app.settings import get_settings
@@ -83,37 +83,6 @@ class InputsReport:
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-# --- one report at a time per case ------------------------------------------------------------
-
-LOCK_NAMESPACE = 0x4147454E  # "AGEN": keeps these locks apart from any other advisory lock
-
-
-def case_lock_key(case_id: uuid.UUID) -> int:
-    """The case's advisory-lock key: a stable Postgres bigint."""
-    return int.from_bytes(case_id.bytes[:8], "big", signed=True) ^ LOCK_NAMESPACE
-
-
-@asynccontextmanager
-async def case_lock(
-    factory: async_sessionmaker[AsyncSession], case_id: uuid.UUID
-) -> AsyncIterator[None]:
-    """Only one job at a time looks at a case's analyses and runs the missing ones.
-
-    Two jobs for the same case (two clicks, two tabs) would each find an analysis missing and run
-    it side by side, and the second to write would hit the first's rows. With the lock the second
-    waits here, then finds the analyses fresh and runs nothing. It is a Postgres transaction-level
-    advisory lock, so it is released when the block ends, however it ends, and a crashed worker
-    cannot leave it held (its connection goes and the lock with it)."""
-    async with factory() as session:
-        await session.execute(
-            sa.text("SELECT pg_advisory_xact_lock(:key)"), {"key": case_lock_key(case_id)}
-        )
-        try:
-            yield
-        finally:
-            await session.commit()  # ends the transaction, which releases the lock
 
 
 # --- is an analysis missing or stale? ----------------------------------------------------------

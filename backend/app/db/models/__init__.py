@@ -18,9 +18,11 @@ from app.db.models.analysis import (
     IncomeComponent,
 )
 from app.db.models.audit import AppendOnlyError, AuditEvent
+from app.db.models.case_events import CaseEvent
 from app.db.models.cases import Case
 from app.db.models.credit import CreditInquiry, CreditScore, Tradeline
 from app.db.models.documents import Document, Line, Page
+from app.db.models.drafts import Draft, DraftAction, DraftVersion
 from app.db.models.features import (
     BudgetLine,
     LoanRecord,
@@ -34,6 +36,7 @@ from app.db.models.guidelines import RagChunk
 from app.db.models.hardship import HardshipProfile
 from app.db.models.integration import DocumentSourceLink, IntegrationEvent, ReconciliationResult
 from app.db.models.jobs import Job
+from app.db.models.lm_pipeline import CaseStageRecord, ReportAnnotation
 from app.db.models.loans import (
     CaseLoan,
     CaseParticipant,
@@ -59,14 +62,19 @@ __all__ = [
     "BudgetLine",
     "Calculation",
     "Case",
+    "CaseEvent",
     "CaseLoan",
     "CaseParticipant",
+    "CaseStageRecord",
     "CompletenessResult",
     "ConfigVersion",
     "CreditInquiry",
     "CreditScore",
     "Document",
     "DocumentSourceLink",
+    "Draft",
+    "DraftAction",
+    "DraftVersion",
     "ExtractionRun",
     "Field",
     "Finding",
@@ -92,6 +100,7 @@ __all__ = [
     "RagChunk",
     "ReconciliationResult",
     "Report",
+    "ReportAnnotation",
     "ReviewCondition",
     "SignOff",
     "Tenant",

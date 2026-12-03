@@ -24,12 +24,13 @@ from app.db.enums import (
     ConditionDecision,
     ConditionSource,
     ReportKind,
+    ReportSection,
     ReportStatus,
     ReviewPriority,
     Role,
     WaterfallStatus,
 )
-from app.db.models import Report, ReviewCondition, SignOff, WaterfallResult
+from app.db.models import Report, ReportAnnotation, ReviewCondition, SignOff, WaterfallResult
 from app.services import audit, reports
 from app.services.security import CurrentUser
 from app.services.waterfall_status import effective_status, override_summary, recompute
@@ -311,6 +312,52 @@ async def override_condition(
 # --- sign-off --------------------------------------------------------------------------------
 
 
+async def add_annotation(
+    session: AsyncSession,
+    user: CurrentUser,
+    case_id: uuid.UUID,
+    *,
+    section: ReportSection,
+    text: str,
+) -> reports.WaterfallView:
+    """Leave a note on one part of the recommendation report the screen shows. A note is a new
+    row beside the report: nothing in the report changes (rule 6). Commits."""
+    _check_role(user, ReportKind.LM_RECOMMENDATION)
+    run = await reports.latest_waterfall_run(session, case_id)
+    if run is None:
+        raise ReviewError(404, "not_found", "No recommendation has been made for this case")
+    shown = (await reports.load_waterfall_view(session, run)).report
+    if shown is None:
+        raise ReviewError(409, "no_report", "There is no report to leave a note on yet.")
+    actor = uuid.UUID(user.id)
+    note = ReportAnnotation(
+        case_id=case_id,
+        report_id=shown.report.id,
+        section=section,
+        text=text,
+        created_by=actor,
+        created_at=_now(),
+    )
+    session.add(note)
+    await session.flush()
+    await audit.record(
+        session,
+        actor_id=actor,
+        role=user.role.value,
+        action="lm.report_annotated",
+        entity_type="report",
+        entity_id=shown.report.id,
+        case_id=case_id,
+        after={
+            "annotation_id": str(note.id),
+            "section": section.value,
+            "report_version": shown.report.version,
+        },
+    )
+    await session.commit()
+    return await reports.load_waterfall_view(session, run)
+
+
 async def sign_off(
     session: AsyncSession,
     user: CurrentUser,
@@ -322,6 +369,16 @@ async def sign_off(
     """Record that this person reviewed the newest version of the report. Not a decision."""
     _check_role(user, kind)
     report = await _reviewable_report(session, case_id, kind)
+    if kind == ReportKind.LM_RECOMMENDATION:
+        from app.services import case_stages
+
+        if await case_stages.report_is_out_of_date(session, report):
+            raise ReviewError(
+                409,
+                "out_of_date",
+                "The report was written before the latest changes. Run research and report "
+                "again, then record your review.",
+            )
     actor = uuid.UUID(user.id)
     already = await session.scalar(
         sa.select(SignOff.id).where(

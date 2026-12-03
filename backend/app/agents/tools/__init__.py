@@ -12,12 +12,26 @@ from app.agents.tools.base import (
     execute,
 )
 from app.agents.tools.calculations import WHAT_IF
+from app.agents.tools.claims import CHECK_OPTION_CLAIMS
 from app.agents.tools.evidence import CHECK_WORDING, LOOKUP_EVIDENCE
 from app.agents.tools.guidelines import GET_PASSAGE, SEARCH_PASSAGES
+from app.agents.tools.lm import GET_CASE_FACTS, GET_HARDSHIP_PROFILE, GET_WATERFALL_OPTION
+from app.agents.tools.what_if_rules import RULES_WHAT_IF
 
 TOOLS: dict[str, Tool] = {
     tool.name: tool
-    for tool in (SEARCH_PASSAGES, GET_PASSAGE, WHAT_IF, LOOKUP_EVIDENCE, CHECK_WORDING)
+    for tool in (
+        SEARCH_PASSAGES,
+        GET_PASSAGE,
+        WHAT_IF,
+        LOOKUP_EVIDENCE,
+        CHECK_WORDING,
+        GET_WATERFALL_OPTION,
+        GET_HARDSHIP_PROFILE,
+        GET_CASE_FACTS,
+        RULES_WHAT_IF,
+        CHECK_OPTION_CLAIMS,
+    )
 }
 
 

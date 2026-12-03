@@ -58,7 +58,8 @@ place that computes it.
 | intake | loan record ID and investor, rule set hash, newest request event |
 | documents | documents, their active extraction runs, latest field review, checklist version, reference date |
 | hardship reading | letter document and its extraction run, prompt ID |
-| budget | hardship profile, confirmations, line adjustments, transaction labels, analysis settings |
+| budget | hardship profile, confirmations, documents and their extractions, line adjustments, transaction labels, analysis settings |
+| confirmation | hardship profile, confirmations |
 | rules and lender view | confirmed duration and intent, budget figures, statement fields, loan record, rule set hash |
 | research | rules run, effective condition statuses, completeness result, source versions, agent and skill settings |
 | report | research record, hardship profile, budget |
@@ -74,6 +75,9 @@ budget, confirmation, rules or research that it depends on has a record and is n
 current inputs. So a report written again from old research stays out of date, and rules are not
 recalculated behind an unfinished confirmation. Condition overrides are not a rules input: they
 are applied to the run in place and carried forward, and they change the research inputs.
+
+A recorded wait for confirmation reads as out of date once all four items are confirmed: nobody is
+waited on any more, and the pass has to be carried on.
 
 **Rationale**: nothing has to remember to set a flag, so a new kind of change cannot leave a stale
 result looking current (SC-008). A change made while a run is in progress shows up the same way.

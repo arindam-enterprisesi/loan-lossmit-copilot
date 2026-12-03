@@ -19,7 +19,16 @@ from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.dossier import UNDERWRITING_FEATURES, Dossier, build_dossier
 from app.agents.findings import CodedFinding, build_findings, render_findings
 from app.agents.graph import AgentContext, AgenticSetup, GraphState, ProgressFn, run_graph
-from app.agents.research import default_plan
+from app.agents.research import (
+    GUIDELINE,
+    WHATIF,
+    default_plan,
+    find_gaps,
+    merge_research,
+    research_record,
+    working_notes,
+)
+from app.agents.subagents import critic_work, guideline_work, plan_work, whatif_work
 from app.agents.workflow import (
     NOT_AVAILABLE,
     DraftSpec,
@@ -148,15 +157,6 @@ def sections(
     return out
 
 
-def research_record(research_output: dict[str, Any] | None) -> dict[str, Any]:
-    """What the agentic research did, for the report's guardrail results: the plan it ran, what the
-    checks removed, and what the guidelines did not cover. Nothing for the classic Researcher."""
-    if not research_output or "plan" not in research_output:
-        return {}
-    keys = ("plan", "removed", "gaps", "failed")
-    return {"research": {key: research_output[key] for key in keys}}
-
-
 def _evidence(dossier: Dossier, findings: list[CodedFinding], ref: str) -> dict[str, Any]:
     finding = next((f for f in findings if f.id == ref), None)
     if finding is not None:
@@ -165,6 +165,24 @@ def _evidence(dossier: Dossier, findings: list[CodedFinding], ref: str) -> dict[
     if fact is not None and fact.evidence:
         return {k: v for k, v in fact.evidence.items() if k != "id"}
     return {"type": "rule", "id": ref}
+
+
+def agentic_setup(
+    dossier: Dossier, findings: list[CodedFinding], store: RagStore, config: AgentsConfig
+) -> AgenticSetup:
+    """Underwriting's Supervisor and sub-agents, as the graph takes them."""
+    return AgenticSetup(
+        dossier=dossier,
+        findings=findings,
+        store=store,
+        default_tasks=default_plan(questions(findings, config)),
+        planner=plan_work,
+        workers={GUIDELINE: guideline_work, WHATIF: whatif_work},
+        gaps=find_gaps,
+        notes=working_notes,
+        merge=merge_research,
+        critic=critic_work,
+    )
 
 
 async def _previous_outputs(session: AsyncSession, run: AnalysisRun) -> dict[str, dict[str, Any]]:
@@ -234,7 +252,7 @@ async def run_underwriting(
     findings = build_findings(dossier, config)
     store = store or get_rag_store()
     agentic = (
-        AgenticSetup(dossier, findings, store, default_plan(questions(findings, config)))
+        agentic_setup(dossier, findings, store, config)
         if config.graph.agentic_underwriting
         else None
     )

@@ -209,3 +209,54 @@ async def test_deleting_a_thread_removes_its_checkpoints_and_writes(
     assert await saver.aget_tuple(config_for(run)) is None
     for table in ("agent_checkpoints", "agent_checkpoint_writes"):
         assert await conn.scalar(sa.text(f"SELECT count(*) FROM {table}")) == 0
+
+
+# --- committing with the checkpoint (loss mitigation) -------------------------------------------
+
+
+async def _note(session: AsyncSession, case: uuid.UUID) -> None:
+    """A row written in the same transaction as the checkpoint, standing for a step's own rows."""
+    await session.execute(
+        sa.text("INSERT INTO analysis_runs (case_id, feature) VALUES (:c, 'lm_recommendation')"),
+        {"c": case},
+    )
+
+
+async def _counts(conn: AsyncConnection) -> tuple[int, int, int]:
+    async def count(sql: str) -> int:
+        return int(await conn.scalar(sa.text(sql)) or 0)
+
+    return (
+        await count("SELECT count(*) FROM analysis_runs WHERE feature = 'lm_recommendation'"),
+        await count("SELECT count(*) FROM agent_checkpoints"),
+        await count("SELECT count(*) FROM agent_checkpoint_writes"),
+    )
+
+
+async def test_a_committing_saver_keeps_the_step_and_its_checkpoint_when_the_job_fails(
+    session: AsyncSession, conn: AsyncConnection, case_id: uuid.UUID, run: uuid.UUID
+) -> None:
+    saver = PgCheckpointSaver(session, commit=True)
+
+    await _note(session, case_id)
+    saved = await _put(saver, run, 0, n=1)
+    await session.rollback()  # what a failed job does
+    assert await _counts(conn) == (1, 1, 0)
+
+    await _note(session, case_id)
+    await saver.aput_writes(saved, [("draft", {})], "task-a")
+    await session.rollback()
+    assert await _counts(conn) == (2, 1, 1)
+
+
+async def test_by_default_a_failed_job_still_takes_its_checkpoints_with_it(
+    session: AsyncSession, conn: AsyncConnection, case_id: uuid.UUID, run: uuid.UUID
+) -> None:
+    saver = PgCheckpointSaver(session)
+
+    await _note(session, case_id)
+    saved = await _put(saver, run, 0, n=1)
+    await saver.aput_writes(saved, [("draft", {})], "task-a")
+    await session.rollback()
+
+    assert await _counts(conn) == (0, 0, 0)

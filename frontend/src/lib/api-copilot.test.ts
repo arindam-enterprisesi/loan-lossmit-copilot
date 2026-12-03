@@ -148,7 +148,7 @@ describe("the loss mitigation recommendation, real mode", () => {
     expect(out.waterfall).toHaveLength(2);
   });
 
-  it("POSTs a trimmed note on one part, and says plainly when the backend has no endpoint for notes", async () => {
+  it("POSTs a trimmed note on one part, and passes on the backend's refusal", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(reply(200, { ...realAngelaRecommendation(), annotations: [{ id: "a1", section: "waterfall", text: "Seen", by: "u-1", at: "2026-11-24T10:00:00Z" }] }))
@@ -162,7 +162,7 @@ describe("the loss mitigation recommendation, real mode", () => {
       body: { section: "waterfall", text: "Seen" },
     });
     expect(out.annotations).toHaveLength(1);
-    await expect(addLmAnnotation("c2", { section: "waterfall", text: "x" })).rejects.toThrow("Adding a note is not available on this backend yet.");
+    await expect(addLmAnnotation("c2", { section: "waterfall", text: "x" })).rejects.toMatchObject({ status: 404 });
   });
 
   it("re-runs one agent and signs off on the recommendation's own paths", async () => {

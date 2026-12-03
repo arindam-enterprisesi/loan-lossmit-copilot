@@ -491,8 +491,6 @@ async def test_an_override_needs_a_reason_a_real_condition_and_one_the_rules_dec
 async def test_the_specialist_signs_off_the_recommendation_review(
     client: httpx.AsyncClient,
 ) -> None:
-    await override(client, "loan_modification.target_payment", "not_met")
-
     response = await client.post(
         f"{LM}/latest/sign-off",
         json={"note": "Added a note to request the August statement."},
@@ -506,6 +504,19 @@ async def test_the_specialist_signs_off_the_recommendation_review(
     assert (await waterfall(client))["report"]["sign_offs"][0]["note"].startswith("Added a note")
     again = await client.post(f"{LM}/latest/sign-off", json={}, headers=lm_headers())
     assert again.status_code == 409
+
+
+async def test_an_override_after_the_report_was_written_leaves_it_out_of_date(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    assert (await waterfall(client))["report_out_of_date"] is False
+
+    await override(client, "loan_modification.target_payment", "not_met")
+
+    assert (await waterfall(client))["report_out_of_date"] is True
+    refused = await client.post(f"{LM}/latest/sign-off", json={}, headers=lm_headers())
+    assert (refused.status_code, refused.json()["code"]) == (409, "out_of_date")
+    assert (await rows(session, "SELECT id FROM sign_offs")) == []
 
 
 # --- who may act -----------------------------------------------------------------------------
@@ -680,6 +691,64 @@ async def test_an_override_is_in_the_specialists_audit_trail(client: httpx.Async
     )
     assert event["reason"] == "Documents not verified."
     assert event["before"]["status"] == "met" and event["after"]["status"] == "not_met"
+
+
+# --- notes on a report -------------------------------------------------------------------------
+
+ANNOTATIONS = f"{LM}/latest/annotations"
+
+
+async def annotate(
+    client: httpx.AsyncClient, section: str, text: str, role: Role = Role.LM_SPECIALIST
+) -> httpx.Response:
+    return await client.post(
+        f"{LM}/latest/annotations", json={"section": section, "text": text}, headers=headers(role)
+    )
+
+
+async def test_a_note_is_added_to_the_report_and_never_changes_its_text(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    before = await waterfall(client)
+    assert before["annotations"] == []
+
+    first = await annotate(client, "options", "  Check the statement date.  ")
+    second = await annotate(client, "lender_view", "Property value is a sample.")
+
+    assert (first.status_code, second.status_code) == (201, 201), second.text
+    view = await waterfall(client)
+    assert view == second.json()
+    assert [(a["section"], a["text"]) for a in view["annotations"]] == [
+        ("options", "Check the statement date."),
+        ("lender_view", "Property value is a sample."),
+    ]
+    assert all(a["by"] and a["at"] and a["id"] for a in view["annotations"])
+    assert view["report"]["report"]["sections"] == before["report"]["report"]["sections"]
+    audit = (await client.get(f"/api/v1/cases/{ANGELA}/audit", headers=lm_headers())).json()
+    event = audit["items"][0]
+    assert (event["action"], event["entity_type"]) == ("lm.report_annotated", "report")
+    assert event["after"]["section"] == "lender_view"
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"section": "somewhere", "text": "x"}, 422),
+        ({"section": "options", "text": "   "}, 422),
+        ({"section": "options"}, 422),
+    ],
+)
+async def test_a_note_needs_a_part_of_the_report_and_some_text(
+    client: httpx.AsyncClient, body: dict[str, str], status: int
+) -> None:
+    response = await client.post(ANNOTATIONS, json=body, headers=lm_headers())
+    assert response.status_code == status, response.text
+
+
+async def test_only_the_specialist_leaves_a_note(client: httpx.AsyncClient) -> None:
+    assert (await annotate(client, "options", "x", Role.UNDERWRITER)).status_code == 404
+    assert (await annotate(client, "options", "x", Role.ADMIN)).status_code == 403
+    assert (await waterfall(client))["annotations"] == []
 
 
 # --- wording ---------------------------------------------------------------------------------

@@ -31,6 +31,9 @@ from app.rag.store import RagStore
 
 GUIDELINE = "guideline_researcher"
 WHATIF = "whatif_analyst"
+# The agents whose tasks look for passages: what a gap and a question are counted over.
+SEARCHERS: tuple[str, ...] = (GUIDELINE,)
+WHATIF_TOOLS = ("what_if", "rules_what_if")
 MAX_ASK_CHARS = 300
 
 Task = dict[str, Any]  # {"findings": ["F1"], "agent": GUIDELINE | WHATIF, "ask": "..."}
@@ -84,14 +87,16 @@ def validate_plan(
     return tasks, dropped
 
 
-def find_gaps(results: Sequence[dict[str, Any]]) -> list[str]:
-    """Findings that a guideline task covered and no successful guideline task has a reference
+def find_gaps(
+    results: Sequence[dict[str, Any]], searchers: Collection[str] = SEARCHERS
+) -> list[str]:
+    """Findings that a research task covered and no successful research task has a reference
     for. A what-if task never makes a gap: it is not looking for a passage."""
     scope: list[str] = []
     supported: set[str] = set()
     for result in results:
         task = result["task"]
-        if task["agent"] != GUIDELINE:
+        if task["agent"] not in searchers:
             continue
         scope += [f for f in task["findings"] if f not in scope]
         if result["ok"] and result["output"]["references"]:
@@ -165,7 +170,7 @@ def validate_whatif_note(
     contain: the numbers the tool computed and the stored results."""
     returned: dict[str, dict[str, str]] = {}
     for done in executed:
-        if done.call.name != "what_if" or done.output is None:
+        if done.call.name not in WHATIF_TOOLS or done.output is None:
             continue
         number = done.output.data["scenario"]
         for name, figure in done.output.data["figures"].items():
@@ -207,7 +212,9 @@ def validate_whatif_note(
 # --- putting the reports together --------------------------------------------------------------
 
 
-def merge_research(results: Sequence[dict[str, Any]], store: RagStore) -> dict[str, Any]:
+def merge_research(
+    results: Sequence[dict[str, Any]], store: RagStore, searchers: Collection[str] = SEARCHERS
+) -> dict[str, Any]:
     """One research report from every task's result, in the shape the Writer and the report use:
     ``references`` by passage with the findings each is for, plus the facts to check, the gaps,
     the what-if scenarios, what was removed and which tasks failed."""
@@ -220,7 +227,7 @@ def merge_research(results: Sequence[dict[str, Any]], store: RagStore) -> dict[s
     failed: list[str] = []
     for result in results:
         task = result["task"]
-        if task["agent"] == GUIDELINE:
+        if task["agent"] in searchers:
             questions.append({"key": ",".join(task["findings"]), "question": task["ask"]})
         if not result["ok"]:
             failed.append(result["label"])
@@ -263,6 +270,15 @@ def _reference_entry(store: RagStore, passage_id: str) -> dict[str, Any] | None:
         "label": source.label,
         "source": f"{source.title}, section {passage.section} {passage.heading}",
     }
+
+
+def research_record(research_output: dict[str, Any] | None) -> dict[str, Any]:
+    """What the agentic research did, for the report's guardrail results: the plan it ran, what the
+    checks removed, and what was not found. Nothing for the classic Researcher."""
+    if not research_output or "plan" not in research_output:
+        return {}
+    keys = ("plan", "removed", "gaps", "failed")
+    return {"research": {key: research_output[key] for key in keys}}
 
 
 # --- what earlier rounds found, for the Supervisor ----------------------------------------------

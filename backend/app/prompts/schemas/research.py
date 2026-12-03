@@ -26,6 +26,23 @@ class SupervisorDecision(Schema):
     tasks: list[ResearchTask]
 
 
+LmAgent = Literal["guideline_researcher", "regulation_researcher", "whatif_analyst"]
+LmChange = Literal["budget", "hardship_duration"]
+
+
+class LmResearchTask(Schema):
+    """One loss mitigation research task: the items code listed, who looks, and what to ask."""
+
+    items: list[str]  # item IDs such as "option:forbearance" or "topic:evaluation_time"
+    agent: LmAgent
+    ask: str  # a topic or question for a researcher, or what to try for what-if
+    change: LmChange | None  # the kind of change a what-if task tries, else null
+
+
+class LmSupervisorDecision(Schema):
+    tasks: list[LmResearchTask]
+
+
 class ReferenceNote(Schema):
     passage_id: str  # an ID a search or get_passage returned
     summary: str  # what the passage requires, in the researcher's words

@@ -238,10 +238,946 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cases/{case_id}/asset-liability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Asset Liability
+         * @description Queue an analysis of the case's statements. Poll the job, then read ``/latest``.
+         */
+        post: operations["runAssetLiabilityAnalysis"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/asset-liability/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Asset Liability
+         * @description The newest analysis: the figures with their working, the debts, the labelled lines, flags.
+         */
+        get: operations["getLatestAssetLiabilityAnalysis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/asset-liability/latest/obligations/{obligation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Review Obligation
+         * @description Include a debt in the DTI or leave it out, with a reason. The ratios recalculate at once.
+         */
+        patch: operations["reviewObligation"];
+        trace?: never;
+    };
+    "/cases/{case_id}/asset-liability/latest/transactions/{transaction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Review Transaction
+         * @description Give a line another category, or mark a deposit as sourced, with a reason.
+         */
+        patch: operations["reviewTransaction"];
+        trace?: never;
+    };
+    "/cases/{case_id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Case Audit
+         * @description A case's events, newest first. Filter by action or entity_type; page by before.
+         */
+        get: operations["listCaseAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/completeness/latest/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Override Completeness Item
+         * @description Override an item with a written reason (it counts as satisfied), or clear the override.
+         */
+        patch: operations["overrideCompletenessItem"];
+        trace?: never;
+    };
+    "/cases/{case_id}/credit-analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Credit Analysis
+         * @description Queue an analysis of the case's credit report. Poll the job, then read ``/latest``.
+         */
+        post: operations["runCreditAnalysis"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/credit-analysis/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Credit Analysis
+         * @description Scores and the representative score with its method, tradelines with utilization and late
+         *     payments, inquiries with their matches, derogatory items, alerts first, flags, the template
+         *     summary, and every figure with its working.
+         */
+        get: operations["getLatestCreditAnalysis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/documents/{document_id}/pages/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Page Image
+         * @description A 5-minute link to the stored image of one page, and the image's width and height.
+         */
+        get: operations["getPageImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/hardship-assessment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Hardship Reading
+         * @description Queue a reading of the case's hardship letter. Poll the job, then read ``/latest``. The
+         *     earlier reading, such as the seeded sample, stays as history.
+         */
+        post: operations["runHardshipReading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/hardship-assessment/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Hardship Assessment
+         * @description The newest profile with each item's quote, lines and check, the specialist's confirmations,
+         *     and the budget with its measures, consistency checks and flags.
+         */
+        get: operations["getLatestHardshipAssessment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/hardship-assessment/latest/budget/{line_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Adjust Budget Line
+         * @description Count a different observed amount for a budget line (for example, part of it was one-off),
+         *     with a reason, or clear an earlier adjustment. The measures update at once, with no model.
+         */
+        patch: operations["adjustBudgetLine"];
+        trace?: never;
+    };
+    "/cases/{case_id}/hardship-assessment/latest/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Confirm Hardship Items
+         * @description Confirm the reading's reason, onset, duration or intent, or correct it with a reason. The
+         *     value as read stays beside the confirmation (labelled "reviewer-confirmed"). When all four items are confirmed and a pipeline pass is paused, the pass is resumed and returned as resumed_job.
+         */
+        put: operations["confirmHardshipItems"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/income-analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Income Analysis
+         * @description Queue an analysis of the case's documents. Poll the job, then read ``/latest``.
+         */
+        post: operations["runIncomeAnalysis"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/income-analysis/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Income Analysis
+         * @description The newest analysis: components with current, year-to-date and monthly figures, flags.
+         */
+        get: operations["getLatestIncomeAnalysis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/income-analysis/latest/components/{component_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Review Income Component
+         * @description Include or exclude a component, with a reason. The candidate is recalculated at once.
+         */
+        patch: operations["reviewIncomeComponent"];
+        trace?: never;
+    };
+    "/cases/{case_id}/lm-pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Lm Pipeline
+         * @description Each stage's status, what is waiting on a person, what is out of date and the next required action. A case the caller cannot see, or one that is not a loss mitigation case, is a 404.
+         */
+        get: operations["getLmPipeline"];
+        put?: never;
+        /**
+         * Start Lm Pipeline
+         * @description Start the case's loss mitigation pipeline, or continue it. It runs what code can, stops where a person must act and never confirms a judgement. A second start while one is queued or running is answered with that job. For the loss mitigation specialist; the administrator gets 403. A case the caller cannot see, or one that is not a loss mitigation case, is a 404.
+         */
+        post: operations["startLmPipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/lm-pipeline/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Lm Pipeline Events
+         * @description What people, stages and agents did on the case, newest first. Summaries hold IDs, statuses and counts, never document text. A case the caller cannot see, or one that is not a loss mitigation case, is a 404.
+         */
+        get: operations["listLmPipelineEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/lm-recommendation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Lm Recommendation
+         * @description Apply the investor's rule set to the case, in code: each option's conditions, the waterfall
+         *     and the lender view. Poll the job, then read ``/latest``. A judgement nobody has confirmed
+         *     (hardship duration, intent) is reported as needing confirmation, never assumed. Earlier
+         *     overrides carry to the new result with the system's own status beside them.
+         */
+        post: operations["runLmRecommendation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/lm-recommendation/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Lm Recommendation
+         * @description The waterfall (each option with its status and conditions), the lender view with its
+         *     working, the rule set with its banner, any overrides, and the report once there is one.
+         */
+        get: operations["getLatestLmRecommendation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/lm-recommendation/latest/agents/{agent}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rerun Lm Agent
+         * @description Run one agent again on the newest waterfall, from the others' stored outputs.
+         */
+        post: operations["rerunLmAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/lm-recommendation/latest/conditions/{condition_id}/override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Override Condition
+         * @description Override a condition, with a reason. The statuses recompute at once; the rules' own status
+         *     stays beside the override. Choosing the status the rules found removes it.
+         */
+        put: operations["overrideLmCondition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/lm-recommendation/latest/sign-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign Off
+         * @description Records a review. Not a decision.
+         */
+        post: operations["signOffLmRecommendation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/lm-recommendation/latest/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Annotation
+         * @description Leave a note on one part of the newest report. Notes are only added; the report's text is never changed.
+         */
+        post: operations["addLmAnnotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/loan-scenario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Loan Scenario */
+        get: operations["getLoanScenario"];
+        /**
+         * Put Loan Scenario
+         * @description Enter the sample loan by hand, or replace it (the old values go in the audit event).
+         */
+        put: operations["putLoanScenario"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/underwriting-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Underwriting Report
+         * @description Start the Researcher, Writer and Critic on the case's stored results. Poll the job, then
+         *     read ``/latest``. The report is a draft for the underwriter's review.
+         */
+        post: operations["runUnderwritingReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/underwriting-report/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Underwriting Report
+         * @description The newest report: findings, suggested conditions with the review so far, the agents' run
+         *     log and the sign-off record.
+         */
+        get: operations["getLatestUnderwritingReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/underwriting-report/latest/agents/{agent}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rerun Underwriting Agent
+         * @description Run one agent again (and the steps after it) from the others' stored outputs.
+         */
+        post: operations["rerunUnderwritingAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/underwriting-report/latest/conditions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Condition
+         * @description Add a condition of your own to the report.
+         */
+        post: operations["addUnderwritingCondition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/underwriting-report/latest/conditions/{condition_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Review Condition
+         * @description Accept, edit or reject a suggested condition. The agents' text is kept beside an edit.
+         */
+        patch: operations["reviewUnderwritingCondition"];
+        trace?: never;
+    };
+    "/cases/{case_id}/underwriting-report/latest/sign-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign Off
+         * @description Records a review. Not a decision.
+         */
+        post: operations["signOffUnderwritingReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guidelines/answers/{answer_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Feedback
+         * @description Helpful, not helpful or wrongly cited, with an optional note. Recorded in the audit log.
+         */
+        post: operations["sendGuidelineFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guidelines/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Guideline
+         * @description A cited answer from the loaded sources, or "no supporting passage found".
+         */
+        post: operations["askGuideline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guidelines/passages/{passage_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Passage
+         * @description One passage, by the ID a finding or condition cites.
+         */
+        get: operations["getGuidelinePassage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guidelines/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sources */
+        get: operations["listGuidelineSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Drafts
+         * @description The case's drafts, and which types can be drafted now.
+         */
+        get: operations["listDrafts"];
+        put?: never;
+        /**
+         * Create Draft
+         * @description Draft one communication, or draft it again from the case as it is now (a new version; the earlier ones stay). The missing-document request needs completeness to list outstanding items; the case summary and the status update need a report. A second request while it is being written is answered with the same job.
+         */
+        post: operations["createDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/drafts/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Draft
+         * @description The latest version: its sections, the facts it may repeat, what the checks found, and who reviewed or recorded the release of which version.
+         */
+        get: operations["getDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/drafts/{draft_id}/sections/{section_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit Draft Section
+         * @description Change one written section. The change is a new version and is checked again.
+         */
+        patch: operations["editDraftSection"];
+        trace?: never;
+    };
+    "/cases/{case_id}/drafts/{draft_id}/sections/{section_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate Draft Section
+         * @description Have one written section drafted again, as a new version.
+         */
+        post: operations["regenerateDraftSection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/drafts/{draft_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Draft
+         * @description Record that you reviewed this version. It is not a decision.
+         */
+        post: operations["reviewDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/drafts/{draft_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release Draft
+         * @description Record the release of a reviewed version and return its text to copy. Refused while it is not reviewed, a check is unresolved or it is out of date. The system does not send it.
+         */
+        post: operations["releaseDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/intake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Intake
+         * @description The investor and loan status from the loan record with their source, the rule set chosen for that investor, and the recorded dates with their earlier values.
+         */
+        get: operations["getIntake"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{case_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Case Event
+         * @description Record a date on the case, such as the day a request for assistance arrived, or correct the current value of a kind by naming it and giving a reason. The earlier value stays.
+         */
+        post: operations["recordCaseEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        CaseEventKind: "application_received" | "application_complete" | "earliest_unpaid_due_date" | "foreclosure_sale_date" | "first_foreclosure_filing";
+        CaseEventIn: {
+            kind: components["schemas"]["CaseEventKind"];
+            /** Format: date */
+            event_date: string;
+            /**
+             * Format: uuid
+             * @description The current value of the same kind that this one replaces.
+             */
+            corrects?: string | null;
+            /** @description Required with corrects. */
+            reason?: string | null;
+        };
+        RecordedByOut: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        CaseEventOut: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CaseEventKind"];
+            /** Format: date */
+            event_date: string;
+            /** Format: uuid */
+            corrects: string | null;
+            reason: string | null;
+            recorded_by: components["schemas"]["RecordedByOut"];
+            /** Format: date-time */
+            recorded_at: string;
+            /** @description False once corrected; the value stays in the history. */
+            current: boolean;
+        };
+        IntakeLoanRecordOut: {
+            /** Format: uuid */
+            id: string;
+            loan_number: string;
+            investor: string;
+            months_delinquent: number;
+            arrears_amount: string;
+            /** Format: date */
+            next_due_date: string;
+            currency_code: string;
+            /** @enum {string} */
+            source: "synthetic" | "sap_replica";
+            source_label: string;
+        };
+        IntakeOut: {
+            loan_record: components["schemas"]["IntakeLoanRecordOut"] | null;
+            rule_set: components["schemas"]["RuleSetOut"] | null;
+            rule_set_source: string | null;
+            /** @description Why there is no rule set. */
+            message: string | null;
+            /** @description By kind, each kind's values oldest first. */
+            events: components["schemas"]["CaseEventOut"][];
+        };
         /** @description Where a value came from on the page. */
         Evidence: {
             /** Format: uuid */
@@ -451,6 +1387,2060 @@ export interface components {
             outstanding: string[];
             /** Format: date-time */
             run_at?: string;
+        };
+        /**
+         * AgentName
+         * @description The agents a person can run again alone (the rerun endpoints take this).
+         * @enum {string}
+         */
+        AgentName: "researcher" | "writer" | "critic";
+        /**
+         * AgentRunName
+         * @description Every name the run log and the tool-call log carry, including the Supervisor, the Researcher's sub-agents and the communications drafter. Only AgentName can be run again alone.
+         * @enum {string}
+         */
+        AgentRunName: "researcher" | "writer" | "critic" | "supervisor" | "guideline_researcher" | "whatif_analyst" | "regulation_researcher" | "communications_drafter";
+        /** AgentRunOut */
+        AgentRunOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            agent: components["schemas"]["AgentRunName"];
+            /** Attempt */
+            attempt: number;
+            status: components["schemas"]["AgentRunStatus"];
+            /** Provider */
+            provider: string | null;
+            /** Model */
+            model: string | null;
+            /** Prompt Id */
+            prompt_id: string | null;
+            /** Output */
+            output: {
+                [key: string]: unknown;
+            } | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Input Tokens
+             * @description What the agent's model calls used; null when not recorded (which is not zero).
+             */
+            input_tokens: number | null;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Skills
+             * @description The skills the agent was given for this attempt, as name@version.
+             */
+            skills: string[];
+        };
+        /**
+         * AgentRunStatus
+         * @enum {string}
+         */
+        AgentRunStatus: "queued" | "running" | "succeeded" | "failed";
+        /**
+         * AgentToolCallOut
+         * @description One tool call by an agent, in the order they happened (Feature Design 6.6, Audit Store).
+         */
+        AgentToolCallOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            agent: components["schemas"]["AgentRunName"];
+            /**
+             * Scope
+             * @description The finding or option the agent was working on, when there is one.
+             */
+            scope: string | null;
+            /** Tool */
+            tool: string;
+            /**
+             * Arguments
+             * @description IDs and parameters only, never document text.
+             */
+            arguments: {
+                [key: string]: unknown;
+            };
+            /** Result Summary */
+            result_summary: string | null;
+            /**
+             * Evidence Refs
+             * @description The line, passage, calculation or rule IDs the tool returned.
+             */
+            evidence_refs: string[];
+            /** Error */
+            error: string | null;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Started At */
+            started_at: string | null;
+        };
+        /**
+         * AnalysisStatus
+         * @enum {string}
+         */
+        AnalysisStatus: "queued" | "running" | "succeeded" | "failed";
+        /** AnswerCitationOut */
+        AnswerCitationOut: {
+            /** Marker */
+            marker: number;
+            /** Passage Id */
+            passage_id: string;
+        };
+        /** AnswerPassageOut */
+        AnswerPassageOut: {
+            /** Id */
+            id: string;
+            /** Source Id */
+            source_id: string;
+            /** Source Title */
+            source_title: string;
+            /** Heading */
+            heading: string;
+            /** Text */
+            text: string;
+            /** Label */
+            label: string;
+            /** Page */
+            page: number | null;
+            /** Version */
+            version: string | null;
+            /** Notice */
+            notice: string | null;
+        };
+        /** AnswerSentenceOut */
+        AnswerSentenceOut: {
+            /** Text */
+            text: string;
+            /** Citations */
+            citations: number[];
+        };
+        /** AskIn */
+        AskIn: {
+            /** Question */
+            question: string;
+            /**
+             * Source Set
+             * @default all
+             * @enum {string}
+             */
+            source_set: "guidelines" | "regulation_x" | "all";
+            /** Case Id */
+            case_id?: string | null;
+        };
+        /** AssetAnalysisOut */
+        AssetAnalysisOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            status: components["schemas"]["AnalysisStatus"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Config Versions */
+            config_versions: {
+                [key: string]: unknown;
+            };
+            /**
+             * Note
+             * @default Candidate figures for the underwriter to review. They are not a decision.
+             */
+            note: string;
+            documented_assets: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            funds_to_close: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            funds_shortfall: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            monthly_obligations: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            front_end_ratio: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            dti: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            ltv: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            /** Calculations */
+            calculations: components["schemas"]["app__api__schemas__assets__CalcOut"][];
+            /** Obligations */
+            obligations: components["schemas"]["ObligationOut"][];
+            /** Transactions */
+            transactions: components["schemas"]["TransactionOut"][];
+            /** Flags */
+            flags: components["schemas"]["AssetFlagOut"][];
+        };
+        /** AssetFlagOut */
+        AssetFlagOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Code */
+            code: string;
+            /** Severity */
+            severity: string;
+            /** Message */
+            message: string;
+            /** Status */
+            status: string;
+            /** Working */
+            working: string | null;
+            /** Refs */
+            refs: components["schemas"]["app__api__schemas__assets__RefOut"][];
+        };
+        /** AssetRunAccepted */
+        AssetRunAccepted: {
+            job: components["schemas"]["JobOut"];
+            /**
+             * Analysis Id
+             * Format: uuid
+             */
+            analysis_id: string;
+        };
+        /** AuditEventOut */
+        AuditEventOut: {
+            /** Id */
+            id: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** Actor Name */
+            actor_name: string | null;
+            /** Role */
+            role: string;
+            /** Action */
+            action: string;
+            /** Entity Type */
+            entity_type: string;
+            /** Entity Id */
+            entity_id: string | null;
+            /** Before */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            /** After */
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /** Reason */
+            reason: string | null;
+        };
+        /**
+         * AuditPage
+         * @description Newest first. Pass ``next_before`` as ``before`` to read the next page; null at the end.
+         */
+        AuditPage: {
+            /** Items */
+            items: components["schemas"]["AuditEventOut"][];
+            /** Next Before */
+            next_before: number | null;
+        };
+        /**
+         * BudgetAdjustIn
+         * @description Count a different observed amount for a line (for example, part of it was one-off), with a
+         *     reason. ``adjusted_amount: null`` clears an adjustment. The reason is required either way.
+         */
+        BudgetAdjustIn: {
+            /** Adjusted Amount */
+            adjusted_amount?: number | string | null;
+            /** Reason */
+            reason: string;
+        };
+        /** BudgetLineOut */
+        BudgetLineOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Category */
+            category: string;
+            /** Stated */
+            stated: string | null;
+            /** Observed */
+            observed: string | null;
+            /** Observed Month */
+            observed_month: string | null;
+            /** Adjusted */
+            adjusted: string | null;
+            /** Adjustment Reason */
+            adjustment_reason: string | null;
+            /** Effective Observed */
+            effective_observed: string | null;
+            /** Difference */
+            difference: string | null;
+            /** Flagged */
+            flagged: boolean;
+            change: components["schemas"]["ChangeOut"] | null;
+            stated_calc: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            observed_calc: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+        };
+        /**
+         * CategorySource
+         * @description Who decided ``transactions.category``: the labelling model or a person.
+         * @enum {string}
+         */
+        CategorySource: "ai" | "user";
+        /**
+         * ChangeOut
+         * @description A person's change to what the system decided. The system's own answer stays beside it.
+         */
+        ChangeOut: {
+            /** Reason */
+            reason: string;
+            /**
+             * By
+             * Format: uuid
+             */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /**
+         * CheckOut
+         * @description A consistency check shown with both values (Feature Design 7.2 step 2).
+         */
+        CheckOut: {
+            /** Name */
+            name: string;
+            /** Agrees */
+            agrees: boolean;
+            /** Working */
+            working: string;
+            /** Values */
+            values: {
+                [key: string]: string;
+            };
+        };
+        /** ComparisonOut */
+        ComparisonOut: {
+            /** Topic */
+            topic: string;
+            /** Markers */
+            markers: number[];
+        };
+        /** CompletenessItemOut */
+        CompletenessItemOut: {
+            /** Item Id */
+            item_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "satisfied" | "partial" | "missing" | "overridden";
+            /** Reason */
+            reason: string;
+            /** Document Ids */
+            document_ids: string[];
+            /** Override Reason */
+            override_reason?: string | null;
+        };
+        /** CompletenessResultOut */
+        CompletenessResultOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /** Checklist Id */
+            checklist_id: string;
+            /** Checklist Version */
+            checklist_version: string;
+            /**
+             * Checklist Label
+             * @enum {string}
+             */
+            checklist_label: "illustrative" | "authoritative";
+            /**
+             * Overall Status
+             * @enum {string}
+             */
+            overall_status: "complete" | "incomplete";
+            /** Items */
+            items: components["schemas"]["CompletenessItemOut"][];
+            /** Outstanding */
+            outstanding: string[];
+            /**
+             * Run At
+             * Format: date-time
+             */
+            run_at: string;
+        };
+        /** ComponentOut */
+        ComponentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Borrower */
+            borrower: string;
+            /** Employer */
+            employer: string | null;
+            component: components["schemas"]["IncomeComponentKind"];
+            /** Current Period */
+            current_period: string | null;
+            /** Ytd */
+            ytd: string | null;
+            /** Monthly */
+            monthly: string;
+            /** Included */
+            included: boolean;
+            /** Exclusion Reason */
+            exclusion_reason: string | null;
+            /** System Included */
+            system_included: boolean;
+            /** System Exclusion Reason */
+            system_exclusion_reason: string | null;
+            override: components["schemas"]["app__api__schemas__income__OverrideOut"] | null;
+            calculation: components["schemas"]["app__api__schemas__income__CalcOut"] | null;
+        };
+        /**
+         * ComponentReviewIn
+         * @description Include or exclude a component. The reason is required either way (Feature Design 2.2).
+         */
+        ComponentReviewIn: {
+            /** Included */
+            included: boolean;
+            /** Reason */
+            reason: string;
+        };
+        /** ConditionAddIn */
+        ConditionAddIn: {
+            /** Text */
+            text: string;
+            /** @default attention */
+            priority: components["schemas"]["ReviewPriority"];
+        };
+        /**
+         * ConditionDecision
+         * @description What the reviewer did with a suggested condition. Recording it is not a loan decision.
+         * @enum {string}
+         */
+        ConditionDecision: "pending" | "accepted" | "edited" | "rejected";
+        /**
+         * ConditionDecisionIn
+         * @description Accept, edit or reject a suggested condition. An edit needs the new text and a reason; a
+         *     rejection needs a reason.
+         */
+        ConditionDecisionIn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accepted" | "edited" | "rejected";
+            /** Edited Text */
+            edited_text?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** ConditionOut */
+        ConditionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
+            priority: components["schemas"]["ReviewPriority"];
+            source: components["schemas"]["ConditionSource"];
+            decision: components["schemas"]["ConditionDecision"];
+            /** Edited Text */
+            edited_text: string | null;
+            /** Current Text */
+            current_text: string;
+            /** Reason */
+            reason: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /** Decided At */
+            decided_at: string | null;
+        };
+        /**
+         * ConditionSource
+         * @enum {string}
+         */
+        ConditionSource: "agent" | "user";
+        /**
+         * ConfirmationOut
+         * @description A specialist's confirmation or correction of an item. The item itself is the reading.
+         */
+        ConfirmationOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "confirmed" | "corrected";
+            /** Value */
+            value: string;
+            /** Original */
+            original: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * By
+             * Format: uuid
+             */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * ConfirmationsIn
+         * @description Confirm or correct the judgements the investor rules rely on. Name each item you mean.
+         */
+        ConfirmationsIn: {
+            primary_reason?: components["schemas"]["ItemIn"] | null;
+            onset?: components["schemas"]["ItemIn"] | null;
+            duration?: components["schemas"]["ItemIn"] | null;
+            intent?: components["schemas"]["ItemIn"] | null;
+        };
+        /** ConfirmationsOut */
+        ConfirmationsOut: components["schemas"]["HardshipAssessmentOut"] & {
+            /** @description The paused pipeline pass that these confirmations resumed. */
+            resumed_job?: components["schemas"]["JobOut"] | null;
+        };
+        /** CreditAnalysisOut */
+        CreditAnalysisOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            status: components["schemas"]["AnalysisStatus"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Config Versions */
+            config_versions: {
+                [key: string]: unknown;
+            };
+            /**
+             * Tag
+             * @default Sample credit report (simulated). No credit bureau was contacted.
+             */
+            tag: string;
+            /**
+             * Note
+             * @default Says what the report shows and flags it for a person to look at. It makes no credit decision.
+             */
+            note: string;
+            /** Alerts */
+            alerts: components["schemas"]["AssetFlagOut"][];
+            /** Scores */
+            scores: components["schemas"]["ScoreOut"][];
+            representative: components["schemas"]["RepresentativeScoreOut"] | null;
+            /** Tradelines */
+            tradelines: components["schemas"]["TradelineOut"][];
+            total_revolving_utilization: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            /** Monthly Payments */
+            monthly_payments: components["schemas"]["app__api__schemas__assets__CalcOut"][];
+            /** Inquiries */
+            inquiries: components["schemas"]["InquiryOut"][];
+            /** Derogatory */
+            derogatory: components["schemas"]["TradelineOut"][];
+            /** Flags */
+            flags: components["schemas"]["AssetFlagOut"][];
+            /** Summary */
+            summary: string[];
+            /** Calculations */
+            calculations: components["schemas"]["app__api__schemas__assets__CalcOut"][];
+        };
+        /** CreditRunAccepted */
+        CreditRunAccepted: {
+            job: components["schemas"]["JobOut"];
+            /**
+             * Analysis Id
+             * Format: uuid
+             */
+            analysis_id: string;
+        };
+        /** DurationOut */
+        DurationOut: {
+            /** Quote */
+            quote: string | null;
+            /** Lines */
+            lines: string[];
+            /** Verified */
+            verified: boolean;
+            /** Check Flags */
+            check_flags: string[];
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "temporary" | "long_term" | "unknown";
+            confirmation?: components["schemas"]["ConfirmationOut"] | null;
+        };
+        /** EnclosedDocumentOut */
+        EnclosedDocumentOut: {
+            /** Quote */
+            quote: string | null;
+            /** Lines */
+            lines: string[];
+            /** Verified */
+            verified: boolean;
+            /** Check Flags */
+            check_flags: string[];
+            /** Document */
+            document: string;
+        };
+        /**
+         * EvidenceOut
+         * @description Where a value came from on the page.
+         */
+        EvidenceOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Page */
+            page: number;
+            /** Line Ids */
+            line_ids: string[];
+            bbox?: components["schemas"]["BoundingBox"] | null;
+        };
+        /** FeedbackIn */
+        FeedbackIn: {
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "helpful" | "not_helpful" | "wrongly_cited";
+            /** Note */
+            note?: string | null;
+        };
+        /** FindingOut */
+        FindingOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            priority: components["schemas"]["ReviewPriority"];
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string;
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** FlagOut */
+        FlagOut: {
+            /** Code */
+            code: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "error" | "warning" | "info";
+            /** Message */
+            message: string;
+            evidence?: components["schemas"]["EvidenceOut"] | null;
+        };
+        /** GuidelineAnswerOut */
+        GuidelineAnswerOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Question */
+            question: string;
+            /** Source Set */
+            source_set: string;
+            /** Case Id */
+            case_id: string | null;
+            /** Asked At */
+            asked_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "answered" | "no_support";
+            /** Sentences */
+            sentences: components["schemas"]["AnswerSentenceOut"][];
+            /** Citations */
+            citations: components["schemas"]["AnswerCitationOut"][];
+            /** Passages */
+            passages: components["schemas"]["AnswerPassageOut"][];
+            comparison: components["schemas"]["ComparisonOut"] | null;
+            /** Facts To Check */
+            facts_to_check: string[];
+            /** Notice */
+            notice: string | null;
+            /** Removed Sentences */
+            removed_sentences: number;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HardshipAssessmentOut */
+        HardshipAssessmentOut: {
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "model" | "seeded_sample";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Letter Document Id */
+            letter_document_id: string | null;
+            /** Config Version */
+            config_version: string;
+            /**
+             * Config Label
+             * @enum {string}
+             */
+            config_label: "illustrative" | "authoritative";
+            profile: components["schemas"]["ProfileOut"];
+            /** Flags */
+            flags: components["schemas"]["FlagOut"][];
+            /** Confirmed By */
+            confirmed_by?: string | null;
+            /** Confirmed At */
+            confirmed_at?: string | null;
+            /** Budget */
+            budget: components["schemas"]["BudgetLineOut"][];
+            /** Measures */
+            measures: components["schemas"]["app__api__schemas__assets__CalcOut"][];
+            /** Checks */
+            checks: components["schemas"]["CheckOut"][];
+            /** Budget Flags */
+            budget_flags: components["schemas"]["AssetFlagOut"][];
+            /** Budget Note */
+            budget_note?: string | null;
+        };
+        /** HardshipRunAccepted */
+        HardshipRunAccepted: {
+            job: components["schemas"]["JobOut"];
+        };
+        /** IncomeAnalysisOut */
+        IncomeAnalysisOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            status: components["schemas"]["AnalysisStatus"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Config Versions */
+            config_versions: {
+                [key: string]: unknown;
+            };
+            /** Candidate Monthly Income */
+            candidate_monthly_income: string | null;
+            /** Candidate Label */
+            candidate_label: string;
+            candidate: components["schemas"]["app__api__schemas__income__CalcOut"] | null;
+            /** Components */
+            components: components["schemas"]["ComponentOut"][];
+            /** Flags */
+            flags: components["schemas"]["IncomeFlagOut"][];
+            /** Calculations */
+            calculations: components["schemas"]["app__api__schemas__income__CalcOut"][];
+            /** Explanations */
+            explanations?: string[];
+            /**
+             * Explanations Note
+             * @default explanations not generated
+             */
+            explanations_note: string;
+        };
+        /**
+         * IncomeComponentKind
+         * @description ``income_components.component`` (Feature Design 2.3: earnings are grouped by type).
+         * @enum {string}
+         */
+        IncomeComponentKind: "base" | "overtime" | "bonus" | "commission";
+        /** IncomeFlagOut */
+        IncomeFlagOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Code */
+            code: string;
+            /** Severity */
+            severity: string;
+            /** Message */
+            message: string;
+            /** Status */
+            status: string;
+            /** Working */
+            working: string | null;
+            /** Refs */
+            refs: components["schemas"]["app__api__schemas__income__RefOut"][];
+        };
+        /** IncomeRunAccepted */
+        IncomeRunAccepted: {
+            job: components["schemas"]["JobOut"];
+            /**
+             * Analysis Id
+             * Format: uuid
+             */
+            analysis_id: string;
+        };
+        /** InquiryOut */
+        InquiryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Creditor */
+            creditor: string;
+            /** Inquired On */
+            inquired_on: string | null;
+            /** In Window */
+            in_window: boolean;
+            /** Matched Tradeline Id */
+            matched_tradeline_id: string | null;
+            /** Matched Account */
+            matched_account: string | null;
+            /** Line Ids */
+            line_ids: string[];
+        };
+        /** IntentOut */
+        IntentOut: {
+            /** Quote */
+            quote: string | null;
+            /** Lines */
+            lines: string[];
+            /** Verified */
+            verified: boolean;
+            /** Check Flags */
+            check_flags: string[];
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "keep" | "sell" | "unsure";
+            confirmation?: components["schemas"]["ConfirmationOut"] | null;
+        };
+        /**
+         * ItemIn
+         * @description Confirm an item as read (send ``{}``), or correct it (send the value and a reason).
+         */
+        ItemIn: {
+            /** Value */
+            value?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * ItemOverrideIn
+         * @description Override an item with a written reason, or clear the override.
+         */
+        ItemOverrideIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "override" | "clear";
+            /** Reason */
+            reason?: string | null;
+        };
+        /** JobOut */
+        JobOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            status: components["schemas"]["JobStatus"];
+            /** Progress */
+            progress: number;
+            /** Stage */
+            stage?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * JobStatus
+         * @enum {string}
+         */
+        JobStatus: "queued" | "running" | "succeeded" | "failed";
+        /** LenderViewOut */
+        LenderViewOut: {
+            /** Foreclosure Loss */
+            foreclosure_loss: string;
+            /** Modification Cost */
+            modification_cost: string;
+            /** Advantage */
+            advantage: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Figures */
+            figures: components["schemas"]["app__api__schemas__assets__CalcOut"][];
+            /**
+             * Final Terms
+             * @default Final terms are never computed here: to be calculated under the investor's own method.
+             */
+            final_terms: string;
+        };
+        /** LmRecommendationOut */
+        LmRecommendationOut: {
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            run_status: components["schemas"]["AnalysisStatus"];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "rules_engine" | "seeded_sample";
+            /** Notice */
+            notice: string | null;
+            rule_set: components["schemas"]["RuleSetOut"] | null;
+            /** Waterfall */
+            waterfall: components["schemas"]["WaterfallOptionOut"][];
+            lender_view: components["schemas"]["LenderViewOut"] | null;
+            report: components["schemas"]["UnderwritingReportOut"] | null;
+            /**
+             * Report Out Of Date
+             * @description Something the report rests on changed after it was written. The report may belong to an earlier run.
+             * @default false
+             */
+            report_out_of_date: boolean;
+            /**
+             * Annotations
+             * @description The notes people left on the report shown, oldest first. A note never changes the report's text.
+             */
+            annotations: components["schemas"]["AnnotationOut"][];
+        };
+        /**
+         * LoanScenarioIn
+         * @description The sample loan, entered by hand. Nothing is priced (Feature Design 3.3).
+         */
+        LoanScenarioIn: {
+            /** Purpose */
+            purpose: string;
+            /** Occupancy */
+            occupancy: string;
+            /** Property Value */
+            property_value: number | string;
+            /** Loan Amount */
+            loan_amount: number | string;
+            /** Proposed Housing Payment */
+            proposed_housing_payment: number | string;
+            /** Funds To Close */
+            funds_to_close: number | string;
+        };
+        /** LoanScenarioOut */
+        LoanScenarioOut: {
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /** Purpose */
+            purpose: string;
+            /** Occupancy */
+            occupancy: string;
+            /** Property Value */
+            property_value: string;
+            /** Loan Amount */
+            loan_amount: string;
+            /** Proposed Housing Payment */
+            proposed_housing_payment: string;
+            /** Funds To Close */
+            funds_to_close: string;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /** ObligationOut */
+        ObligationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Creditor */
+            creditor: string;
+            /** Kind */
+            kind: string;
+            /** Monthly Payment */
+            monthly_payment: string;
+            /** Balance */
+            balance: string | null;
+            source: components["schemas"]["ObligationSource"];
+            /** Counts Toward Dti */
+            counts_toward_dti: boolean;
+            /** Reason */
+            reason: string;
+            /** System Counts Toward Dti */
+            system_counts_toward_dti: boolean;
+            change: components["schemas"]["ChangeOut"] | null;
+        };
+        /**
+         * ObligationReviewIn
+         * @description Include a debt in the DTI or leave it out. The reason is required either way.
+         */
+        ObligationReviewIn: {
+            /** Counts Toward Dti */
+            counts_toward_dti: boolean;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ObligationSource
+         * @description Where a recurring debt was found (Feature Design 3.2).
+         * @enum {string}
+         */
+        ObligationSource: "bank" | "credit_report" | "both";
+        /** OnsetOut */
+        OnsetOut: {
+            /** Quote */
+            quote: string | null;
+            /** Lines */
+            lines: string[];
+            /** Verified */
+            verified: boolean;
+            /** Check Flags */
+            check_flags: string[];
+            /** As Stated */
+            as_stated: string | null;
+            /** Month */
+            month: string | null;
+            confirmation?: components["schemas"]["ConfirmationOut"] | null;
+        };
+        /**
+         * AnnotationSection
+         * @description The part of a loss mitigation report a note is on.
+         * @enum {string}
+         */
+        AnnotationSection: "waterfall" | "lender_view" | "borrower_situation" | "options" | "missing_information" | "compliance_points" | "items_for_human_review";
+        /** AnnotationIn */
+        AnnotationIn: {
+            section: components["schemas"]["AnnotationSection"];
+            /** Text */
+            text: string;
+        };
+        /** AnnotationOut */
+        AnnotationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            section: components["schemas"]["AnnotationSection"];
+            /** Text */
+            text: string;
+            /**
+             * By
+             * Format: uuid
+             */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /**
+         * OverrideIn
+         * @description Override one waterfall condition. The reason is required.
+         */
+        OverrideIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "met" | "not_met" | "not_evaluable" | "needs_confirmation";
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * PageImageOut
+         * @description A short-lived link to one page image, and the image's size in pixels.
+         *
+         *     Boxes in ``Evidence.bbox`` are fractions of this image (origin top left), so a viewer needs
+         *     ``width`` and ``height`` to draw them. The link stops working at ``expires_at``; ask again.
+         */
+        PageImageOut: {
+            /** Page */
+            page: number;
+            /** Url */
+            url: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+        };
+        /** PassageOut */
+        PassageOut: {
+            /** Id */
+            id: string;
+            /** Source Id */
+            source_id: string;
+            /** Source Title */
+            source_title: string;
+            /** Heading */
+            heading: string;
+            /** Text */
+            text: string;
+            /** Label */
+            label: string;
+            /** Notice */
+            notice: string;
+        };
+        /**
+         * PipelineStage
+         * @description ``case_stage_records.stage``: the stages of a loss mitigation case, in order.
+         * @enum {string}
+         */
+        PipelineStage: "intake" | "documents" | "hardship_reading" | "budget" | "confirmation" | "rules" | "research" | "report";
+        /** StageOutputOut */
+        StageOutputOut: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "loan_record" | "analysis_run" | "hardship_profile" | "report";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** StageOut */
+        StageOut: {
+            stage: components["schemas"]["PipelineStage"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_started" | "running" | "done" | "out_of_date" | "waiting" | "blocked" | "failed";
+            /**
+             * Reason
+             * @description Why a stage is waiting, blocked or failed. Fixed wording, never document text.
+             */
+            reason: string | null;
+            output: components["schemas"]["StageOutputOut"] | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** NextActionOut */
+        NextActionOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "start" | "confirm" | "provide" | "rerun" | "review" | "none";
+            /** Message */
+            message: string;
+        };
+        /** PipelineOut */
+        PipelineOut: {
+            /**
+             * Run Id
+             * @description The newest pass; null before the first start.
+             */
+            run_id: string | null;
+            /** @description The newest pipeline job. Poll it while it is queued or running. */
+            job: components["schemas"]["JobOut"] | null;
+            next_action: components["schemas"]["NextActionOut"];
+            /** @description The rule set of the investor on the loan record; null without one. */
+            rule_set: components["schemas"]["RuleSetOut"] | null;
+            /** Stages */
+            stages: components["schemas"]["StageOut"][];
+        };
+        /** PipelineAccepted */
+        PipelineAccepted: {
+            job: components["schemas"]["JobOut"];
+        };
+        /** EventActorOut */
+        EventActorOut: {
+            /** Id */
+            id: string | null;
+            /** Role */
+            role: string;
+        };
+        /** EventItemOut */
+        EventItemOut: {
+            /** Type */
+            type: string;
+            /** Id */
+            id: string | null;
+        };
+        /** PipelineEventOut */
+        PipelineEventOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            actor: components["schemas"]["EventActorOut"];
+            /** Action */
+            action: string;
+            item: components["schemas"]["EventItemOut"];
+            /**
+             * Summary
+             * @description IDs, statuses and counts, never document text.
+             */
+            summary: string;
+        };
+        /**
+         * PipelineEventPage
+         * @description Newest first. Pass ``next_cursor`` as ``cursor`` for the next page; null at the end.
+         */
+        PipelineEventPage: {
+            /** Events */
+            events: components["schemas"]["PipelineEventOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** ProfileOut */
+        ProfileOut: {
+            primary_reason: components["schemas"]["ReasonOut"];
+            /** Other Reasons */
+            other_reasons: components["schemas"]["ReasonOut"][];
+            onset: components["schemas"]["OnsetOut"];
+            duration: components["schemas"]["DurationOut"];
+            intent: components["schemas"]["IntentOut"];
+            /** Timeline */
+            timeline: components["schemas"]["TimelineEventOut"][];
+            /** Enclosed Documents */
+            enclosed_documents: components["schemas"]["EnclosedDocumentOut"][];
+        };
+        /** ReasonOut */
+        ReasonOut: {
+            /** Quote */
+            quote: string | null;
+            /** Lines */
+            lines: string[];
+            /** Verified */
+            verified: boolean;
+            /** Check Flags */
+            check_flags: string[];
+            /** Category */
+            category: string;
+            /** Category Label */
+            category_label: string;
+            /** Sensitive */
+            sensitive: boolean;
+            /** Financial Effect */
+            financial_effect: string;
+            confirmation?: components["schemas"]["ConfirmationOut"] | null;
+        };
+        /** RecommendationRunAccepted */
+        RecommendationRunAccepted: {
+            job: components["schemas"]["JobOut"];
+        };
+        /**
+         * ReportKind
+         * @description ``reports.kind``: which pillar's report it is.
+         * @enum {string}
+         */
+        ReportKind: "underwriting" | "lm_recommendation";
+        /** ReportOut */
+        ReportOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ReportKind"];
+            /** Version */
+            version: number;
+            status: components["schemas"]["ReportStatus"];
+            source: components["schemas"]["ReportSource"];
+            /** Notice */
+            notice: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Sections
+             * @description The report's parts, by name. A loss mitigation report also has `options`: a list of {option, status, reason, passage_ids} in the investor's order, never ranked, with the option and status written by code; and `scenarios`: a list of {label, change, explanation, figures: [{ref, value, working}]}, every one hypothetical. Reports written before these parts existed have neither.
+             */
+            sections: {
+                [key: string]: unknown;
+            };
+            /** Guardrail Results */
+            guardrail_results: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ReportSource
+         * @description Who wrote a report: the agents, or the seeded sample the demo starts from.
+         * @enum {string}
+         */
+        ReportSource: "agents" | "seeded_sample";
+        /**
+         * ReportStatus
+         * @description A report is a draft until a person has reviewed it; a sign-off records that review.
+         *
+         *     ``signed_off`` says a person reviewed the report. It is not a decision (rule 3).
+         * @enum {string}
+         */
+        ReportStatus: "draft" | "in_review" | "signed_off";
+        /** RepresentativeScoreOut */
+        RepresentativeScoreOut: {
+            /** Score */
+            score: number;
+            /** Bureau */
+            bureau: string | null;
+            /** Method */
+            method: string;
+            calculation: components["schemas"]["app__api__schemas__assets__CalcOut"];
+        };
+        /**
+         * ReviewPriority
+         * @description Review order for findings and conditions. It describes what to look at first, never
+         *     eligibility (Feature Design 6.5).
+         * @enum {string}
+         */
+        ReviewPriority: "significant" | "attention" | "information";
+        /** RuleSetOut */
+        RuleSetOut: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Label */
+            label: string;
+            /** Banner */
+            banner: string | null;
+        };
+        /** ScoreOut */
+        ScoreOut: {
+            /** Bureau */
+            bureau: string;
+            /** Score */
+            score: number;
+            /** Is Representative */
+            is_representative: boolean;
+            /** Line Ids */
+            line_ids: string[];
+        };
+        /** SignOffIn */
+        SignOffIn: {
+            /** Note */
+            note?: string | null;
+        };
+        /** SignOffOut */
+        SignOffOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /** Report Version */
+            report_version: number;
+            /**
+             * Signed By
+             * Format: uuid
+             */
+            signed_by: string;
+            /** Role */
+            role: string;
+            /**
+             * Signed At
+             * Format: date-time
+             */
+            signed_at: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Statement
+             * @default Records a review. Not a decision.
+             */
+            statement: string;
+            /**
+             * Current
+             * @description False when this review was of a report that is now out of date.
+             * @default true
+             */
+            current: boolean;
+        };
+        /** SignOffResult */
+        SignOffResult: {
+            sign_off: components["schemas"]["SignOffOut"];
+            report_status: components["schemas"]["ReportStatus"];
+            /** Pending Conditions */
+            pending_conditions: number;
+        };
+        /** SourceList */
+        SourceList: {
+            /** Items */
+            items: components["schemas"]["SourceOut"][];
+        };
+        /** SourceOut */
+        SourceOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Passage Count */
+            passage_count: number;
+        };
+        /** TimelineEventOut */
+        TimelineEventOut: {
+            /** Quote */
+            quote: string | null;
+            /** Lines */
+            lines: string[];
+            /** Verified */
+            verified: boolean;
+            /** Check Flags */
+            check_flags: string[];
+            /** When */
+            when: string | null;
+            /** Event */
+            event: string;
+        };
+        /** TradelineOut */
+        TradelineOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Creditor */
+            creditor: string;
+            /** Account Type */
+            account_type: string;
+            /** Ownership */
+            ownership: string | null;
+            /** Opened On */
+            opened_on: string | null;
+            /** Status */
+            status: string | null;
+            /** Balance */
+            balance: string | null;
+            /** Credit Limit */
+            credit_limit: string | null;
+            /** Monthly Payment */
+            monthly_payment: string | null;
+            /** Past Due */
+            past_due: string | null;
+            /** Late 30 */
+            late_30: number;
+            /** Late 60 */
+            late_60: number;
+            /** Late 90 */
+            late_90: number;
+            /** Last Late On */
+            last_late_on: string | null;
+            /** Remarks */
+            remarks: string;
+            /** Line Ids */
+            line_ids: string[];
+            utilization: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            /** Utilization Over Review Level */
+            utilization_over_review_level: boolean;
+            months_since_last_late: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            /** Late In Lookback */
+            late_in_lookback: boolean;
+            /** Derogatory */
+            derogatory: boolean;
+        };
+        /**
+         * TransactionCategory
+         * @description ``transactions.category``: the fixed list of Feature Design 3.5.
+         *
+         *     Mirrors ``app.prompts.schemas.transactions.TransactionCategory`` (a test keeps them equal), so
+         *     the database layer does not import the prompts package.
+         * @enum {string}
+         */
+        TransactionCategory: "payroll deposit" | "other income deposit" | "transfer in" | "transfer out" | "housing payment" | "loan payment" | "credit card payment" | "utility" | "insurance" | "everyday spending" | "overdraft or returned-item fee" | "other fee" | "refund" | "other";
+        /**
+         * TransactionDirection
+         * @description Which way money moved. ``transactions.amount`` is always the size, never negative.
+         * @enum {string}
+         */
+        TransactionDirection: "credit" | "debit";
+        /** TransactionOut */
+        TransactionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Line Id */
+            line_id: string;
+            /** Account Last4 */
+            account_last4: string | null;
+            /**
+             * Posted On
+             * Format: date
+             */
+            posted_on: string;
+            /** Description */
+            description: string;
+            /** Amount */
+            amount: string;
+            direction: components["schemas"]["TransactionDirection"];
+            category: components["schemas"]["TransactionCategory"];
+            category_source: components["schemas"]["CategorySource"];
+            system_category: components["schemas"]["TransactionCategory"];
+            /** Counterparty */
+            counterparty: string | null;
+            /** Needs Review */
+            needs_review: boolean;
+            /** Sourced */
+            sourced: boolean;
+            /** Sourced Note */
+            sourced_note: string | null;
+            change: components["schemas"]["ChangeOut"] | null;
+            payroll_match: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+            large_deposit: components["schemas"]["app__api__schemas__assets__CalcOut"] | null;
+        };
+        /**
+         * TransactionReviewIn
+         * @description Give a line another category, or mark a deposit as sourced. The reason is required.
+         */
+        TransactionReviewIn: {
+            category?: components["schemas"]["TransactionCategory"] | null;
+            /** Sourced */
+            sourced?: boolean | null;
+            /** Reason */
+            reason: string;
+        };
+        /** UnderwritingReportOut */
+        UnderwritingReportOut: {
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            run_status: components["schemas"]["AnalysisStatus"];
+            report: components["schemas"]["ReportOut"];
+            /** Findings */
+            findings: components["schemas"]["FindingOut"][];
+            /** Conditions */
+            conditions: components["schemas"]["ConditionOut"][];
+            /** Agent Runs */
+            agent_runs: components["schemas"]["AgentRunOut"][];
+            /** Agent Tool Calls */
+            agent_tool_calls: components["schemas"]["AgentToolCallOut"][];
+            /** Sign Offs */
+            sign_offs: components["schemas"]["SignOffOut"][];
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
+        };
+        /** WaterfallConditionOut */
+        WaterfallConditionOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Expression */
+            expression: string;
+            /** Values */
+            values: {
+                [key: string]: unknown;
+            };
+            /** Passage Id */
+            passage_id: string | null;
+            /** Derived */
+            derived: boolean;
+            /** Note */
+            note?: string | null;
+            /** Evidence */
+            evidence?: {
+                [key: string]: unknown;
+            }[];
+            status: components["schemas"]["WaterfallStatus"];
+            effective_status: components["schemas"]["WaterfallStatus"];
+            override: components["schemas"]["app__api__schemas__reports__OverrideOut"] | null;
+        };
+        /**
+         * WaterfallOption
+         * @description The loss mitigation options in waterfall order (Feature Design 8.3).
+         * @enum {string}
+         */
+        WaterfallOption: "repayment_plan" | "forbearance" | "payment_deferral" | "loan_modification" | "short_sale" | "deed_in_lieu";
+        /** WaterfallOptionOut */
+        WaterfallOptionOut: {
+            option: components["schemas"]["WaterfallOption"];
+            /** Order No */
+            order_no: number;
+            status: components["schemas"]["WaterfallStatus"];
+            original_status: components["schemas"]["WaterfallStatus"];
+            /** Conditions */
+            conditions: components["schemas"]["WaterfallConditionOut"][];
+            /** Overridden */
+            overridden: boolean;
+            /** Override Reason */
+            override_reason: string | null;
+            /** Overridden By */
+            overridden_by: string | null;
+            /** Overridden At */
+            overridden_at: string | null;
+        };
+        /**
+         * WaterfallStatus
+         * @description What the rules found for an option. ``met`` says its conditions are met, nothing more.
+         * @enum {string}
+         */
+        WaterfallStatus: "met" | "not_met" | "not_evaluable" | "not_reached" | "needs_confirmation";
+        /** CalcOut */
+        app__api__schemas__assets__CalcOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
+            /** Unit */
+            unit: string;
+            /** Formula */
+            formula: string;
+            /** Inputs */
+            inputs: {
+                [key: string]: string;
+            };
+            /** Working */
+            working: string;
+            /** Config Version */
+            config_version: string;
+            /** Evidence */
+            evidence: components["schemas"]["app__api__schemas__assets__RefOut"][];
+        };
+        /**
+         * RefOut
+         * @description A figure's source: a line of a document, or the hand-entered loan scenario or income run.
+         */
+        app__api__schemas__assets__RefOut: {
+            /** Document Id */
+            document_id?: string | null;
+            /** Field */
+            field?: string | null;
+            /** Line Ids */
+            line_ids?: string[];
+            /** Source */
+            source?: string | null;
+            /** Calculation */
+            calculation?: string | null;
+        };
+        /** CalcOut */
+        app__api__schemas__income__CalcOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Value */
+            value: string;
+            /** Unit */
+            unit: string;
+            /** Formula */
+            formula: string;
+            /** Inputs */
+            inputs: {
+                [key: string]: string;
+            };
+            /** Working */
+            working: string;
+            /** Config Version */
+            config_version: string;
+            /** Evidence */
+            evidence: components["schemas"]["app__api__schemas__income__RefOut"][];
+        };
+        /**
+         * OverrideOut
+         * @description A person's include or exclude. The system's own decision stays in ``system_*``.
+         */
+        app__api__schemas__income__OverrideOut: {
+            /** Included */
+            included: boolean;
+            /** Reason */
+            reason: string;
+            /**
+             * By
+             * Format: uuid
+             */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /**
+         * RefOut
+         * @description A figure's source: a stored field of one document, and the lines it was read from.
+         */
+        app__api__schemas__income__RefOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Field */
+            field: string;
+            /** Line Ids */
+            line_ids: string[];
+        };
+        /** OverrideOut */
+        app__api__schemas__reports__OverrideOut: {
+            status: components["schemas"]["WaterfallStatus"];
+            /** Reason */
+            reason: string;
+            /**
+             * By
+             * Format: uuid
+             */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /** DraftAccepted */
+        DraftAccepted: {
+            job: components["schemas"]["JobOut"];
+            /**
+             * Draft Id
+             * Format: uuid
+             */
+            draft_id: string;
+        };
+        /**
+         * DraftActionKind
+         * @description ``draft_actions.kind``: what a person recorded about a version. Neither sends anything.
+         * @enum {string}
+         */
+        DraftActionKind: "reviewed" | "released";
+        /** DraftActionOut */
+        DraftActionOut: {
+            kind: components["schemas"]["DraftActionKind"];
+            /** Version */
+            version: number;
+            /**
+             * By
+             * Format: uuid
+             */
+            by: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Current */
+            current: boolean;
+        };
+        /** DraftCheckOut */
+        DraftCheckOut: {
+            /** Section */
+            section: string;
+            /** Check */
+            check: string;
+            /** Detail */
+            detail: string;
+            /** Regenerated */
+            regenerated: boolean;
+            /** Flagged */
+            flagged: boolean;
+        };
+        /** DraftCreateIn */
+        DraftCreateIn: {
+            type: components["schemas"]["DraftType"];
+        };
+        /**
+         * DraftFactOut
+         * @description A figure, date or list line a written section may repeat.
+         */
+        DraftFactOut: {
+            /** Ref */
+            ref: string;
+            /** Value */
+            value: string;
+            /** Working */
+            working: string;
+        };
+        /** DraftHistoryOut */
+        DraftHistoryOut: {
+            /** Version */
+            version: number;
+            origin: components["schemas"]["DraftOrigin"];
+            /** By */
+            by: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /** DraftJobAccepted */
+        DraftJobAccepted: {
+            job: components["schemas"]["JobOut"];
+        };
+        /** DraftListOut */
+        DraftListOut: {
+            /** Types */
+            types: components["schemas"]["DraftTypeOut"][];
+            /** Drafts */
+            drafts: components["schemas"]["DraftSummaryOut"][];
+            /** Notice */
+            notice: string;
+        };
+        /**
+         * DraftOrigin
+         * @description ``draft_versions.origin``.
+         * @enum {string}
+         */
+        DraftOrigin: "generated" | "edited" | "regenerated";
+        /** DraftOut */
+        DraftOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            type: components["schemas"]["DraftType"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "writing" | "failed" | "draft" | "reviewed" | "released";
+            /** Writing */
+            writing: boolean;
+            /** Out Of Date */
+            out_of_date: boolean;
+            /** Version */
+            version: number | null;
+            /** Borrower Facing */
+            borrower_facing: boolean;
+            template: components["schemas"]["DraftTemplateOut"] | null;
+            /** Sections */
+            sections: components["schemas"]["DraftSectionOut"][];
+            /** Facts */
+            facts: components["schemas"]["DraftFactOut"][];
+            /** Check Results */
+            check_results: components["schemas"]["DraftCheckOut"][];
+            /** Release Blockers */
+            release_blockers: ("not_reviewed" | "failed_checks" | "out_of_date")[];
+            /** Actions */
+            actions: components["schemas"]["DraftActionOut"][];
+            /** History */
+            history: components["schemas"]["DraftHistoryOut"][];
+            job: components["schemas"]["JobOut"] | null;
+            /** Notice */
+            notice: string;
+        };
+        /** DraftReleaseOut */
+        DraftReleaseOut: {
+            /** Copy Text */
+            copy_text: string;
+            /** Notice */
+            notice: string;
+            draft: components["schemas"]["DraftOut"];
+        };
+        /**
+         * DraftSectionEditIn
+         * @description A person's text for one free section, and the version they were looking at.
+         */
+        DraftSectionEditIn: {
+            /** Text */
+            text: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * DraftSectionKind
+         * @description What may write a draft section: ``fixed`` is copied word for word, ``list`` and ``facts``
+         *     are built by code, and only ``free`` is written by AI and edited by people.
+         * @enum {string}
+         */
+        DraftSectionKind: "fixed" | "list" | "facts" | "free";
+        /** DraftSectionOut */
+        DraftSectionOut: {
+            /** Id */
+            id: string;
+            kind: components["schemas"]["DraftSectionKind"];
+            /** Title */
+            title: string;
+            /** Text */
+            text: string;
+            /** Editable */
+            editable: boolean;
+            /** Max Chars */
+            max_chars: number | null;
+        };
+        /** DraftSummaryOut */
+        DraftSummaryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            type: components["schemas"]["DraftType"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "writing" | "failed" | "draft" | "reviewed" | "released";
+            /** Writing */
+            writing: boolean;
+            /** Out Of Date */
+            out_of_date: boolean;
+            /** Version */
+            version: number | null;
+        };
+        /** DraftTemplateOut */
+        DraftTemplateOut: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
+            /** Label */
+            label: string;
+            /** Settings Version */
+            settings_version: string;
+        };
+        /**
+         * DraftType
+         * @description ``drafts.type``: the case communications (Feature Design 9).
+         * @enum {string}
+         */
+        DraftType: "case_summary" | "missing_document_request" | "borrower_status_update";
+        /** DraftTypeOut */
+        DraftTypeOut: {
+            type: components["schemas"]["DraftType"];
+            /** Available */
+            available: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Draft Id */
+            draft_id: string | null;
+        };
+        /** DraftVersionIn */
+        DraftVersionIn: {
+            /** Version */
+            version: number;
         };
     };
     responses: {
@@ -932,6 +3922,1856 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    runAssetLiabilityAnalysis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetRunAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLatestAssetLiabilityAnalysis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetAnalysisOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reviewObligation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                obligation_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObligationReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetAnalysisOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reviewTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetAnalysisOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listCaseAudit: {
+        parameters: {
+            query?: {
+                /** @description Exact action name */
+                action?: string | null;
+                entity_type?: string | null;
+                limit?: number;
+                /** @description Id of the last event already seen */
+                before?: number | null;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overrideCompletenessItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemOverrideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletenessResultOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runCreditAnalysis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditRunAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLatestCreditAnalysis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditAnalysisOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getPageImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                page: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageImageOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runHardshipReading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HardshipRunAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLatestHardshipAssessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HardshipAssessmentOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adjustBudgetLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                line_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetAdjustIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HardshipAssessmentOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirmHardshipItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmationsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmationsOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The confirmations were saved, but the paused pipeline could not be resumed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    runIncomeAnalysis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeRunAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLatestIncomeAnalysis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeAnalysisOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reviewIncomeComponent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                component_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComponentReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeAnalysisOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLmPipeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Case not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    startLmPipeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The role may not start the pipeline */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Case not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listLmPipelineEvents: {
+        parameters: {
+            query?: {
+                /** @description The next_cursor of the page before. */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineEventPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Case not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runLmRecommendation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationRunAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description no_loan_record: the case has no loan record. no_rule_set: no rule set is configured for its investor */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLatestLmRecommendation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmRecommendationOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rerunLmAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent: components["schemas"]["AgentName"];
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationRunAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overrideLmCondition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                condition_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverrideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmRecommendationOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signOffLmRecommendation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignOffIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignOffResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description no_report: there is no report on the newest result. out_of_date: the report was written before the latest changes. already_signed: this person recorded a review of this version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    addLmAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LmRecommendationOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the administrator makes no case actions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description no_report: there is no report to leave a note on */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLoanScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanScenarioOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    putLoanScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanScenarioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanScenarioOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runUnderwritingReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationRunAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLatestUnderwritingReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnderwritingReportOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rerunUnderwritingAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent: components["schemas"]["AgentName"];
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationRunAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    addUnderwritingCondition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConditionAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnderwritingReportOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reviewUnderwritingCondition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                condition_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConditionDecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnderwritingReportOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signOffUnderwritingReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignOffIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignOffResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sendGuidelineFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    askGuideline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuidelineAnswerOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getGuidelinePassage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassageOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listGuidelineSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftListOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description not_found: no such case for this reader */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    createDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the administrator makes no case actions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_available_yet: completeness lists nothing outstanding, or there is no report */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description not_found: no such case for this reader, or no such draft */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    editDraftSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                section_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftSectionEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the role may not act on a draft */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader, or no such draft or section */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description edit_conflict: the draft has changed since that version, or is being written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description fixed_section: that section is written by code. validation_failed: the body is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    regenerateDraftSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                section_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftJobAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the role may not act on a draft */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader, or no such draft or section */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description edit_conflict: the draft is being written, or has no version yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description fixed_section: that section is written by code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    reviewDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftVersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the role may not act on a draft */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader, or no such draft */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description edit_conflict: the draft has changed since that version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    releaseDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftVersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftReleaseOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the role may not act on a draft */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such case for this reader, or no such draft */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_reviewed, failed_checks or out_of_date: why the release cannot be recorded. on_hold and second_review_outstanding are reserved for the compliance clock and the second review. edit_conflict: the draft has changed since that version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getIntake: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description not_found: no such loss mitigation case for this reader */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    recordCaseEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseEventIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeOut"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: the administrator makes no case actions */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found: no such loss mitigation case for this reader */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description already_recorded: this kind has a value, so correct it; already_corrected: that value is not the current one */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description reason_required: a correction needs a reason; unknown_event: no such value of that kind; or validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
 }

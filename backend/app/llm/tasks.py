@@ -41,7 +41,7 @@ CLASSIFY_PAGES = 2
 _CLOSING_TAG_RE = re.compile(
     r"</\s*(document|transactions|letter|application|flags|evidence|question|passages|"
     r"case_facts|case|dossier|findings|finding|guidance|fixes|waterfall|hardship|code_checks|draft|"
-    r"tool_results|working_notes)\s*>",
+    r"tool_results|working_notes|items|sections|facts|audience|draft_type)\s*>",
     re.IGNORECASE,
 )
 
@@ -328,6 +328,10 @@ def format_transactions(transactions: Sequence[TransactionInput]) -> str:
     )
 
 
+# The prompt bank statement lines are labelled with, as recorded beside a labelling.
+LABEL_PROMPT_ID = "label-transactions@1"
+
+
 async def label_transactions(
     transactions: Sequence[TransactionInput],
     *,
@@ -359,7 +363,7 @@ async def label_transactions(
             break
         call = await gw.run(
             "label_transactions",
-            "label-transactions@1",
+            LABEL_PROMPT_ID,
             {**variables, "transactions": format_transactions(pending)},
             LabelTransactionsResult,
             provider=provider,

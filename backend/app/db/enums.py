@@ -97,6 +97,7 @@ class ConfigKind(StrEnum):
     RULE_SET = "rule_set"
     LLM = "llm"
     TEMPLATES = "templates"
+    PIPELINE_SETTINGS = "pipeline_settings"  # the loss mitigation pipeline's own settings
 
 
 class ConfigLabel(StrEnum):
@@ -116,6 +117,8 @@ class AnalysisFeature(StrEnum):
     UNDERWRITING = "underwriting"
     LM_RECOMMENDATION = "lm_recommendation"
     COMPLETENESS = "completeness"
+    LM_PIPELINE = "lm_pipeline"  # one pass through the loss mitigation stages
+    LM_COMMUNICATION = "lm_communication"
 
 
 class AnalysisStatus(StrEnum):
@@ -255,6 +258,8 @@ class AgentRunName(StrEnum):
     SUPERVISOR = "supervisor"
     GUIDELINE_RESEARCHER = "guideline_researcher"
     WHATIF_ANALYST = "whatif_analyst"
+    REGULATION_RESEARCHER = "regulation_researcher"
+    COMMUNICATIONS_DRAFTER = "communications_drafter"
 
 
 class AgentRunStatus(StrEnum):
@@ -283,6 +288,85 @@ class WaterfallStatus(StrEnum):
     NOT_EVALUABLE = "not_evaluable"
     NOT_REACHED = "not_reached"
     NEEDS_CONFIRMATION = "needs_confirmation"
+
+
+class PipelineStage(StrEnum):
+    """``case_stage_records.stage``: the stages of a loss mitigation case, in order."""
+
+    INTAKE = "intake"
+    DOCUMENTS = "documents"
+    HARDSHIP_READING = "hardship_reading"
+    BUDGET = "budget"
+    CONFIRMATION = "confirmation"
+    RULES = "rules"
+    RESEARCH = "research"
+    REPORT = "report"
+
+
+class CaseStageOutcome(StrEnum):
+    """``case_stage_records.outcome``: how one attempt at a stage ended. Whether a ``done`` stage
+    is out of date is computed from its input fingerprint, never stored."""
+
+    DONE = "done"
+    WAITING = "waiting"  # on a person: the confirmation pause
+    BLOCKED = "blocked"  # something is missing
+    FAILED = "failed"
+
+
+class ReportSection(StrEnum):
+    """``report_annotations.section``: where a person's note sits in a recommendation report."""
+
+    WATERFALL = "waterfall"
+    LENDER_VIEW = "lender_view"
+    BORROWER_SITUATION = "borrower_situation"
+    OPTIONS = "options"
+    MISSING_INFORMATION = "missing_information"
+    COMPLIANCE_POINTS = "compliance_points"
+    ITEMS_FOR_HUMAN_REVIEW = "items_for_human_review"
+
+
+class CaseEventKind(StrEnum):
+    """``case_events.kind``: the dates a person records on a loss mitigation case. A request for
+    assistance is the ``application_received`` event."""
+
+    APPLICATION_RECEIVED = "application_received"
+    APPLICATION_COMPLETE = "application_complete"
+    EARLIEST_UNPAID_DUE_DATE = "earliest_unpaid_due_date"
+    FORECLOSURE_SALE_DATE = "foreclosure_sale_date"
+    FIRST_FORECLOSURE_FILING = "first_foreclosure_filing"
+
+
+class DraftType(StrEnum):
+    """``drafts.type``: the case communications (Feature Design 9)."""
+
+    CASE_SUMMARY = "case_summary"
+    MISSING_DOCUMENT_REQUEST = "missing_document_request"
+    BORROWER_STATUS_UPDATE = "borrower_status_update"
+
+
+class DraftSectionKind(StrEnum):
+    """What may write a draft section: ``fixed`` is copied word for word, ``list`` and ``facts``
+    are built by code, and only ``free`` is written by AI and edited by people."""
+
+    FIXED = "fixed"
+    LIST = "list"
+    FACTS = "facts"
+    FREE = "free"
+
+
+class DraftOrigin(StrEnum):
+    """``draft_versions.origin``."""
+
+    GENERATED = "generated"
+    EDITED = "edited"
+    REGENERATED = "regenerated"
+
+
+class DraftActionKind(StrEnum):
+    """``draft_actions.kind``: what a person recorded about a version. Neither sends anything."""
+
+    REVIEWED = "reviewed"
+    RELEASED = "released"
 
 
 class IncomeComponentKind(StrEnum):

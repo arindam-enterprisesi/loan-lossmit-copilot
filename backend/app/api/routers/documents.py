@@ -40,6 +40,7 @@ from app.api.schemas.jobs import JobOut
 from app.db.enums import DocumentType, Role
 from app.db.models import Document
 from app.db.session import get_session
+from app.services import case_pipeline
 from app.services import cases as case_service
 from app.services import documents as document_service
 from app.services import review as review_service
@@ -244,6 +245,7 @@ async def review_field(
     flags_now = [f for f in await open_flags(session, document) if f.entity_id == row.id]
     out = field_from_row(row, document.id, flags_now, meta)
     await session.commit()
+    await case_pipeline.refresh_code_stages(session, document.case_id)
     return out
 
 

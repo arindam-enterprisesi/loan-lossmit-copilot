@@ -69,7 +69,8 @@ GOOD_DRAFT = {
 
 
 class RoutingModel:
-    """Replies by the output model asked for; records every request."""
+    """Replies by the output model asked for; records every request. A loss mitigation
+    sub-agent's tool turn gets no tool call, and its researchers find nothing."""
 
     name = "fake"
 
@@ -80,6 +81,8 @@ class RoutingModel:
 
     async def complete(self, request: AdapterRequest) -> AdapterResponse:
         self.requests.append(request)
+        if request.output_model is None:  # a tool turn: ready to answer at once
+            return AdapterResponse(text="I am ready.", input_tokens=10, output_tokens=10)
         name = request.output_model.__name__
         if name == "GuidelineAnswerResult":
             body: dict[str, Any] = {
@@ -90,7 +93,13 @@ class RoutingModel:
                 "comparison": None,
                 "facts_to_check": ["The date the application was received"],
             }
-        elif name in ("UnderwritingDraft", "LmDraft"):
+        elif name == "LmSupervisorDecision":
+            body = {"tasks": []}  # code then runs its default tasks
+        elif name == "GuidelineResearchNote":
+            body = {"references": [], "facts_to_check": [], "gaps": []}
+        elif name == "WhatIfNote":
+            body = {"scenarios": []}
+        elif name in ("UnderwritingDraft", "LmDraftV2"):
             body = (
                 self.writer_drafts.pop(0) if len(self.writer_drafts) > 1 else self.writer_drafts[0]
             )
@@ -101,7 +110,7 @@ class RoutingModel:
         return AdapterResponse(text=json.dumps(body), input_tokens=10, output_tokens=10)
 
     def count(self, name: str) -> int:
-        return sum(1 for r in self.requests if r.output_model.__name__ == name)
+        return sum(1 for r in self.requests if r.output_model and r.output_model.__name__ == name)
 
 
 def gateway(model: RoutingModel) -> Gateway:
@@ -254,19 +263,23 @@ async def test_rerunning_the_critic_writes_the_next_version(session: AsyncSessio
 
 
 async def test_lm_agents_explain_the_rules_and_cite_regulation_x(session: AsyncSession) -> None:
+    """The classic Researcher; the agentic one is covered by ``test_lm_agentic.py``."""
     await seed_hardship_profile(session, ANGELA)
     await seed_loan_record(session, ANGELA, DATA["loan_record"])
     run = await run_recommendation_rules(session, ANGELA)
     draft = {
         "lender_view": "Foreclosure is a loss of 16,310.00 under illustrative settings.",
         "borrower_situation": "Hours were cut and the duration is unknown.",
+        "option_reasons": [{"option": "loan_modification", "reason": "All conditions are met."}],
         "missing_information": ["The August 2026 bank statement."],
         "compliance_points": ["12 CFR 1024.41(b): check the date the application was received."],
         "items_for_human_review": ["Confirm the hardship duration."],
     }
     model = RoutingModel([draft])
 
-    report = await run_lm_agents(session, run, gateway=gateway(model))
+    report = await run_lm_agents(
+        session, run, config=classic_config(agentic_lm=False), gateway=gateway(model)
+    )
 
     assert report.kind == ReportKind.LM_RECOMMENDATION and report.run_id == run.id
     refs = [r["passage_id"] for r in report.sections["guideline_references"]]
@@ -276,7 +289,9 @@ async def test_lm_agents_explain_the_rules_and_cite_regulation_x(session: AsyncS
     regulation_questions = [
         r
         for r in model.requests
-        if r.output_model.__name__ == "GuidelineAnswerResult" and "Case " in r.messages[0].content
+        if r.output_model is not None
+        and r.output_model.__name__ == "GuidelineAnswerResult"
+        and "Case " in r.messages[0].content
     ]
     assert regulation_questions  # the case facts went with the Regulation X questions
 

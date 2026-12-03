@@ -2,7 +2,7 @@
 
     uv run python -m app.db.reset_demo --yes --upload [--fake-reader]
 
-It empties the database, removes the files stored in S3, and rebuilds the demo: the three users, the
+It empties the database, removes the files stored in S3, and rebuilds the demo: the demo users, the
 two cases with their profiles (Daniel Reyes, Pillar 1, and Angela Whitfield, Pillar 2), Angela's
 simulated loan record and hardship profile, plus the sample report to review (Angela's waterfall,
 lender view and draft report: labelled ``seeded_sample``). Daniel has no seeded underwriting

@@ -12,6 +12,10 @@ What the rules read:
 * the mortgage statement's balance, regular payment and past-due amount, with the loan record (the
   simulated servicing record) as the fallback and the only source of months delinquent.
 
+The rule set is the one configured for the investor on the case's loan record
+(``config/lm_pipeline.yaml``). There is no default: with no loan record, or an investor nobody has
+configured, the rules are not applied.
+
 A run is created only when its result is complete, so the newest run is always one with a waterfall.
 Overrides are a person's reasoned changes to a condition's status: they carry to the next run by
 condition id, with the system's own status shown beside them (rule 6), and the statuses recompute.
@@ -32,8 +36,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.enums import (
     AnalysisFeature,
     AnalysisStatus,
+    CaseStageOutcome,
     JobStatus,
     LoanRecordSource,
+    PipelineStage,
     WaterfallOption,
     WaterfallStatus,
 )
@@ -50,9 +56,10 @@ from app.services.calculations import Calc, Evidence, cents
 from app.services.case_facts import DocFacts, load_case_documents
 from app.services.config_versions import record_config_versions
 from app.services.documents import UploadFailedError
+from app.services.lm_pipeline_config import LoadedPipelineConfig, get_pipeline_config
 from app.services.pipeline import cause_chain
 from app.services.queue import RECOMMENDATION_FUNCTION, JobQueue
-from app.services.rules_config import LoadedRuleSet, RuleSetConfig, get_rule_set
+from app.services.rules_config import LoadedRuleSet, RuleSetConfig
 from app.services.rules_engine import Fact, Judgement, RuleInputs, RulesOutcome, evaluate
 from app.services.security import CurrentUser
 from app.services.waterfall_status import override_summary, recompute
@@ -62,6 +69,14 @@ logger = logging.getLogger(__name__)
 RECOMMENDATION_JOB_KIND = "lm_recommendation"
 FAILED_MESSAGE = "The rules could not be applied to this case."
 MORTGAGE_STATEMENT = "mortgage_statement"
+
+
+class RuleSetError(Exception):
+    """No rule set can be chosen for the case. ``status`` and ``code`` are for the API."""
+
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
 
 
 # --- reading the case ------------------------------------------------------------------------
@@ -121,6 +136,27 @@ def _judgement(profile: Any, item: str) -> Judgement:
         "line_ids": list(data.get("lines") or []),
     }
     return Judgement(value, confirmed, (evidence,))
+
+
+async def rule_set_for_case(
+    session: AsyncSession, case_id: uuid.UUID, pipeline: LoadedPipelineConfig | None = None
+) -> LoadedRuleSet:
+    """The rule set of the investor on the case's loan record, or ``RuleSetError``."""
+    record = await session.scalar(sa.select(LoanRecord).where(LoanRecord.case_id == case_id))
+    if record is None:
+        raise RuleSetError(
+            409,
+            "no_loan_record",
+            "This case has no loan record, so no investor's rule set can be chosen.",
+        )
+    loaded = (pipeline or get_pipeline_config()).rule_set_for(record.investor)
+    if loaded is None:
+        raise RuleSetError(
+            409,
+            "no_rule_set",
+            f"No rule set is configured for the investor {record.investor}.",
+        )
+    return loaded
 
 
 async def gather_inputs(
@@ -225,7 +261,7 @@ async def run_recommendation_rules(
     """Apply the rule set to the case and store a new recommendation run. This is step 4 of
     Arindam's graph and what ``POST /cases/{id}/lm-recommendation`` runs. It flushes and the caller
     commits. No model is called."""
-    loaded = rule_set or get_rule_set()
+    loaded = rule_set or await rule_set_for_case(session, case_id)
     await record_config_versions(session, [loaded.use()])
     inputs = await gather_inputs(session, case_id, loaded.config)
     outcome = evaluate(loaded.config, inputs)
@@ -348,8 +384,21 @@ async def run_recommendation_job(
         job.attempts += 1
         await session.commit()
         try:
+            from app.services import case_stages  # it reads the rules' inputs from this module
+
+            # The same stage record as a pipeline pass writes, with the fingerprint taken first.
+            fingerprint = await case_stages.fingerprint(session, case_id, PipelineStage.RULES)
             run = await run_recommendation_rules(
                 session, case_id, user_id=user_id, job_id=job_id, rule_set=rule_set
+            )
+            await case_stages.append_record(
+                session,
+                case_id,
+                PipelineStage.RULES,
+                CaseStageOutcome.DONE,
+                fingerprint,
+                output_run_id=run.id,
+                created_by=user_id,
             )
             job.stage, job.progress = "agents", 0.6
             await session.commit()

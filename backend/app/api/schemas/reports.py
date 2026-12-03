@@ -24,6 +24,7 @@ from app.db.enums import (
     ConditionDecision,
     ConditionSource,
     ReportKind,
+    ReportSection,
     ReportSource,
     ReportStatus,
     ReviewPriority,
@@ -90,6 +91,8 @@ class AgentRunOut(BaseModel):
     output_tokens: int | None
     started_at: datetime | None
     finished_at: datetime | None
+    # The skills the agent was given for this attempt, as name@version.
+    skills: list[str]
 
 
 class AgentToolCallOut(BaseModel):
@@ -119,6 +122,8 @@ class SignOffOut(BaseModel):
     signed_at: datetime
     note: str | None
     statement: str = SIGN_OFF_STATEMENT
+    # False once something the report rests on changed: the record stays, on the earlier inputs.
+    current: bool = True
 
 
 class ReportOut(BaseModel):
@@ -210,6 +215,14 @@ class RecommendationRunAccepted(BaseModel):
     job: JobOut
 
 
+class AnnotationOut(BaseModel):
+    id: uuid.UUID
+    section: ReportSection
+    text: str
+    by: uuid.UUID
+    at: datetime
+
+
 class LmRecommendationOut(BaseModel):
     run_id: uuid.UUID
     run_status: AnalysisStatus
@@ -218,8 +231,13 @@ class LmRecommendationOut(BaseModel):
     rule_set: RuleSetOut | None
     waterfall: list[WaterfallOptionOut]
     lender_view: LenderViewOut | None
-    # Null until the agents (or the seeded sample) have written one.
+    # Null until the agents (or the seeded sample) have written one. It may be an earlier
+    # evaluation's report.
     report: UnderwritingReportOut | None
+    # The report was written before something it rests on changed.
+    report_out_of_date: bool = False
+    # People's notes on the report shown, oldest first.
+    annotations: list[AnnotationOut]
 
 
 # --- what a person sends ---------------------------------------------------------------------
@@ -285,6 +303,23 @@ class OverrideIn(BaseModel):
         return value
 
 
+class AnnotationIn(BaseModel):
+    """A note on one part of the recommendation report."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    section: ReportSection
+    text: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("text")
+    @classmethod
+    def _text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("a note needs text")
+        return value
+
+
 class SignOffIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -335,6 +370,7 @@ def agent_run_from_row(row: AgentRun) -> AgentRunOut:
         output_tokens=row.output_tokens,
         started_at=row.started_at,
         finished_at=row.finished_at,
+        skills=list(row.skills or []),
     )
 
 
@@ -429,6 +465,17 @@ def option_from_row(row: WaterfallResult) -> WaterfallOptionOut:
     )
 
 
+def rule_set_out(rule_set: dict[str, Any]) -> RuleSetOut:
+    """A rule set as a run records it (``config_versions["rule_set"]``), with its banner."""
+    return RuleSetOut(
+        name=rule_set["name"],
+        version=rule_set["version"],
+        label=rule_set["label"],
+        banner=rule_set.get("banner")
+        or (ILLUSTRATIVE_BANNER if rule_set["label"] == "illustrative" else None),
+    )
+
+
 def recommendation_from_view(view: WaterfallView) -> LmRecommendationOut:
     rule_set = view.run.config_versions.get("rule_set")
     seeded = bool(view.report and view.report.report.source == ReportSource.SEEDED_SAMPLE)
@@ -439,17 +486,7 @@ def recommendation_from_view(view: WaterfallView) -> LmRecommendationOut:
         run_status=view.run.status,
         source="seeded_sample" if seeded else "rules_engine",
         notice=SEEDED_NOTICE if seeded else None,
-        rule_set=(
-            RuleSetOut(
-                name=rule_set["name"],
-                version=rule_set["version"],
-                label=rule_set["label"],
-                banner=rule_set.get("banner")
-                or (ILLUSTRATIVE_BANNER if rule_set["label"] == "illustrative" else None),
-            )
-            if rule_set
-            else None
-        ),
+        rule_set=rule_set_out(rule_set) if rule_set else None,
         waterfall=[option_from_row(o) for o in view.options],
         lender_view=(
             LenderViewOut(
@@ -465,5 +502,25 @@ def recommendation_from_view(view: WaterfallView) -> LmRecommendationOut:
             if lender
             else None
         ),
-        report=report_from_view(view.report) if view.report else None,
+        report=_recommendation_report(view),
+        report_out_of_date=view.report_out_of_date,
+        annotations=[
+            AnnotationOut(id=a.id, section=a.section, text=a.text, by=a.created_by, at=a.created_at)
+            for a in view.annotations
+        ],
     )
+
+
+def _recommendation_report(view: WaterfallView) -> UnderwritingReportOut | None:
+    """The report as shown with the waterfall. An out-of-date one is not shown as signed off, and
+    its recorded reviews are marked as made on earlier inputs. No row changes."""
+    if view.report is None:
+        return None
+    out = report_from_view(view.report)
+    if not view.report_out_of_date:
+        return out
+    if out.report.status == ReportStatus.SIGNED_OFF:
+        out.report.status = ReportStatus.IN_REVIEW
+    for sign_off in out.sign_offs:
+        sign_off.current = False
+    return out

@@ -95,6 +95,8 @@ describe("decision wording on the Loss Mitigation recommendation", () => {
     render(<RecommendationWorkspace cases={mockCases.filter((c) => c.id === ANGELA_CASE_ID)} />);
     await screen.findByRole("heading", { name: "Waterfall" });
     await screen.findByRole("heading", { name: "Sign off review" });
+    await screen.findByRole("heading", { name: "Hypothetical what-if scenarios" });
+    expect(screen.getByTestId("run-log")).toBeInTheDocument();
     expectNoDecisionWords();
 
     // Open every option card, as a reviewer reading the conditions would.

@@ -57,6 +57,24 @@ def test_a_budget_that_makes_no_sense_or_is_unknown_is_refused(change: dict[str,
         AgentsConfig.model_validate(data)
 
 
+def test_loss_mitigation_research_is_agentic_with_its_own_task_limit() -> None:
+    config = get_agents_config()
+
+    assert config.graph.agentic_lm is True
+    # Enough for a task on every option and every Regulation X topic.
+    assert config.graph.max_lm_research_tasks >= 8
+    assert "regulation_researcher" in config.tools.max_steps_by_agent
+
+
+@pytest.mark.parametrize("key", ["agentic_lm", "max_lm_research_tasks"])
+def test_the_loss_mitigation_graph_settings_cannot_be_left_out(key: str) -> None:
+    data = raw()
+    del data["graph"][key]
+
+    with pytest.raises(ValidationError, match=key):
+        AgentsConfig.model_validate(data)
+
+
 def test_a_step_budget_for_an_unknown_agent_name_is_refused() -> None:
     data = raw()
     data["tools"] = {**data["tools"], "max_steps_by_agent": {"planner": 3}}
@@ -121,7 +139,7 @@ def test_a_tool_agent_cannot_make_more_than_a_handful_of_tool_calls() -> None:
     """One report once used 57 guideline searches. Steps times calls per step is the most one tool
     agent can run, so loosening either setting past this fails here and has to be a decision."""
     tools = get_agents_config().tools
-    for agent in ("guideline_researcher", "whatif_analyst", "critic"):
+    for agent in ("guideline_researcher", "regulation_researcher", "whatif_analyst", "critic"):
         assert tools.steps_for(agent) * tools.max_calls_per_step <= 8, agent
 
 

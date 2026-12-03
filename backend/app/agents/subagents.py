@@ -14,24 +14,34 @@ tool, with their working, and the Critic's verdict can never overrule the code c
 from __future__ import annotations
 
 import json
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
 
 from app.agents.context import finding_slice, fit, render_tool_results
 from app.agents.findings import render_findings
+from app.agents.lm_research import LmCase, render_items, validate_lm_plan
 from app.agents.research import (
     validate_guideline_note,
     validate_plan,
     validate_whatif_note,
 )
+from app.agents.skills import Skill, render_skills, select, select_all
 from app.agents.state import AgentContext
 from app.agents.tool_loop import ToolLoopResult, run_tool_loop, tool_call_recorder
-from app.agents.tools import ToolContext, tools_for
+from app.agents.tools import Tool, ToolContext, tools_for
 from app.agents.workflow import DraftSpec, _call_info
 from app.db.enums import AgentRunName
 from app.llm.gateway import Gateway, get_gateway
 from app.llm.tasks import clean_text
 from app.prompts.schemas.reports import CriticVerdict
-from app.prompts.schemas.research import GuidelineResearchNote, SupervisorDecision, WhatIfNote
+from app.prompts.schemas.research import (
+    GuidelineResearchNote,
+    LmSupervisorDecision,
+    SupervisorDecision,
+    WhatIfNote,
+)
 
 TOOL_PHASE = (
     "Use the tools to gather what you need. When you have enough, reply in one short sentence "
@@ -42,6 +52,8 @@ ANSWER_PHASE = (
     "Do not ask for more tools."
 )
 NO_RESULTS_YET = "(none yet: use the tools)"
+
+Answer = TypeVar("Answer", bound=BaseModel)
 
 
 def _gateway(ctx: AgentContext) -> Gateway:
@@ -57,7 +69,11 @@ def _tool_context(ctx: AgentContext, **changes: Any) -> ToolContext:
         "config": ctx.config,
         "store": ctx.agentic.store,
         "dossier": ctx.agentic.dossier,
-        "allowed_numbers": ctx.agentic.dossier.allowed_numbers(),
+        "allowed_numbers": set(
+            ctx.agentic.dossier.allowed_numbers()
+            if ctx.agentic.allowed_numbers is None
+            else ctx.agentic.allowed_numbers
+        ),
         "lock": ctx.lock,
     }
     values.update(changes)
@@ -73,6 +89,54 @@ def _info(loop: ToolLoopResult, answer: Any, prompt_id: str) -> dict[str, Any]:
         "input_tokens": loop.input_tokens + answer.input_tokens,
         "output_tokens": loop.output_tokens + answer.output_tokens,
     }
+
+
+async def _tool_agent(
+    ctx: AgentContext,
+    agent: AgentRunName,
+    prompt_id: str,
+    variables: dict[str, Any],
+    tools: dict[str, Tool],
+    tool_ctx: ToolContext,
+    output_model: type[Answer],
+    *,
+    scope: str | None = None,
+    skills: Sequence[Skill] = (),
+) -> tuple[Answer, ToolLoopResult, dict[str, Any]]:
+    """A tool-using agent's two calls: the loop in which code runs the tools it asks for, then one
+    schema-checked answer that reads what they returned. The call info names the skills given."""
+    task = agent.value  # the model task and the run log use the agent's name
+    variables = {**variables, "tool_results": NO_RESULTS_YET, "phase": TOOL_PHASE}
+    loop = await run_tool_loop(
+        gateway=_gateway(ctx),
+        task=task,
+        prompt_id=prompt_id,
+        variables=variables,
+        tools=tools,
+        ctx=tool_ctx,
+        max_steps=ctx.config.tools.steps_for(agent.value),
+        record=tool_call_recorder(ctx.session, ctx.run, agent, scope, ctx.lock),
+    )
+    answer = await _gateway(ctx).run(
+        task,
+        prompt_id,
+        {
+            **variables,
+            "tool_results": render_tool_results(
+                loop.executed, ctx.config.context.max_transcript_chars
+            ),
+            "phase": ANSWER_PHASE,
+        },
+        output_model,
+    )
+    info = _info(loop, answer, prompt_id)
+    if skills:
+        info["skills"] = [s.id for s in skills]
+    return answer.output, loop, info
+
+
+def _counts(loop: ToolLoopResult) -> dict[str, Any]:
+    return {"steps": loop.steps, "exhausted": loop.exhausted, "tool_calls": len(loop.executed)}
 
 
 def _slices(ctx: AgentContext, task: dict[str, Any]) -> str:
@@ -122,153 +186,222 @@ async def guideline_work(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Search the guidelines with tools, then report what the passages read say."""
     assert ctx.agentic is not None
-    tools = tools_for("search_passages", "get_passage")
     tool_ctx = _tool_context(ctx)
-    scope = ",".join(task["findings"])
-    variables = {
-        "task": clean_text(task["ask"]),
-        "finding": _slices(ctx, task),
-        "tool_results": NO_RESULTS_YET,
-        "phase": TOOL_PHASE,
-    }
-    loop = await run_tool_loop(
-        gateway=_gateway(ctx),
-        task="guideline_researcher",
-        prompt_id="guideline-researcher@1",
-        variables=variables,
-        tools=tools,
-        ctx=tool_ctx,
-        max_steps=ctx.config.tools.steps_for(AgentRunName.GUIDELINE_RESEARCHER.value),
-        record=tool_call_recorder(
-            ctx.session, ctx.run, AgentRunName.GUIDELINE_RESEARCHER, scope, ctx.lock
-        ),
-    )
-    answer = await _gateway(ctx).run(
-        "guideline_researcher",
+    note, loop, info = await _tool_agent(
+        ctx,
+        AgentRunName.GUIDELINE_RESEARCHER,
         "guideline-researcher@1",
-        {
-            **variables,
-            "tool_results": render_tool_results(
-                loop.executed, ctx.config.context.max_transcript_chars
-            ),
-            "phase": ANSWER_PHASE,
-        },
+        {"task": clean_text(task["ask"]), "finding": _slices(ctx, task)},
+        tools_for("search_passages", "get_passage"),
+        tool_ctx,
         GuidelineResearchNote,
+        scope=",".join(task["findings"]),
     )
     checked, removed = validate_guideline_note(
-        answer.output, retrieved=tool_ctx.retrieved, store=ctx.agentic.store
+        note, retrieved=tool_ctx.retrieved, store=ctx.agentic.store
     )
-    output = {
-        "scope": task["findings"],
-        "ask": task["ask"],
-        **checked,
-        "removed": removed,
-        "steps": loop.steps,
-        "exhausted": loop.exhausted,
-        "tool_calls": len(loop.executed),
-    }
-    return output, _info(loop, answer, "guideline-researcher@1")
+    output = {"scope": task["findings"], "ask": task["ask"], **checked, "removed": removed}
+    return {**output, **_counts(loop)}, info
 
 
 async def whatif_work(
     ctx: AgentContext, task: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Try what-if changes with the tool, then describe the scenarios in the tool's own figures."""
-    assert ctx.agentic is not None
-    tools = tools_for("what_if")
     tool_ctx = _tool_context(ctx)
-    scope = ",".join(task["findings"])
-    variables = {
-        "task": clean_text(task["ask"]),
-        "finding": _slices(ctx, task),
-        "tool_results": NO_RESULTS_YET,
-        "phase": TOOL_PHASE,
-    }
-    loop = await run_tool_loop(
-        gateway=_gateway(ctx),
-        task="whatif_analyst",
-        prompt_id="whatif-analyst@1",
-        variables=variables,
-        tools=tools,
-        ctx=tool_ctx,
-        max_steps=ctx.config.tools.steps_for(AgentRunName.WHATIF_ANALYST.value),
-        record=tool_call_recorder(
-            ctx.session, ctx.run, AgentRunName.WHATIF_ANALYST, scope, ctx.lock
-        ),
-    )
-    answer = await _gateway(ctx).run(
-        "whatif_analyst",
+    note, loop, info = await _tool_agent(
+        ctx,
+        AgentRunName.WHATIF_ANALYST,
         "whatif-analyst@1",
-        {
-            **variables,
-            "tool_results": render_tool_results(
-                loop.executed, ctx.config.context.max_transcript_chars
-            ),
-            "phase": ANSWER_PHASE,
-        },
+        {"task": clean_text(task["ask"]), "finding": _slices(ctx, task)},
+        tools_for("what_if"),
+        tool_ctx,
         WhatIfNote,
+        scope=",".join(task["findings"]),
     )
     scenarios, removed = validate_whatif_note(
-        answer.output,
-        executed=loop.executed,
-        allowed=tool_ctx.computed_numbers | tool_ctx.allowed_numbers,
+        note, executed=loop.executed, allowed=tool_ctx.computed_numbers | tool_ctx.allowed_numbers
     )
     output = {
         "scope": task["findings"],
         "ask": task["ask"],
         "scenarios": scenarios,
         "removed": removed,
-        "steps": loop.steps,
-        "exhausted": loop.exhausted,
-        "tool_calls": len(loop.executed),
     }
-    return output, _info(loop, answer, "whatif-analyst@1")
+    return {**output, **_counts(loop)}, info
 
 
 # --- the Critic, with tools --------------------------------------------------------------------
 
 
-async def critic_work(
-    ctx: AgentContext, spec: DraftSpec, draft: dict[str, Any], issues: list[dict[str, str]]
+async def _critic(
+    ctx: AgentContext,
+    spec: DraftSpec,
+    draft: dict[str, Any],
+    issues: list[dict[str, str]],
+    prompt_id: str,
+    tools: dict[str, Tool],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The Critic's reading check with tools to look up evidence and run the wording checks.
-
-    The code checks still run first and are never overruled: a "pass" with code issues is a
-    "fix". Everything the Critic reads that came from the case goes through ``clean_text``."""
-    tool_ctx = _tool_context(ctx, allowed_numbers=spec.allowed)
+    """The Critic's reading check with tools. The code checks ran first and are never overruled:
+    a "pass" with code issues is a "fix". Everything it reads that came from the case goes through
+    ``clean_text``."""
     checks = "\n".join(clean_text(f"- {i['where']}: {i['problem']}") for i in issues) or "(none)"
-    variables = {
-        "evidence": fit(spec.evidence, ctx.config.context.max_block_chars),
-        "code_checks": checks,
-        "draft": clean_text(json.dumps(draft)),
-        "tool_results": NO_RESULTS_YET,
-        "phase": TOOL_PHASE,
-    }
-    loop = await run_tool_loop(
-        gateway=_gateway(ctx),
-        task="critic",
-        prompt_id="critic@2",
-        variables=variables,
-        tools=tools_for("lookup_evidence", "check_wording"),
-        ctx=tool_ctx,
-        max_steps=ctx.config.tools.steps_for(AgentRunName.CRITIC.value),
-        record=tool_call_recorder(ctx.session, ctx.run, AgentRunName.CRITIC, None, ctx.lock),
-    )
-    answer = await _gateway(ctx).run(
-        "critic",
-        "critic@2",
+    answer, loop, info = await _tool_agent(
+        ctx,
+        AgentRunName.CRITIC,
+        prompt_id,
         {
-            **variables,
-            "tool_results": render_tool_results(
-                loop.executed, ctx.config.context.max_transcript_chars
-            ),
-            "phase": ANSWER_PHASE,
+            "evidence": fit(spec.evidence, ctx.config.context.max_block_chars),
+            "code_checks": checks,
+            "draft": clean_text(json.dumps(draft)),
         },
+        tools,
+        _tool_context(ctx, allowed_numbers=spec.allowed),
         CriticVerdict,
     )
-    verdict = answer.output.model_dump(mode="json")
+    verdict = answer.model_dump(mode="json")
     if issues and verdict["verdict"] == "pass":
         verdict["verdict"] = "fix"  # code checks are never overruled
     verdict["code_checks"] = issues
     verdict["tool_calls"] = len(loop.executed)
-    return verdict, _info(loop, answer, "critic@2")
+    return verdict, info
+
+
+async def critic_work(
+    ctx: AgentContext, spec: DraftSpec, draft: dict[str, Any], issues: list[dict[str, str]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Underwriting's Critic: it can look up evidence and run the wording checks."""
+    tools = tools_for("lookup_evidence", "check_wording")
+    return await _critic(ctx, spec, draft, issues, "critic@2", tools)
+
+
+# --- loss mitigation ---------------------------------------------------------------------------
+
+
+async def lm_plan_work(
+    ctx: AgentContext, case: LmCase, round_no: int, notes: str, only: set[str] | None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The loss mitigation Supervisor's plan over the items code listed. It has no tools."""
+    assert ctx.agentic is not None
+    call = await _gateway(ctx).run(
+        "supervisor",
+        "lm-supervisor@1",
+        {"items": render_items(case.items, only), "notes": notes, "round": round_no},
+        LmSupervisorDecision,
+    )
+    tasks, dropped = validate_lm_plan(
+        call.output,
+        case.items,
+        limit=ctx.agentic.task_limit or ctx.config.graph.max_research_tasks,
+        only=only,
+    )
+    return {"round": round_no, "tasks": tasks, "dropped": dropped}, _call_info(call)
+
+
+async def _lm_search(
+    ctx: AgentContext,
+    case: LmCase,
+    task: dict[str, Any],
+    agent: AgentRunName,
+    prompt_id: str,
+    source_set: str,
+    extra_tool: str,
+    skills: list[Skill],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    assert ctx.agentic is not None
+    tool_ctx = _tool_context(ctx, sources=frozenset({source_set}))
+    note, loop, info = await _tool_agent(
+        ctx,
+        agent,
+        prompt_id,
+        {
+            "task": clean_text(task["ask"]),
+            "items": render_items(case.items, task["findings"]),
+            "skills": render_skills(skills),
+        },
+        tools_for("search_passages", "get_passage", extra_tool),
+        tool_ctx,
+        GuidelineResearchNote,
+        scope=",".join(task["findings"]),
+        skills=skills,
+    )
+    checked, removed = validate_guideline_note(
+        note, retrieved=tool_ctx.retrieved, store=ctx.agentic.store
+    )
+    output = {"scope": task["findings"], "ask": task["ask"], **checked, "removed": removed}
+    return {**output, **_counts(loop)}, info
+
+
+async def lm_guideline_work(
+    ctx: AgentContext, case: LmCase, task: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The investor guide researcher: it can search and open the investor guide only."""
+    return await _lm_search(
+        ctx,
+        case,
+        task,
+        AgentRunName.GUIDELINE_RESEARCHER,
+        "lm-guide-researcher@1",
+        "guidelines",
+        "get_waterfall_option",
+        select_all("guideline_researcher", case.reached(task["findings"])),
+    )
+
+
+async def lm_regulation_work(
+    ctx: AgentContext, case: LmCase, task: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The Regulation X researcher: it can search and open Regulation X only."""
+    return await _lm_search(
+        ctx,
+        case,
+        task,
+        AgentRunName.REGULATION_RESEARCHER,
+        "regulation-researcher@1",
+        "regulation_x",
+        "get_case_facts",
+        select("regulation_researcher", case.completeness),
+    )
+
+
+async def lm_whatif_work(
+    ctx: AgentContext, case: LmCase, task: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The what-if analyst: the investor's own rules run again with something changed."""
+    tool_ctx = _tool_context(ctx)
+    skills = select("whatif_analyst", str(task["change"]))
+    note, loop, info = await _tool_agent(
+        ctx,
+        AgentRunName.WHATIF_ANALYST,
+        "lm-whatif-analyst@1",
+        {
+            "task": clean_text(task["ask"]),
+            "items": render_items(case.items, task["findings"]),
+            "skills": render_skills(skills),
+        },
+        tools_for("rules_what_if", "get_waterfall_option"),
+        tool_ctx,
+        WhatIfNote,
+        scope=",".join(task["findings"]),
+        skills=skills,
+    )
+    scenarios, removed = validate_whatif_note(
+        note, executed=loop.executed, allowed=tool_ctx.computed_numbers | tool_ctx.allowed_numbers
+    )
+    output = {
+        "scope": task["findings"],
+        "ask": task["ask"],
+        "scenarios": [{**s, "change": task["change"]} for s in scenarios],
+        "removed": removed,
+    }
+    return {**output, **_counts(loop)}, info
+
+
+async def lm_critic_work(
+    ctx: AgentContext, spec: DraftSpec, draft: dict[str, Any], issues: list[dict[str, str]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The loss mitigation Critic: it can also read the hardship categories and test claims."""
+    tools = tools_for(
+        "lookup_evidence", "check_wording", "get_hardship_profile", "check_option_claims"
+    )
+    return await _critic(ctx, spec, draft, issues, "lm-critic@1", tools)

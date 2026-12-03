@@ -59,6 +59,8 @@ class ToolContext:
     config: AgentsConfig
     store: RagStore
     dossier: Dossier | None = None
+    # The source sets (``rag.sources.SOURCE_SETS``) the agent may search and open; None means any.
+    sources: frozenset[str] | None = None
     allowed_numbers: set[Decimal] = field(default_factory=set)  # the stored figures
     # Passage IDs a tool returned this run: the only ones the agent may cite (rule 2).
     retrieved: set[str] = field(default_factory=set)

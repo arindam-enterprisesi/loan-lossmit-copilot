@@ -103,6 +103,11 @@ def test_every_tool_the_agents_have_is_named_described_and_typed() -> None:
         "what_if",
         "lookup_evidence",
         "check_wording",
+        "get_waterfall_option",
+        "get_hardship_profile",
+        "get_case_facts",
+        "rules_what_if",
+        "check_option_claims",
     }
     for name, tool in TOOLS.items():
         assert tool.name == name and len(tool.description) > 20

@@ -471,10 +471,35 @@ async def test_overriding_before_any_run_is_a_404(docs_client: httpx.AsyncClient
     assert response.status_code == 404
 
 
-async def test_a_new_run_starts_without_the_old_overrides_and_the_old_result_is_kept(
+async def test_a_new_run_carries_a_persons_override_while_the_computed_status_is_the_same(
     docs_client: httpx.AsyncClient, session: AsyncSession
 ) -> None:
     await seed_daniel(session)
+    await set_profile(docs_client)
+    await run(docs_client)
+    first = await docs_client.patch(
+        url(tail="/latest/items/w2_two_years"),
+        json={"action": "override", "reason": "ok"},
+        headers=headers(),
+    )
+    second = (await run(docs_client)).json()
+    assert first.status_code == 200, first.text
+    carried = item(second, "w2_two_years")
+    assert (carried["status"], carried["override_reason"]) == ("overridden", "ok")
+    assert len(await rows(session, "SELECT 1 FROM completeness_results")) == 2
+    older, newer = [
+        next(i for i in r.items if i["item_id"] == "w2_two_years")["override"]
+        for r in await rows(
+            session, "SELECT items FROM completeness_results ORDER BY created_at, id"
+        )
+    ]
+    assert newer == older  # who, when and why are the person's, not the new run's
+
+
+async def test_an_override_is_not_carried_once_the_computed_status_changes(
+    docs_client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    documents = await seed_daniel(session)
     await set_profile(docs_client)
     await run(docs_client)
     await docs_client.patch(
@@ -482,9 +507,14 @@ async def test_a_new_run_starts_without_the_old_overrides_and_the_old_result_is_
         json={"action": "override", "reason": "ok"},
         headers=headers(),
     )
+    await session.execute(
+        sa.update(Document).where(Document.id.in_(documents.values())).values(doc_type=None)
+    )
+    await session.commit()
+
     second = (await run(docs_client)).json()
-    assert item(second, "w2_two_years")["status"] == "partial"  # a fresh check, not the override
-    assert len(await rows(session, "SELECT 1 FROM completeness_results")) == 2
+
+    assert item(second, "w2_two_years")["status"] == "missing"  # a different finding: checked anew
     older = await rows(session, "SELECT items FROM completeness_results ORDER BY created_at, id")
     assert any(i.get("override") for r in older for i in r.items)  # the first result still has it
 

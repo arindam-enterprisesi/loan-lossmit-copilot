@@ -42,7 +42,7 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 |---|---|---|---|---|---|
 | M1 | The frontend running against the real backend | `NEXT_PUBLIC_USE_MOCKS=false` and real calls in `frontend/src/lib/api.ts`. On main it defaults to mocks, and in real mode `getPageImage` answers "none" (a blank page). | His mock store (`frontend/src/mocks`). We checked the demo flow through the real API in a scratch walkthrough (login, documents, page image, CORS preflight, net-pay correction, income, hardship), not through the screens. | He calls `GET /cases/{id}/documents/{id}/pages/{n}` in `getPageImage` and maps `expires_at` to `expiresAt`; set mocks off; run `make reset-demo` for data. | Open |
 | M2 | Income, completeness and hardship screens | Calls for them. `api.ts` on main has cases, documents, jobs, extraction, review, type change and page image only. His `feat/amogh/income-completeness` branch was not merged at last fetch, and we have not seen the hardship profile screen. | Our endpoints are built and tested (`income-analysis`, `completeness`, `hardship-assessment/latest`), and `make reset-demo` seeds Daniel's documents and Angela's profile so a screen has real data the moment it calls them. | He wires the calls; paths are in the README and `docs/contract-proposal-d4.md`. | Open |
-| M3 | Login | A login screen and call. The backend `POST /api/v1/auth/login` exists; `api.ts` on main has no login call. | The seeded demo users (`underwriter`, `lm_specialist`, `admin`, password from `DEMO_PASSWORD`). | He adds the login screen and sends the bearer token on each request. | Open |
+| M3 | Login | A login screen and call. The backend `POST /api/v1/auth/login` exists; `api.ts` on main has no login call. | The seeded demo users (`underwriter`, `lm_specialist`, `lm_reviewer`, `admin`, password from `DEMO_PASSWORD`). | He adds the login screen and sends the bearer token on each request. | Open |
 
 ### What we have already done for Amogh
 
@@ -71,12 +71,33 @@ listed here with who asked, so the owner can review it.
 | Arindam (`backend/app/llm`) | `backend/app/llm/adapters/anthropic.py` | `BedrockClaudeAdapter` builds the SDK's bedrock-runtime client (`AsyncAnthropicBedrock`) instead of the Mantle one (`AsyncAnthropicBedrockMantle`); docstring explains why. 14 lines added, 6 removed. See D4. | Abhay, 2026-11-23 | Uncommitted. Arindam to review. |
 | Arindam's area (`backend/tests/llm`) | `backend/tests/llm/test_adapters.py` | The Mantle-client test became a runtime-client test, plus one test for the `AWS_DEFAULT_REGION` fallback. | Abhay, 2026-11-23 | Uncommitted. Arindam to review with the adapter. |
 | Abhay (`backend/config`), about Arindam's LLM setup | `backend/config/llm.yaml` | Comment only: "Mantle endpoint" became "bedrock-runtime, InvokeModel". No model or option changed. | Abhay, 2026-11-23 | Uncommitted. |
+| Amogh (`frontend/`) | `src/components/recommendation`, `src/components/copilot`, `src/components/communications`, `src/app/[pillar]/communications`, `src/lib`, `src/mocks` | Report options, what-if scenarios, run log and notes on the recommendation screen; the new Communications screen and menu item. | Abhay (feature 002, departure D7) | Uncommitted. Amogh to be told. |
 
 Nothing has been changed in `backend/app/prompts`, `backend/app/rag`, `backend/app/agents` or
 `contracts/`: contract changes are proposed as YAML in `docs/contract-proposal-d4.md` instead.
 Nothing has been changed in Amogh's `frontend/`; main's version of it was merged in as it is.
 
 ## Entries
+
+### 2026-12-03: Intake (feature 002, tasks phase 6)
+
+- **Simulated loan record:** intake reads investor and loan status from `loan_records`, which for the
+  demo is the seeded `synthetic` record (A7). A case without one shows no investor or rule set.
+- **Frontend mock (`USE_MOCKS`):** `src/mocks/intake.ts` (Angela's loan record and the recorded
+  dates, in Amogh's folder, at Abhay's request, departure D7). Not tried against a running backend.
+- Recorded dates are entered by a person; nothing computes from them until the compliance clock.
+
+### 2026-12-03: Agent report and case communications (feature 002, phases 4 and 5)
+
+- **Fake model in tests:** the agentic loss mitigation team and the communications drafter are
+  tested with fake models (`tests/db/test_lm_agentic.py`, `tests/db/test_drafts_api.py`). Neither
+  has been run on a real model.
+- **Frontend mocks (`USE_MOCKS`):** `src/mocks/copilot.ts` (report options, what-if scenarios, run
+  log) and `src/mocks/drafts.ts` (the three drafts). The draft mock holds fixed sample text and runs
+  none of the backend's checks. Neither screen has been tried against a running backend.
+- **Illustrative stand-ins for compliance wording:** the templates in `config/templates/lm`, the
+  phrase lists in `config/communications.yaml` and the option-claim phrases in
+  `config/lm_pipeline.yaml`. Real wording and disclosures have to come from compliance.
 
 ### 2026-12-03: Search by meaning switched on as a demo setting
 
@@ -505,3 +526,28 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   `seed_underwriting_report` stay as a test fixture. Angela's seeded recommendation is unchanged.
   Not done: a database seeded before this change still holds the old sample row (a `make reset-demo`
   clears it).
+
+### 2026-12-03: loss mitigation pipeline, ground work (feature 002)
+
+- **Seed:** a second loss mitigation user, `lm_reviewer` ("Demo Loss Mitigation Reviewer", role
+  `lm_specialist`), so a second review can be recorded by a different person. A demo stand-in: real
+  user management is not built.
+- **Synthetic data:** Angela Whitfield gains a pay stub for 1 to 15 September 2026, so her September
+  stubs cover 30 days and her checklist leaves one missing item, the August bank statement
+  (Feature Design 9.8). The scenario version is `2026-12-03.1`; her case now has nine documents. A
+  database or rendered folder made before this needs `make data` and `make reset-demo`.
+
+### 2026-12-03: loss mitigation pipeline, stages and screens (feature 002, tasks T013 to T035)
+
+- **Mock:** `frontend/src/mocks/pipeline.ts` (with the pipeline parts of `mocks/store.ts`) stands in
+  for the three `lm-pipeline` endpoints in demo mode. It walks the same stages, pause and resume, and
+  marks research and report out of date after an override, but runs nothing and works nothing out. Its
+  event log holds only the start request and stage outcomes. Set `NEXT_PUBLIC_USE_MOCKS=false` to use
+  the real endpoints.
+- **Behaviour changes:** the loss mitigation rules now need a loan record naming an investor with a
+  configured rule set (409 `no_loan_record` or `no_rule_set`); a person's checklist override carries
+  to a new checklist run while the computed status is unchanged; an out-of-date recommendation report
+  cannot be signed off (409 `out_of_date`).
+- **Not tried:** the pipeline has run with fake reader, labeller and model only, and the Pipeline
+  screen has not been tried against a running backend.
+

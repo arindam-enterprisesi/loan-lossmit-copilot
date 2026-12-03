@@ -1,0 +1,64 @@
+# Internal case summary (Feature Design 9.3). An illustrative sample template.
+id: lm-case-summary
+version: "1"
+label: illustrative
+source: "Feature Design 9.3; sample wording for the demo."
+type: case_summary
+borrower_facing: false
+sections:
+  - id: snapshot
+    kind: facts
+    title: Snapshot
+    text: |
+      Case {case_ref}: {borrower_name}
+      Investor: {investor}
+      Months delinquent: {months_delinquent}
+      Unpaid balance: {unpaid_balance}
+      Arrears: {arrears}
+      Monthly payment: {monthly_payment}
+  - id: hardship
+    kind: facts
+    title: Hardship
+    text: |
+      {hardship_reasons}
+      Expected duration: {hardship_duration}
+      Intention for the property: {hardship_intent}
+  - id: finances
+    kind: facts
+    title: Finances
+    text: |
+      Monthly surplus or deficit: {monthly_surplus}
+      Documented gross monthly income: {gross_monthly_income}
+  - id: lender_view
+    kind: facts
+    title: Lender view
+    text: |
+      Foreclosure loss: {foreclosure_loss}
+      Modification expected cost: {modification_cost}
+      Advantage of the modification: {advantage}
+  - id: options
+    kind: list
+    title: Option results
+    source: options
+  - id: open_items
+    kind: list
+    title: Open items
+    source: open_items
+  - id: compliance_points
+    kind: list
+    title: Compliance points in the report
+    source: compliance_points
+  - id: overview
+    kind: free
+    title: Overview
+    instructions: >-
+      In a few plain sentences, say where the case stands and what a person should look at next,
+      using only the facts given. Say nothing about what the outcome will be.
+    max_chars: 900
+  - id: compliance_notes
+    kind: free
+    title: Compliance notes
+    instructions: >-
+      Note which of the listed compliance points need a fact to be checked. Give no legal advice
+      and do not say whether the servicer complied. If none is listed, say so.
+    max_chars: 600

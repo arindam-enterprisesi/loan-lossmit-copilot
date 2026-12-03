@@ -24,11 +24,13 @@ from app.settings import get_settings
 # Fixed namespace so every run (and every machine) derives the same IDs.
 SEED_NAMESPACE = uuid.UUID("6f1c5d1e-3b0a-4c64-9a53-0d4f7b2f8e11")
 
-# One demo user per role: (username, display name, role).
+# A demo user for each role, and a second loss mitigation specialist so that a second review can be
+# recorded by a different person: (username, display name, role).
 DEMO_USERS: tuple[tuple[str, str, Role], ...] = (
     ("underwriter", "Demo Underwriter", Role.UNDERWRITER),
     ("lm_specialist", "Demo Loss Mitigation Specialist", Role.LM_SPECIALIST),
     ("admin", "Demo Administrator", Role.ADMIN),
+    ("lm_reviewer", "Demo Loss Mitigation Reviewer", Role.LM_SPECIALIST),
 )
 
 # (title, pillar, case_ref, username of the creating user)

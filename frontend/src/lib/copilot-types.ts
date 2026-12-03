@@ -100,6 +100,8 @@ export interface SignOff {
   note: string | null;
   /** Always "Records a review. Not a decision." */
   statement: string;
+  /** False when this was a review of a report that is now out of date. Left out means current. */
+  current?: boolean;
 }
 
 export interface SignOffResult {
@@ -130,10 +132,34 @@ export interface UnderwritingSections {
   note: string | null;
 }
 
-/** The loss mitigation report's sections, in the order the Writer drafts them. */
+/** One option as the report keeps it. Code writes the option and its status; the reason is the Writer's. */
+export interface ReportOption {
+  option: WaterfallOptionKey;
+  /** The status that counted when the report was written. */
+  status: WaterfallStatus;
+  /** "not available" when there is none, for example because the final checks removed it. */
+  reason: string;
+  passage_ids: string[];
+}
+
+/** A what-if scenario: a change that was tried to see what would differ. It is not a stored result and changes nothing. */
+export interface ReportScenario {
+  label: string;
+  /** What was changed, e.g. "budget" or "hardship_duration". */
+  change: string | null;
+  explanation: string;
+  figures: { ref: string; value: string; working: string }[];
+}
+
+/** The loss mitigation report's sections, in the order the screen shows them. */
 export interface LmSections {
   lender_view: string;
   borrower_situation: string;
+  /** In the investor's order, never ranked. Empty on a report written before this section existed. */
+  options: ReportOption[];
+  scenarios: ReportScenario[];
+  facts_to_check: string[];
+  guideline_references: GuidelineReference[];
   missing_information: string[];
   compliance_points: string[];
   items_for_human_review: string[];
@@ -251,9 +277,47 @@ export type AnnotationSection =
   | "waterfall"
   | "lender_view"
   | "borrower_situation"
+  | "options"
   | "missing_information"
   | "compliance_points"
   | "items_for_human_review";
+
+/** Everything that writes to an agent run log. Only the three in `AgentName` can be re-run. */
+export type RunLogAgent =
+  | AgentName
+  | "supervisor"
+  | "guideline_researcher"
+  | "regulation_researcher"
+  | "whatif_analyst"
+  | "communications_drafter";
+
+/** One tool call an agent made: IDs and parameters only, never document text. */
+export interface RunLogCall {
+  tool: string;
+  /** The option or topic the agent was working on, when there is one. */
+  scope: string | null;
+  summary: string | null;
+  evidence_refs: string[];
+  error: string | null;
+}
+
+/** What one agent did in this run, over every task and attempt. */
+export interface RunLogEntry {
+  agent: RunLogAgent;
+  runs: number;
+  /** How many of those runs did not finish, so their part is not available. */
+  failed: number;
+  /** The written procedures the agent was given, as name@version. */
+  skills: string[];
+  tool_calls: RunLogCall[];
+}
+
+/** Something the final checks took out before the report was saved. The removed text is not kept on screen. */
+export interface Removal {
+  /** Where it was, as the backend names it, e.g. "option_reasons[0]". */
+  part: string;
+  reason: string;
+}
 
 /** A reviewer's note on one part of the recommendation. Notes are only added: the report text is never changed. */
 export interface Annotation {
@@ -280,8 +344,12 @@ export interface LmRecommendation {
   lender_view: LenderView | null;
   /** Null until the agents have written one. */
   report: ReportInfo<LmSections> | null;
-  /** The reviewer's notes, oldest first. The backend has no endpoint for them yet (see the going-live checklist). */
+  /** Something the report rests on changed after it was written; it may belong to an earlier run. */
+  report_out_of_date: boolean;
+  /** The reviewer's notes, oldest first. */
   annotations: Annotation[];
+  removals: Removal[];
+  run_log: RunLogEntry[];
   agent_runs: AgentRun[];
   sign_offs: SignOff[];
 }

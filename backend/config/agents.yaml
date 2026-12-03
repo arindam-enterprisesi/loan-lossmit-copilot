@@ -1,6 +1,6 @@
 # The agents' settings (Feature Design 6.3, 6.5 and 8.5). Read by app/agents/config.py.
 # Every setting carries a label and a source (CLAUDE.md rule 4). Bump `version` when a value changes.
-version: "2026-12-01.5"
+version: "2026-12-03.1"
 label: illustrative
 source: "Feature Design 6.3, 6.5 and 8.5; the tool and context budgets are illustrative settings chosen for the demo"
 
@@ -52,6 +52,7 @@ tools:
   max_steps: 3               # model turns before a tool agent must answer
   max_steps_by_agent:        # per agent, over the default
     guideline_researcher: 3  # a search, maybe a read, then the answer
+    regulation_researcher: 3
     whatif_analyst: 3
     critic: 3
   max_calls_per_step: 2      # tool calls run from one model turn; the rest get an error
@@ -71,6 +72,8 @@ graph:
   research_rounds: 2          # the Supervisor's plan, then at most one follow-up round
   max_research_tasks: 4       # sub-agent tasks in one round
   research_concurrency: 3     # sub-agents running at once
+  agentic_lm: true            # false: the loss mitigation Researcher asks fixed questions instead
+  max_lm_research_tasks: 10   # up to six reached options and the Regulation X topics, plus what-ifs
 
 # The analyses a report is built on, and what happens when one is missing or out of date. The agents
 # read stored results only, so before they start the worker runs what is missing (once, in this

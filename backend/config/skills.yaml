@@ -1,0 +1,32 @@
+# Which skill each agent is given (specs/002-lm-agent-pipeline/research.md R12).
+# Code derives the key; no model asks for a skill. Skill files are in app/prompts/skills/.
+version: "2026-12-03.2"
+label: illustrative
+source: "specs/002-lm-agent-pipeline/research.md R12"
+agents:
+  guideline_researcher:
+    by: option          # the options in the task that the rules reached
+    map:
+      repayment_plan: [lm-investor-repayment-plan@1]
+      forbearance: [lm-investor-forbearance@1]
+      payment_deferral: [lm-investor-payment-deferral@1]
+      loan_modification: [lm-investor-loan-modification@1]
+      short_sale: [lm-investor-short-sale@1]
+      deed_in_lieu: [lm-investor-deed-in-lieu@1]
+  regulation_researcher:
+    by: completeness    # the newest checklist's outcome
+    map:
+      complete: [regx-complete-application@1]
+      incomplete: [regx-incomplete-application@1]
+      needs_review: [regx-incomplete-application@1]
+  whatif_analyst:
+    by: change          # the kind of change the task asks about
+    map:
+      budget: [whatif-budget-change@1]
+      hardship_duration: [whatif-hardship-duration@1]
+  communications_drafter:
+    by: draft_type
+    map:
+      case_summary: [comms-case-summary@1]
+      missing_document_request: [comms-missing-documents@1]
+      borrower_status_update: [comms-borrower-status@1]

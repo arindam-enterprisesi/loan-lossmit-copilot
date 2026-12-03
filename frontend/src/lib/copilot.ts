@@ -16,6 +16,7 @@ import type {
   Finding,
   OverrideStatus,
   Priority,
+  RunLogAgent,
   WaterfallOption,
   WaterfallOptionKey,
   WaterfallStatus,
@@ -113,6 +114,48 @@ export function agentSteps(runs: AgentRun[]): AgentRun[] {
         finished_at: null,
       },
   );
+}
+
+// ---- The run log ----------------------------------------------------------------------------------
+
+/** The order the agents work in, for the log. */
+export const RUN_LOG_ORDER: RunLogAgent[] = [
+  "supervisor",
+  "guideline_researcher",
+  "regulation_researcher",
+  "whatif_analyst",
+  "researcher",
+  "writer",
+  "critic",
+  "communications_drafter",
+];
+
+export const RUN_LOG_LABEL: Record<RunLogAgent, string> = {
+  ...AGENT_LABEL,
+  supervisor: "Supervisor",
+  guideline_researcher: "Investor guide researcher",
+  regulation_researcher: "Regulation X researcher",
+  whatif_analyst: "What-if analyst",
+  communications_drafter: "Communications drafter",
+};
+
+const REMOVAL_PART: Record<string, string> = {
+  option_reasons: "The reason for an option",
+  lender_view: "Lender view",
+  borrower_situation: "The borrower's situation",
+  missing_information: "Missing information",
+  compliance_points: "Compliance points",
+  items_for_human_review: "Items for human review",
+  references: "Research: a guideline statement",
+  scenarios: "Research: a what-if scenario",
+  facts_to_check: "Research: a fact to check",
+  gaps: "Research: a gap in the guidelines",
+};
+
+/** "option_reasons[0]" becomes "The reason for an option". An unknown part is shown humanized. */
+export function removalPart(where: string): string {
+  const name = where.split(/[[.]/)[0];
+  return REMOVAL_PART[name] ?? humanize(name);
 }
 
 /** True while any agent is waiting for its turn or running. */
@@ -320,6 +363,7 @@ export const ANNOTATION_SECTION_LABEL: Record<AnnotationSection, string> = {
   waterfall: "Waterfall",
   lender_view: "Lender view",
   borrower_situation: "The borrower's situation",
+  options: "Options",
   missing_information: "Missing information",
   compliance_points: "Compliance points",
   items_for_human_review: "Items for human review",

@@ -121,6 +121,7 @@ def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
     after = state(fresh_db_url)
     assert [(u.username, u.role) for u in after["users"]] == [
         ("admin", "admin"),
+        ("lm_reviewer", "lm_specialist"),
         ("lm_specialist", "lm_specialist"),
         ("underwriter", "underwriter"),
     ]
@@ -154,7 +155,7 @@ def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
     assert tuple(after["report_parts"][0]) == (0, 0, 6, 1, 3, 5)
     head = ScriptDirectory.from_config(alembic_config(fresh_db_url)).get_current_head()
     assert after["revision"][0][0] == head  # at the newest migration
-    assert (summary.users, summary.cases, summary.documents) == (3, 2, 0)
+    assert (summary.users, summary.cases, summary.documents) == (4, 2, 0)
     assert summary.hardship_profile_seeded
     assert summary.reports_seeded == 1 and summary.budget_computed
 
@@ -212,9 +213,9 @@ def test_with_upload_every_clean_document_is_read_and_angelas_profile_names_her_
         "SELECT c.case_ref, count(*) AS n FROM documents d JOIN cases c ON c.id = d.case_id "
         "GROUP BY 1 ORDER BY 1",
     )
-    # Daniel's seven and Angela's eight; the withheld tax years and the broken set stay out.
-    assert [(r.case_ref, r.n) for r in counts] == [("LM-0001", 8), ("LP-0001", 7)]
-    assert summary.documents == 15
+    # Daniel's seven and Angela's nine; the withheld tax years and the broken set stay out.
+    assert [(r.case_ref, r.n) for r in counts] == [("LM-0001", 9), ("LP-0001", 7)]
+    assert summary.documents == 16
     stuck = query(
         fresh_db_url,
         "SELECT file_name, status FROM documents "

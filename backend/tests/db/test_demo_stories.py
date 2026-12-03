@@ -57,7 +57,8 @@ ANGELA_DATA: dict[str, Any] = json.loads((SCENARIOS / "angela_whitfield.json").r
 CONFIG = get_ingestion_config().model_copy(update={"render_dpi": 50})
 BLOCKED = re.compile(r"\b(approve[sd]?|deny|denied|offer(s|ed)?|eligible|qualifies)\b", re.I)
 PASSWORD = "demo-pass"
-USERS = {role.value: username for username, _, role in DEMO_USERS}
+# The first demo user of each role: the loss mitigation role has a second reviewer after it.
+USERS = {role.value: username for username, _, role in reversed(DEMO_USERS)}
 
 
 @pytest.fixture(autouse=True)
@@ -302,7 +303,7 @@ async def test_angelas_story_from_upload_to_sign_off(
     items = await upload_and_read(
         angela, case, rendered, "angela_whitfield", s3_storage, session_factory
     )
-    assert "hardship_letter" in [d["doc_type"] for d in items] and len(items) == 8
+    assert "hardship_letter" in [d["doc_type"] for d in items] and len(items) == 9
 
     # 2. The hardship letter is read (Arindam's worked example stands in for the model) and the
     # budget is built on both bases from the documents the reader read.

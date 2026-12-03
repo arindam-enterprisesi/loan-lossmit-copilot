@@ -23,8 +23,11 @@ import type {
   LmRecommendation,
   LmSections,
   OverrideRequest,
+  ReportScenario,
   ReportStatus,
   RuleSet,
+  RunLogAgent,
+  RunLogEntry,
   SignOff,
   SignOffResult,
   UnderwritingReport,
@@ -34,7 +37,7 @@ import type {
   WaterfallOptionKey,
   WaterfallStatus,
 } from "@/lib/copilot-types";
-import { AGENT_ORDER, ANNOTATION_MAX, ANNOTATION_SECTIONS, SIGN_OFF_STATEMENT } from "@/lib/copilot";
+import { AGENT_ORDER, ANNOTATION_MAX, ANNOTATION_SECTIONS, SIGN_OFF_STATEMENT, WATERFALL_STATUS_LABEL } from "@/lib/copilot";
 import { ANGELA_CASE_ID, DANIEL_CASE_ID } from "./data";
 import { PAYSTUB_DOC_ID } from "./extraction";
 import { formatCents, fromCents, toCents } from "./income";
@@ -74,8 +77,12 @@ export interface CopilotRun {
   signOffs: SignOff[];
   reportStatus: ReportStatus;
   reportVersion: number;
+  /** Loss mitigation: something the report rests on changed after it was written. */
+  outOfDate?: boolean;
   counter: number;
 }
+
+export const OUT_OF_DATE_MESSAGE = "The report was written before the latest changes. Run research and report again, then record your review.";
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -375,6 +382,7 @@ export function addCondition(run: CopilotRun, req: ConditionAddRequest, now: num
 /** Records that a person reviewed this version of the report. A sign-off with undecided conditions is allowed, and says how many. */
 export function signOff(run: CopilotRun, note: string | undefined, now: number): SignOffResult {
   requireReport(run, now);
+  if (run.outOfDate) throw new ApiError(409, OUT_OF_DATE_MESSAGE);
   const trimmed = (note ?? "").trim();
   const entry: SignOff = {
     id: `so-${run.signOffs.length + 1}`,
@@ -396,7 +404,7 @@ export function signOff(run: CopilotRun, note: string | undefined, now: number):
 
 // ---- Loss mitigation: Angela Whitfield -------------------------------------------------------------
 
-const RULE_SET: RuleSet = {
+export const RULE_SET: RuleSet = {
   name: "Sample Investor A",
   version: "1",
   label: "illustrative",
@@ -555,7 +563,15 @@ export function overrideCondition(run: CopilotRun, conditionId: string, req: Ove
   if (!reason) throw new ApiError(422, "A reason is required.");
   found.override = { status: req.status, reason, by: REVIEWER, at: iso(now) };
   recomputeWaterfall(run.options);
+  run.outOfDate = true;
   touched(run);
+}
+
+/** Research and report written again from the case as it now stands. Overrides and notes stay. */
+export function writtenAgain(run: CopilotRun): void {
+  run.outOfDate = false;
+  run.reportVersion += 1;
+  run.reportStatus = "draft";
 }
 
 /** A reviewer's note on one part of the recommendation. Only added; nothing the agents wrote is changed. */
@@ -633,7 +649,29 @@ export function buildLenderView(inputs: Inputs = ANGELA_INPUTS, settings = LENDE
   };
 }
 
-function lmSections(view: LenderView): LmSections {
+const OPTION_REASON: Record<WaterfallStatus, string> = {
+  met: "The rules' results show every condition of this option as met.",
+  not_met: "At least one condition is not met in the rules' results.",
+  needs_confirmation: "A condition waits for a person to confirm it.",
+  not_evaluable: "A condition cannot be evaluated from what the file holds.",
+  not_reached: "Not reached: the investor's order stopped at an earlier option.",
+};
+
+const rulePassages = (o: WaterfallOption): string[] =>
+  o.status === "not_reached" ? [] : [...new Set(o.conditions.flatMap((c) => (c.passage_id ? [c.passage_id] : [])))];
+
+/** The one what-if scenario of the demo: the rules applied again with another hardship duration. Nothing stored changes. */
+function scenario(): ReportScenario {
+  const tried = evaluateAngela({ ...ANGELA_INPUTS, duration: "temporary" }).find((o) => o.option === "forbearance")!;
+  return {
+    label: "Hardship confirmed as temporary",
+    change: "hardship_duration",
+    explanation: `Hypothetical: with the hardship duration changed to temporary, the rules mark forbearance as "${WATERFALL_STATUS_LABEL[tried.status].toLowerCase()}" in this scenario.`,
+    figures: [{ ref: "what_if.1.forbearance", value: tried.status, working: tried.conditions.map((c) => `${c.id}: ${c.status}`).join("; ") }],
+  };
+}
+
+function lmSections(view: LenderView, options: WaterfallOption[]): LmSections {
   const v = (name: string) => formatCents(toCents(view.figures.find((x) => x.name === name)!.value));
   return {
     lender_view:
@@ -643,6 +681,10 @@ function lmSections(view: LenderView): LmSections {
       "These figures use illustrative settings.",
     borrower_situation:
       "Income fell by 25% from July 2026 after hours were cut from 40 to 30. The borrower says they intend to keep the home.",
+    options: options.map((o) => ({ option: o.option, status: o.status, reason: OPTION_REASON[o.status], passage_ids: rulePassages(o) })),
+    scenarios: [scenario()],
+    facts_to_check: ["The date the application was received."],
+    guideline_references: [...new Set(options.flatMap(rulePassages))].map((passage_id) => ({ passage_id, summary: "A rule of the sample investor guide that the waterfall used." })),
     missing_information: ["The August 2026 bank statement"],
     compliance_points: [
       "12 CFR 1024.41(b): notify the borrower about missing documents. The date the application was received is a fact to check.",
@@ -650,6 +692,28 @@ function lmSections(view: LenderView): LmSections {
     items_for_human_review: ["Confirm the hardship duration and intent before relying on the waterfall."],
     note: "Illustrative sample. The rules mark one option as 'conditions met'. Nothing here is a decision.",
   };
+}
+
+/** What each agent of the loss mitigation run did: the Supervisor, its sub-agents, then the three above. */
+function runLog(run: CopilotRun, agent_runs: AgentRun[]): RunLogEntry[] {
+  const reached = run.options.filter((o) => o.status !== "not_reached");
+  const call = (tool: string, scope: string, summary: string, evidence_refs: string[]) => ({ tool, scope, summary, evidence_refs, error: null });
+  const sub = (agent: RunLogAgent, runs: number, skills: string[], tool_calls: RunLogEntry["tool_calls"]): RunLogEntry => ({ agent, runs, failed: 0, skills, tool_calls });
+  return [
+    sub("supervisor", 1, [], []),
+    sub(
+      "guideline_researcher",
+      reached.length,
+      reached.map((o) => `lm-investor-${o.option.replaceAll("_", "-")}@1`),
+      reached.map((o) => call("search_passages", `option:${o.option}`, "Searched the sample investor guide.", rulePassages(o))),
+    ),
+    sub("regulation_researcher", 1, ["regx-incomplete-application@1"], [call("get_case_facts", "topic:missing_document", "Read the case facts.", [])]),
+    sub("whatif_analyst", 1, ["whatif-hardship-duration@1"], [call("rules_what_if", "option:forbearance", "hypothetical scenario 1", ["what_if.1.forbearance"])]),
+    ...agent_runs.map((a): RunLogEntry => {
+      const failedBefore = a.agent === "critic" && run.failCritic && a.attempt > 1 ? 1 : 0;
+      return { agent: a.agent, runs: a.attempt, failed: failedBefore + (a.status === "failed" ? 1 : 0), skills: [], tool_calls: [] };
+    }),
+  ];
 }
 
 /** The recommendation as the screen shows it at `now`. The rules and the lender view are code, so they are there from the start. */
@@ -667,19 +731,22 @@ export function recommendationAt(run: CopilotRun, now: number): LmRecommendation
     waterfall: structuredClone(run.options),
     lender_view: lender,
     annotations: structuredClone(run.annotations),
+    removals: [],
+    run_log: working ? [] : runLog(run, agent_runs),
+    report_out_of_date: Boolean(run.outOfDate) && !working,
     report: working
       ? null
       : {
           id: `report-lm-${run.caseId}`,
           version: run.reportVersion,
-          status: run.reportStatus,
+          status: run.outOfDate && run.reportStatus === "signed_off" ? "in_review" : run.reportStatus,
           source: "agents",
           notice: null,
           created_at: iso(run.startedAtMs + COPILOT_QUEUE_MS + 3 * AGENT_STEP_MS),
-          sections: lmSections(lender),
+          sections: lmSections(lender, run.options),
           critic_missing: critic?.status === "failed",
         },
     agent_runs,
-    sign_offs: structuredClone(run.signOffs),
+    sign_offs: run.signOffs.map((s) => (run.outOfDate ? { ...s, current: false } : { ...s })),
   };
 }

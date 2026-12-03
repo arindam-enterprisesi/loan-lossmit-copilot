@@ -41,17 +41,18 @@ test_provider_isolation.py``); a model is only ever called through the gateway.
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Any, TypedDict
 
 from langgraph.checkpoint.base import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 from langgraph.types import Send
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.checkpoint import PgCheckpointSaver
 from app.agents.context import render_working_notes
 from app.agents.guardrails import blocked_words, strip
-from app.agents.research import GUIDELINE, find_gaps, merge_research, working_notes
 from app.agents.state import (
     RESET,
     AgentContext,
@@ -60,7 +61,6 @@ from app.agents.state import (
     ProgressFn,
     initial_state,
 )
-from app.agents.subagents import critic_work, guideline_work, plan_work, whatif_work
 from app.agents.workflow import (
     NOT_AVAILABLE,
     _logged,
@@ -110,13 +110,15 @@ class TaskInput(TypedDict):
 
 async def _report(ctx: AgentContext, step: str) -> None:
     """Tell the caller which step has started. Progress never goes back, and a failing report
-    never fails the run."""
+    never fails the run. It is told under the graph's lock, so it never falls in the middle of
+    another task's use of the database."""
     if ctx.progress is None:
         return
     stage, value = STAGES[step]
     ctx.progress_floor = max(ctx.progress_floor, value)
     try:
-        await ctx.progress(stage, ctx.progress_floor)
+        async with ctx.lock:
+            await ctx.progress(stage, ctx.progress_floor)
     except Exception as exc:
         logger.warning("progress report failed run=%s: %s", ctx.run.id, type(exc).__name__)
 
@@ -170,14 +172,14 @@ async def plan_node(state: GraphState, runtime: Runtime[AgentContext]) -> dict[s
         ctx.session,
         ctx.run,
         AgentRunName.SUPERVISOR,
-        lambda: plan_work(ctx, 1, "(no notes yet)", None),
+        lambda: setup.planner(ctx, 1, "(no notes yet)", None),
         failed,
         lock=ctx.lock,
     )
     tasks = planned["tasks"] if planned else []
     source = "supervisor"
-    if not tasks:  # no plan, or an unusable one: the fixed questions
-        tasks = setup.default_tasks[: ctx.config.graph.max_research_tasks]
+    if not tasks:  # no plan, or an unusable one: the fixed tasks
+        tasks = setup.default_tasks[: setup.task_limit or ctx.config.graph.max_research_tasks]
         source = "default"
     return {
         "plan": tasks,
@@ -195,30 +197,22 @@ def after_plan(state: GraphState) -> list[Send] | str:
 
 async def research_task_node(state: TaskInput, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     ctx = runtime.context
+    setup = ctx.agentic
+    assert setup is not None
     task = state["task"]
     await _report(ctx, "research_task")
     label = f"{task['agent']}:{','.join(task['findings'])}"
     failed: dict[str, str] = {}
-    if task["agent"] == GUIDELINE:
-        output = await _logged(
-            ctx.session,
-            ctx.run,
-            AgentRunName.GUIDELINE_RESEARCHER,
-            lambda: guideline_work(ctx, task),
-            failed,
-            label=label,
-            lock=ctx.lock,
-        )
-    else:
-        output = await _logged(
-            ctx.session,
-            ctx.run,
-            AgentRunName.WHATIF_ANALYST,
-            lambda: whatif_work(ctx, task),
-            failed,
-            label=label,
-            lock=ctx.lock,
-        )
+    worker = setup.workers[task["agent"]]  # the pillar's plan check admits only its own agents
+    output = await _logged(
+        ctx.session,
+        ctx.run,
+        AgentRunName(task["agent"]),
+        lambda: worker(ctx, task),
+        failed,
+        label=label,
+        lock=ctx.lock,
+    )
     return {
         "task_results": [
             {
@@ -233,21 +227,23 @@ async def research_task_node(state: TaskInput, runtime: Runtime[AgentContext]) -
 
 
 async def review_node(state: GraphState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
-    """Code finds the findings still without a supporting passage; only if there are some, and a
+    """Code finds what is still without a supporting passage; only if there is something, and a
     round is left, does the Supervisor decide on one follow-up."""
     ctx = runtime.context
+    setup = ctx.agentic
+    assert setup is not None
     await _report(ctx, "review")
     results = state["task_results"]
-    gaps = find_gaps(results)
+    gaps = setup.gaps(results)
     if state["round"] >= ctx.config.graph.research_rounds or not gaps:
         return {"follow_up": []}
     failed = dict(state["failed"])
-    notes = render_working_notes(working_notes(results, gaps), ctx.config.context.max_notes_chars)
+    notes = render_working_notes(setup.notes(results, gaps), ctx.config.context.max_notes_chars)
     planned = await _logged(
         ctx.session,
         ctx.run,
         AgentRunName.SUPERVISOR,
-        lambda: plan_work(ctx, state["round"] + 1, notes, set(gaps)),
+        lambda: setup.planner(ctx, state["round"] + 1, notes, set(gaps)),
         failed,
         lock=ctx.lock,
     )
@@ -280,7 +276,7 @@ async def merge_node(state: GraphState, runtime: Runtime[AgentContext]) -> dict[
     async def work() -> tuple[dict[str, Any], dict[str, Any]]:
         if results and not any(r["ok"] for r in results):
             raise ResearchFailed("every sub-agent task failed")
-        merged = merge_research(results, setup.store)
+        merged = setup.merge(results, setup.store)
         merged["plan"] = {
             "source": state["plan_source"],
             "rounds": state["round"],
@@ -330,8 +326,9 @@ async def critic_node(state: GraphState, runtime: Runtime[AgentContext]) -> dict
     first = state["draft"]
     assert first is not None  # ``after_write`` sends a missing draft straight to finalize
     issues = code_checks(spec, first, ctx.config)
-    if ctx.agentic is not None:
-        reading = lambda: critic_work(ctx, spec, first, issues)  # noqa: E731
+    setup = ctx.agentic
+    if setup is not None:
+        reading = lambda: setup.critic(ctx, spec, first, issues)  # noqa: E731
     else:
         reading = lambda: critique(spec, first, issues, ctx.gateway)  # noqa: E731
     verdict = await _logged(ctx.session, ctx.run, AgentName.CRITIC, reading, failed, lock=ctx.lock)
@@ -380,6 +377,7 @@ async def guardrails_node(state: GraphState, runtime: Runtime[AgentContext]) -> 
         return bool(
             check_figures(sentence, spec.allowed)
             or blocked_words(sentence, ctx.config.extra_blocked_words)
+            or (spec.pillar is not None and spec.pillar.fails(sentence))
         )
 
     final, removed = strip(draft, issues, still_fails)
@@ -446,16 +444,27 @@ def build_graph(saver: PgCheckpointSaver) -> Any:
     return graph.compile(checkpointer=saver)
 
 
+async def unfinished_state(session: AsyncSession, run_id: uuid.UUID) -> GraphState | None:
+    """The state a run's graph stopped in, if it stopped before its end; None if it has no
+    checkpoint or finished."""
+    graph = build_graph(PgCheckpointSaver(session))
+    snapshot = await graph.aget_state({"configurable": {"thread_id": str(run_id)}})
+    return snapshot.values if snapshot.next else None
+
+
 async def run_graph(
     ctx: AgentContext,
     *,
     rerun: AgentName | None = None,
     previous: dict[str, dict[str, Any]] | None = None,
     resume: bool = False,
+    commit: bool = False,
+    fingerprints: dict[str, str] | None = None,
 ) -> GraphState:
     """Run the graph on the run's thread. ``resume`` carries on from the run's last checkpoint
-    instead of starting a pass; it raises LookupError if the run has none."""
-    saver = PgCheckpointSaver(ctx.session, ctx.lock)
+    instead of starting a pass; it raises LookupError if the run has none. ``commit`` commits the
+    session with each checkpoint, so finished steps survive a failure (loss mitigation)."""
+    saver = PgCheckpointSaver(ctx.session, ctx.lock, commit=commit)
     graph = build_graph(saver)
     config: RunnableConfig = {
         "configurable": {"thread_id": str(ctx.run.id)},
@@ -467,7 +476,9 @@ async def run_graph(
             raise LookupError(f"run {ctx.run.id} has no checkpoint to resume from")
         graph_input = None
     else:
-        graph_input = initial_state(rerun, previous or {}, agentic=ctx.agentic is not None)
+        graph_input = initial_state(
+            rerun, previous or {}, agentic=ctx.agentic is not None, fingerprints=fingerprints
+        )
     # "sync": each checkpoint is saved before the next step runs.
     final: GraphState = await graph.ainvoke(graph_input, config, context=ctx, durability="sync")
     return final

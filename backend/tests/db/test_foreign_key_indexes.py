@@ -20,6 +20,7 @@ ACTOR_COLUMNS = {
     "signed_by",
     "overridden_by",
     "verified_by",
+    "by",  # draft_actions: who reviewed or recorded a release
 }
 
 UNINDEXED = """

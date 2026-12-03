@@ -17,10 +17,13 @@ from app.api.routers import (
     completeness,
     credit_analysis,
     documents,
+    drafts,
     guidelines,
     hardship,
     income,
+    intake,
     jobs,
+    lm_pipeline,
     lm_recommendation,
     underwriting,
 )
@@ -77,6 +80,9 @@ app.include_router(credit_analysis.router, prefix=API_PREFIX)
 app.include_router(asset_liability.router, prefix=API_PREFIX)
 app.include_router(underwriting.router, prefix=API_PREFIX)
 app.include_router(lm_recommendation.router, prefix=API_PREFIX)
+app.include_router(lm_pipeline.router, prefix=API_PREFIX)
+app.include_router(drafts.router, prefix=API_PREFIX)
+app.include_router(intake.router, prefix=API_PREFIX)
 app.include_router(audit.router, prefix=API_PREFIX)
 app.include_router(guidelines.router, prefix=API_PREFIX)
 app.include_router(completeness.router, prefix=API_PREFIX)

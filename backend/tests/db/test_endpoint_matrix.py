@@ -76,6 +76,7 @@ class Endpoint:
     takes_body: bool = False
     anonymous: bool = False  # no token needed (login, health)
     special: str = ""  # why the generic checks do not apply
+    hides: bool = False  # a case of another pillar is a 404 even to a role that may not act
 
     @property
     def key(self) -> tuple[str, str]:
@@ -195,6 +196,61 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         takes_body=True,
         body={"adjusted_amount": "1.00", "reason": "one-off"},
     ),
+    # loss mitigation pipeline
+    ep("POST", f"{C}/lm-pipeline", roles=ONLY_LM, hides=True),
+    ep("GET", f"{C}/lm-pipeline"),
+    ep("GET", f"{C}/lm-pipeline/events"),
+    # intake
+    ep("GET", f"{C}/intake"),
+    ep(
+        "POST",
+        f"{C}/events",
+        roles=ONLY_LM,
+        hides=True,
+        takes_body=True,
+        body={"kind": "application_received", "event_date": "2026-10-14"},
+    ),
+    # case communications
+    ep(
+        "POST",
+        f"{C}/drafts",
+        roles=ONLY_LM,
+        hides=True,
+        takes_body=True,
+        body={"type": "missing_document_request"},
+    ),
+    ep("GET", f"{C}/drafts"),
+    ep("GET", f"{C}/drafts/{{draft_id}}"),
+    ep(
+        "PATCH",
+        f"{C}/drafts/{{draft_id}}/sections/{{section_id}}",
+        roles=ONLY_LM,
+        hides=True,
+        takes_body=True,
+        body={"text": "Send complete pages.", "version": 1},
+    ),
+    ep(
+        "POST",
+        f"{C}/drafts/{{draft_id}}/sections/{{section_id}}/regenerate",
+        roles=ONLY_LM,
+        hides=True,
+    ),
+    ep(
+        "POST",
+        f"{C}/drafts/{{draft_id}}/review",
+        roles=ONLY_LM,
+        hides=True,
+        takes_body=True,
+        body={"version": 1},
+    ),
+    ep(
+        "POST",
+        f"{C}/drafts/{{draft_id}}/release",
+        roles=ONLY_LM,
+        hides=True,
+        takes_body=True,
+        body={"version": 1},
+    ),
     # loss mitigation recommendation
     ep("POST", f"{C}/lm-recommendation", roles=ONLY_LM),
     ep("POST", f"{C}/lm-recommendation/latest/agents/{{agent}}/rerun", roles=ONLY_LM),
@@ -207,6 +263,14 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         body={"status": "met", "reason": "checked"},
     ),
     ep("POST", f"{C}/lm-recommendation/latest/sign-off", roles=ONLY_LM, takes_body=True, body={}),
+    ep(
+        "POST",
+        f"{C}/lm-recommendation/latest/annotations",
+        roles=ONLY_LM,
+        hides=True,
+        takes_body=True,
+        body={"section": "options", "text": "checked"},
+    ),
     # audit, guidelines, jobs
     ep("GET", f"{C}/audit"),
     ep("GET", "/api/v1/guidelines/sources", special="no case"),
@@ -313,8 +377,9 @@ async def test_a_role_that_may_not_act_is_a_403_and_the_admin_is_one_of_them(
     for role in sorted(ANY - endpoint.roles, key=str):
         response = await call(client, endpoint, role=role, case=case, body=endpoint.body or {})
 
-        assert response.status_code == 403, (endpoint.key, role, response.text)
-        assert response.json()["code"] == "forbidden"
+        hidden = endpoint.hides and role is Role.UNDERWRITER  # who never learns the case exists
+        expected = (404, "not_found") if hidden else (403, "forbidden")
+        assert (response.status_code, response.json()["code"]) == expected, (endpoint.key, role)
     assert Role.ADMIN not in endpoint.roles
 
 

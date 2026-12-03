@@ -23,7 +23,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -97,6 +97,7 @@ async def _logged(
             output=output,
             input_tokens=info.get("input_tokens"),
             output_tokens=info.get("output_tokens"),
+            skills=info.get("skills"),
             started_at=started,
             finished_at=datetime.now(UTC),
         )
@@ -200,6 +201,16 @@ def render_guidance(research_output: dict[str, Any] | None) -> str:
 # --- Writer and Critic -----------------------------------------------------------------------
 
 
+class PillarCheck(Protocol):
+    """The checks only one pillar's draft gets, beside the ones every draft gets."""
+
+    def issues(self, draft: dict[str, Any]) -> list[dict[str, str]]: ...
+
+    def fails(self, sentence: str) -> bool:
+        """Whether a sentence of a paragraph still fails, so the guardrails remove it."""
+        ...
+
+
 @dataclass
 class DraftSpec:
     """What differs between the two reports: the Writer's prompt, model and checks."""
@@ -212,6 +223,7 @@ class DraftSpec:
     allowed: set[Any]  # numbers the text may contain
     known_refs: set[str] | None = None
     known_findings: set[str] | None = None
+    pillar: PillarCheck | None = None
 
 
 async def write(
@@ -237,13 +249,16 @@ def _call_info(call: Any) -> dict[str, Any]:
 def code_checks(
     spec: DraftSpec, draft: dict[str, Any], config: AgentsConfig
 ) -> list[dict[str, str]]:
-    return check_draft(
+    issues = check_draft(
         draft,
         allowed=spec.allowed,
         extra_words=config.extra_blocked_words,
         known_refs=spec.known_refs,
         known_findings=spec.known_findings,
     )
+    if spec.pillar is not None:
+        issues += spec.pillar.issues(draft)
+    return issues
 
 
 async def critique(

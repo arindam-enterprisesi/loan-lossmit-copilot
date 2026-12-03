@@ -26,8 +26,13 @@ import type {
   OverrideRequest,
   OverrideStatus,
   Priority,
+  Removal,
   ReportInfo,
+  ReportOption,
+  ReportScenario,
   ReportStatus,
+  RunLogAgent,
+  RunLogEntry,
   RunStatus,
   SignOff,
   SignOffResult,
@@ -36,20 +41,33 @@ import type {
   UnderwritingSections,
   WaterfallCondition,
   WaterfallOption,
+  WaterfallOptionKey,
+  WaterfallStatus,
 } from "./copilot-types";
+import { AGENT_ORDER, RUN_LOG_ORDER } from "./copilot";
 
 // ---- What the backend sends (only the fields read here) ---------------------------------------------
 
 type Json = Record<string, unknown>;
 
 export interface RealAgentRun {
-  agent: AgentName;
+  agent: RunLogAgent;
   attempt: number;
   status: "queued" | "running" | "succeeded" | "failed";
   output: Json | null;
   error: string | null;
   started_at: string | null;
   finished_at: string | null;
+  skills?: string[];
+}
+
+export interface RealToolCall {
+  agent: RunLogAgent;
+  scope: string | null;
+  tool: string;
+  result_summary: string | null;
+  evidence_refs: string[];
+  error: string | null;
 }
 
 export interface RealFinding {
@@ -70,6 +88,7 @@ export interface RealSignOff {
   signed_at: string;
   note: string | null;
   statement: string;
+  current?: boolean;
 }
 
 export interface RealReportBundle {
@@ -88,6 +107,7 @@ export interface RealReportBundle {
   findings: RealFinding[];
   conditions: RealCondition[];
   agent_runs: RealAgentRun[];
+  agent_tool_calls?: RealToolCall[];
   sign_offs: RealSignOff[];
 }
 
@@ -130,7 +150,8 @@ export interface RealLmRecommendation {
   waterfall: RealWaterfallOption[];
   lender_view: RealLenderView | null;
   report: RealReportBundle | null;
-  /** Not on `main` yet: a reviewer's notes, in the screen's own shape. */
+  report_out_of_date?: boolean;
+  /** The reviewer's notes, oldest first. */
   annotations?: LmRecommendation["annotations"];
 }
 
@@ -159,15 +180,21 @@ const RUN_STATUS: Record<RealReportBundle["run_status"], RunStatus> = {
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
 const textList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-/** The latest attempt of each agent, with the status in the screens' words and the agent's own one-line summary. */
+const isStep = (agent: RunLogAgent): agent is AgentName => (AGENT_ORDER as string[]).includes(agent);
+
+/**
+ * The latest attempt of each of the three agents a person can re-run, with the status in the screens' words and
+ * the agent's own one-line summary. The Supervisor and its sub-agents are in the run log.
+ */
 export function toAgentRuns(runs: RealAgentRun[]): AgentRun[] {
   const latest = new Map<AgentName, RealAgentRun>();
   for (const r of runs) {
+    if (!isStep(r.agent)) continue;
     const seen = latest.get(r.agent);
     if (!seen || r.attempt > seen.attempt) latest.set(r.agent, r);
   }
-  return [...latest.values()].map((r) => ({
-    agent: r.agent,
+  return [...latest.entries()].map(([agent, r]) => ({
+    agent,
     attempt: r.attempt,
     status: AGENT_STATUS[r.status] ?? "waiting",
     summary: text(r.output?.summary),
@@ -175,6 +202,25 @@ export function toAgentRuns(runs: RealAgentRun[]): AgentRun[] {
     started_at: r.started_at,
     finished_at: r.finished_at,
   }));
+}
+
+/** Every agent that ran, in working order, with its runs, the skills it was given and the tools it called. */
+export function toRunLog(runs: RealAgentRun[], calls: RealToolCall[]): RunLogEntry[] {
+  return RUN_LOG_ORDER.flatMap((agent) => {
+    const own = runs.filter((r) => r.agent === agent);
+    if (own.length === 0) return [];
+    return [
+      {
+        agent,
+        runs: own.length,
+        failed: own.filter((r) => r.status === "failed").length,
+        skills: [...new Set(own.flatMap((r) => r.skills ?? []))],
+        tool_calls: calls
+          .filter((c) => c.agent === agent)
+          .map((c) => ({ tool: c.tool, scope: c.scope, summary: c.result_summary, evidence_refs: c.evidence_refs, error: c.error })),
+      },
+    ];
+  });
 }
 
 /** {"type": "calculation", "name": "dti"} becomes a reference to "dti". A reference that names nothing is left out. */
@@ -208,6 +254,7 @@ const toSignOff = (s: RealSignOff): SignOff => ({
   signed_at: s.signed_at,
   note: s.note,
   statement: s.statement,
+  ...(s.current === false ? { current: false } : {}),
 });
 
 /** The backend's reply to a sign-off. */
@@ -245,18 +292,51 @@ export function toUnderwritingSections(s: Json): UnderwritingSections {
     conflicts: toConflicts(s.conflicts),
     missing_information: textList(s.missing_information),
     potential_risks: textList(s.potential_risks),
-    guideline_references: (Array.isArray(s.guideline_references) ? s.guideline_references : []).flatMap((r) => {
-      const ref = toReference(r);
-      return ref ? [ref] : [];
-    }),
+    guideline_references: toReferences(s.guideline_references),
     note: text(s.note),
   };
+}
+
+const records = (raw: unknown): Json[] => (Array.isArray(raw) ? raw.filter((r): r is Json => r !== null && typeof r === "object") : []);
+
+const toReferences = (raw: unknown): GuidelineReference[] =>
+  (Array.isArray(raw) ? raw : []).flatMap((r) => {
+    const ref = toReference(r);
+    return ref ? [ref] : [];
+  });
+
+const toReportOption = (o: Json): ReportOption => ({
+  option: o.option as WaterfallOptionKey,
+  status: o.status as WaterfallStatus,
+  reason: text(o.reason) ?? "not available",
+  passage_ids: textList(o.passage_ids),
+});
+
+const toScenario = (s: Json): ReportScenario => ({
+  label: text(s.label) ?? "scenario",
+  change: text(s.change),
+  explanation: text(s.explanation) ?? "",
+  figures: records(s.figures).map((f) => ({ ref: String(f.ref ?? ""), value: String(f.value ?? ""), working: String(f.working ?? "") })),
+});
+
+/** What the final checks removed, from the draft and from the research. Only where and why: never the removed text. */
+export function toRemovals(guardrails: Json): Removal[] {
+  const research = guardrails.research;
+  const fromResearch = research && typeof research === "object" ? (research as Json).removed : [];
+  return [...records(guardrails.removed), ...records(fromResearch)].map((r) => ({
+    part: text(r.where) ?? "report",
+    reason: text(r.reason) ?? "removed by a check",
+  }));
 }
 
 export function toLmSections(s: Json): LmSections {
   return {
     lender_view: text(s.lender_view) ?? "",
     borrower_situation: text(s.borrower_situation) ?? "",
+    options: records(s.options).map(toReportOption),
+    scenarios: records(s.scenarios).map(toScenario),
+    facts_to_check: textList(s.facts_to_check),
+    guideline_references: toReferences(s.guideline_references),
     missing_information: textList(s.missing_information),
     compliance_points: textList(s.compliance_points),
     items_for_human_review: textList(s.items_for_human_review),
@@ -348,7 +428,10 @@ export function toLmRecommendation(real: RealLmRecommendation): LmRecommendation
     })),
     lender_view: real.lender_view ? toLenderView(real.lender_view) : null,
     report: real.report ? toInfo(real.report.report, toLmSections(real.report.report.sections), agent_runs) : null,
+    report_out_of_date: real.report_out_of_date ?? false,
     annotations: real.annotations ?? [],
+    removals: real.report ? toRemovals(real.report.report.guardrail_results ?? {}) : [],
+    run_log: real.report ? toRunLog(real.report.agent_runs, real.report.agent_tool_calls ?? []) : [],
     agent_runs,
     sign_offs: real.report ? real.report.sign_offs.map(toSignOff) : [],
   };

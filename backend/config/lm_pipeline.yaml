@@ -1,0 +1,74 @@
+# The loss mitigation pipeline (specs/002-lm-agent-pipeline). Code reads this file; no model does.
+# Bump `version` whenever a value changes: every pipeline pass records the version it used.
+
+version: "2026-12-03.2"
+label: illustrative
+source: specs/002-lm-agent-pipeline/research.md (R7, R8, R11). Demo settings, not any investor's requirements.
+
+# Which rule set (a file in rule_sets/, without .yaml) applies to the investor named on the loan
+# record. An investor with no entry stops the pipeline: another investor's rules are never applied.
+rule_sets:
+  Sample Investor A: sample_investor_a_v1
+
+# The completeness checklist the documents stage runs (checklists.yaml, name@version).
+checklist: pillar2-hardship@1
+
+# The check on agent wording that says an option's conditions are met when the rules did not mark
+# that option met. A sentence is flagged when, after the negations are taken out, it holds a "met"
+# phrase and names such an option. It only reads the usual wordings; the statuses a reader sees are
+# written by code.
+option_claims:
+  names:                       # how text names each option
+    repayment_plan: ["repayment plan"]
+    forbearance: ["forbearance"]
+    payment_deferral: ["payment deferral", "deferral"]
+    loan_modification: ["loan modification", "modification"]
+    short_sale: ["short sale"]
+    deed_in_lieu: ["deed-in-lieu", "deed in lieu"]
+  met_phrases:
+    - "conditions are met"
+    - "conditions are all met"
+    - "conditions have been met"
+    - "conditions were met"
+    - "conditions are satisfied"
+    - "meets the conditions"
+    - "meet the conditions"
+    - "meets all conditions"
+    - "meets all the conditions"
+    - "meets all of the conditions"
+    - "satisfies the conditions"
+    - "satisfies all conditions"
+    - "criteria are met"
+    - "meets the criteria"
+    - "requirements are met"
+    - "meets the requirements"
+  negations:
+    - "not all conditions are met"
+    - "not all of the conditions are met"
+    - "none of the conditions are met"
+    - "no earlier option's conditions are met"
+    - "no option's conditions are met"
+    - "whether the conditions are met"
+    - "whether all conditions are met"
+    - "if the conditions are met"
+    - "if all conditions are met"
+    - "does not meet the conditions"
+    - "do not meet the conditions"
+    - "does not meet all the conditions"
+    - "does not meet all conditions"
+    - "does not satisfy the conditions"
+    - "does not meet the criteria"
+    - "does not meet the requirements"
+
+# A figure that exists only in a what-if scenario must sit in a sentence that holds this word.
+hypothetical_label: hypothetical
+
+# What the Regulation X researcher looks up, and when: every case ("always"), an application that is
+# not complete ("incomplete"), or a loan with months delinquent ("delinquent").
+regulation_topics:
+  - id: missing_document
+    when: incomplete
+    question: "The application is missing a document. What must the servicer do?"
+  - id: evaluation_time
+    when: always
+    question: "How long does a servicer have to evaluate a complete application?"

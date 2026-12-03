@@ -115,6 +115,9 @@ async def write_report(
         sections=draft.sections,
         guardrail_results=draft.guardrail_results,
         source=source,
+        # The application's clock, which also dates a condition override: whether a report was
+        # written before or after one is decided by comparing the two.
+        created_at=datetime.now(UTC),
     )
     session.add(report)
     await session.flush()
@@ -158,6 +161,7 @@ async def record_agent_run(
     output_tokens: int | None = None,
     started_at: datetime | None = None,
     finished_at: datetime | None = None,
+    skills: Sequence[str] | None = None,
 ) -> AgentRun:
     """Add one attempt of an agent to the run log. The attempt number follows the earlier ones.
 
@@ -184,6 +188,7 @@ async def record_agent_run(
         output_tokens=output_tokens,
         started_at=started_at,
         finished_at=finished_at,
+        skills=list(skills) if skills else None,
     )
     session.add(row)
     await session.flush()
