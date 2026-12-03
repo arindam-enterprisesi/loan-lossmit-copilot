@@ -5,7 +5,8 @@ gateway picks provider and model from config, validates the output, retries
 once with the validation error, and logs the call without document text.
 
 ``run`` gives a schema-checked answer. ``step`` gives one turn of a tool conversation (the model
-asks for tools or answers in text); the caller runs the tools and owns the loop.
+asks for tools or answers in text); the caller runs the tools and owns the loop. ``embed`` turns
+texts into vectors with the model named under ``embeddings`` in llm.yaml.
 """
 
 from __future__ import annotations
@@ -16,11 +17,12 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.llm.config import ConfigError, LLMConfig, TaskConfig, load_llm_config
+from app.llm.config import ConfigError, EmbeddingConfig, LLMConfig, TaskConfig, load_llm_config
+from app.llm.embeddings import Embedder, EmbeddingResult
 from app.llm.prompts import PromptError, load_prompt
 from app.llm.types import (
     AdapterRequest,
@@ -105,16 +107,29 @@ def _validation_message(exc: ValidationError) -> str:
     return "\n".join(lines)
 
 
+EmbedderFactory = Callable[[EmbeddingConfig], Embedder]
+
+
+def _default_embedder(settings: EmbeddingConfig) -> Embedder:
+    from app.llm.env import load_provider_env
+
+    load_provider_env()
+    return Embedder(settings)
+
+
 class Gateway:
     def __init__(
         self,
         adapters: Mapping[str, ProviderAdapter],
         config: LLMConfig | Callable[[], LLMConfig],
         prompts_dir: Path | None = None,
+        embedder_factory: EmbedderFactory | None = None,
     ) -> None:
         self._adapters = dict(adapters)
         self._config = config
         self._prompts_dir = prompts_dir
+        self._embedder_factory = embedder_factory or _default_embedder
+        self._embedder: Embedder | None = None
 
     @property
     def config(self) -> LLMConfig:
@@ -125,6 +140,50 @@ class Gateway:
 
     def _log(self, **fields: Any) -> None:
         call_log.info(json.dumps(fields, sort_keys=True), extra={"llm_call": fields})
+
+    async def embed(
+        self, task: str, texts: Sequence[str], *, kind: Literal["documents", "query"]
+    ) -> EmbeddingResult:
+        """Embed ``texts`` with the configured embedding model; a query takes exactly one text.
+
+        The log holds counts, never text, and a failure carries only the error's class name: a
+        provider's message can quote what was sent.
+        """
+        if kind == "query" and len(texts) != 1:
+            raise ValueError("a query embedding takes exactly one text")
+        settings = self.config.embeddings
+        if settings is None:
+            raise GatewayError(task, "embeddings", "llm.yaml has no 'embeddings' section")
+        log_fields: dict[str, Any] = {
+            "task": task,
+            "provider": settings.provider,
+            "model": settings.model,
+            "count": len(texts),
+            "dimension": settings.dimensions,
+        }
+        started = time.perf_counter()
+        try:
+            # A new embedder when the settings change, so a changed model needs no restart.
+            if self._embedder is None or self._embedder.config != settings:
+                self._embedder = self._embedder_factory(settings)
+            if kind == "query":
+                result = await self._embedder.embed_query(texts[0])
+            else:
+                result = await self._embedder.embed_documents(texts)
+        except Exception as exc:
+            error = type(exc).__name__
+            self._log(
+                **log_fields,
+                latency_ms=round((time.perf_counter() - started) * 1000),
+                success=False,
+                error=error,
+            )
+            raise GatewayError(task, "embeddings", f"embedding failed: {error}") from None
+        log_fields["dimension"] = result.dimension
+        self._log(
+            **log_fields, latency_ms=round((time.perf_counter() - started) * 1000), success=True
+        )
+        return result
 
     async def run(
         self,

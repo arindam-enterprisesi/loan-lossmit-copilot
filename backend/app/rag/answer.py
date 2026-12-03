@@ -8,7 +8,8 @@ then removes every sentence that
 
 * cites nothing, or a marker that was not retrieved;
 * quotes text that is not an exact piece of a passage it cites, or quotes more than allowed;
-* repeats a number (a period, a date part, an amount) that no passage it cites contains;
+* repeats a number (a period, a date part, an amount) that no passage it cites contains (the name
+  of a regulation it cites, such as "12 CFR 1024.41", is not counted as a number);
 * uses decision wording (rule 3).
 
 The number of removed sentences is part of the answer, so the screen can say so. If every
@@ -17,8 +18,9 @@ sentence is removed, the answer becomes "no supporting passage found".
 
 from __future__ import annotations
 
+import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -55,10 +57,11 @@ class CheckedAnswer:
     retrieved: list[dict[str, Any]] = field(default_factory=list)
     removed: list[dict[str, Any]] = field(default_factory=list)
     model: dict[str, Any] | None = None
+    search: dict[str, Any] | None = None  # how the passages were found (the full search record)
 
     def public(self) -> dict[str, Any]:
         out = dict(vars(self))
-        for key in ("retrieved", "removed", "model"):
+        for key in ("retrieved", "removed", "model", "search"):
             out.pop(key)
         return out
 
@@ -91,6 +94,26 @@ def passage_out(store: RagStore, hit: Hit) -> dict[str, Any]:
     }
 
 
+# A regulation as a source title names it, for example "12 CFR 1024.41".
+_REGULATION = re.compile(r"\b(\d+)\s+C\.?F\.?R\.?\s*(?:§\s*)?(\d+\.\d+)")
+
+
+def _without_regulation_names(text: str, titles: Iterable[str]) -> str:
+    """``text`` without the names of the regulations that ``titles`` carry.
+
+    A regulation's number is its name, not a figure about anything, and it is in the source's title
+    rather than in a passage's text. Only the name is taken out, so its numbers are not freed for
+    other uses: "12 days" is still checked. A bare "1024.41" is also still checked; it counts as the
+    name only after the title number and "CFR", "§" or "section", or before a "(b)".
+    """
+    for title in titles:
+        for number, section in _REGULATION.findall(title):
+            exact = rf"{re.escape(section)}(?!\d|\.\d)"
+            before = rf"(?:(?<![\w.,]){number}\s+C\.?F\.?R\.?\s*(?:§\s*)?|§\s*|\b[Ss]ection\s+)"
+            text = re.sub(rf"{before}{exact}|(?<![\w.,$]){exact}(?=\([a-z]\))", " ", text)
+    return text
+
+
 def _check_sentence(
     sentence: Any, hits: Sequence[Hit], max_quote_chars: int
 ) -> tuple[list[int], str | None]:
@@ -107,7 +130,8 @@ def _check_sentence(
             return [], "quotation too long"
         if not any(quote in normalise(p.text) for p in cited):
             return [], "quotation is not in the cited passage"
-    unverified = check_figures(sentence.text, numbers_in(*(f"{p.section} {p.text}" for p in cited)))
+    figures = _without_regulation_names(sentence.text, [hits[m - 1].source.title for m in markers])
+    unverified = check_figures(figures, numbers_in(*(f"{p.section} {p.text}" for p in cited)))
     if unverified:
         return [], "a figure is not in the cited passages: " + ", ".join(unverified)
     if decision_words(sentence.text):
@@ -127,7 +151,8 @@ async def ask(
 ) -> CheckedAnswer:
     store = store or get_rag_store()
     cfg = store.config
-    hits = store.search(question, source_set)
+    retrieval = await store.retrieve(question, source_set)
+    hits = retrieval.hits
     answer = CheckedAnswer(
         id=str(uuid.uuid4()),
         question=question,
@@ -143,9 +168,10 @@ async def ask(
         notice=None,
         removed_sentences=0,
         retrieved=[
-            {"passage_id": h.passage.id, "score": round(h.score, 4), "direct": h.direct}
-            for h in hits
+            {**found, "direct": h.direct}
+            for h, found in zip(hits, retrieval.record.passages, strict=True)
         ],
+        search=retrieval.record.as_dict(),
     )
     if source_set == "regulation_x":
         answer.notice = cfg.regulation_notice

@@ -72,6 +72,8 @@ D1_TABLES = {
     "agent_tool_calls",
     "agent_checkpoints",
     "agent_checkpoint_writes",
+    # Guideline search (migration 0034).
+    "rag_chunks",
 }
 # Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
 SAP_TABLES: set[str] = {

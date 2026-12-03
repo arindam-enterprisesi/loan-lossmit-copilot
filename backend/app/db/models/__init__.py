@@ -30,6 +30,7 @@ from app.db.models.features import (
 )
 from app.db.models.fields import ExtractionRun, Field
 from app.db.models.flags import Flag
+from app.db.models.guidelines import RagChunk
 from app.db.models.hardship import HardshipProfile
 from app.db.models.integration import DocumentSourceLink, IntegrationEvent, ReconciliationResult
 from app.db.models.jobs import Job
@@ -88,6 +89,7 @@ __all__ = [
     "Party",
     "PartyAddress",
     "PartyIdentifier",
+    "RagChunk",
     "ReconciliationResult",
     "Report",
     "ReviewCondition",

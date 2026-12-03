@@ -8,22 +8,31 @@ Retrieval (Feature Design 5.4 steps 2 to 4) runs in code:
   dropped before the model sees anything. With nothing left, the answer is "no supporting passage
   found" and no model is called.
 
+``search`` is that keyword search. ``retrieve`` is what callers use: when search by meaning has
+been switched on (``app.rag.meaning``) it combines both rankings (``app.rag.hybrid``), and
+otherwise it returns the keyword results. Its record says which of the two happened.
+
 The scores are search relevance, not money or a ratio about a borrower, so they are floats.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from pathlib import Path
+from typing import Any, Literal, Protocol
 
 from app.rag.config import RagConfig, get_rag_config
+from app.rag.hybrid import fuse
 from app.rag.sources import SOURCE_SETS, Passage, Source, load_all
 from app.services.guidelines import GuidelinePassage, GuidelineSource
+
+log = logging.getLogger("app.rag.store")
 
 STOPWORDS = frozenset(
     """
@@ -57,9 +66,56 @@ def terms(text: str) -> list[str]:
 class Hit:
     passage: Passage
     source: Source
-    score: float
+    score: float  # keyword (BM25) score; 0 for a section named or a passage found only by meaning
     coverage: float
     direct: bool = False  # the question named this section
+    similarity: float | None = None  # cosine similarity, when found by meaning
+    fused: float | None = None  # fused rank score; none in keyword-only results
+    found_by: tuple[str, ...] = ()  # "section", "words", "meaning"
+
+
+@dataclass(frozen=True)
+class SearchRecord:
+    """How one search ran, for the audit trail. IDs and scores, never text."""
+
+    mode: Literal["hybrid", "keyword_only"]
+    # Why keywords only: disabled, not_prepared, preparing, service_error, timeout, model_mismatch.
+    reason: str | None
+    model: str | None  # the embedding model, when hybrid
+    settings_version: str
+    passages: list[dict[str, Any]]
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Retrieval:
+    hits: list[Hit]
+    record: SearchRecord
+
+
+class MeaningUnavailable(Exception):
+    """Search by meaning cannot be used now; ``reason`` goes into the search record."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class MeaningSearch(Protocol):
+    """``app.rag.meaning.MeaningIndex``."""
+
+    model: str | None
+
+    @property
+    def unavailable(self) -> str | None:
+        """Why it cannot be used now, or None when it can."""
+        ...
+
+    async def matches(self, question: str, allowed: Collection[str]) -> list[tuple[str, float]]:
+        """The ``allowed`` passages similar enough in meaning, best first."""
+        ...
 
 
 class RagStore:
@@ -72,6 +128,7 @@ class RagStore:
         config: RagConfig | None = None,
     ) -> None:
         self.config = config or get_rag_config()
+        self.meaning: MeaningSearch | None = None  # attached by app.rag.meaning
         self._sources = sources
         self._passages = passages
         # The source title is indexed with each passage: "under Sample Investor A" or "Freddie Mac"
@@ -138,7 +195,8 @@ class RagStore:
 
     # --- search -------------------------------------------------------------------------------
 
-    def _allowed(self, source_set: str) -> set[str]:
+    def allowed(self, source_set: str) -> set[str]:
+        """The passages a source set answers from."""
         kinds = SOURCE_SETS[source_set]
         return {
             pid for pid, p in self._passages.items() if self._sources[p.source_id].kind in kinds
@@ -157,11 +215,13 @@ class RagStore:
                 found.append(pid)
         return found
 
-    def search(self, question: str, source_set: str = "all", k: int | None = None) -> list[Hit]:
+    def _scope(self, source_set: str, k: int | None) -> tuple[int, set[str]]:
         if source_set not in SOURCE_SETS:
             raise ValueError(f"unknown source set {source_set!r}")
-        k = k or self.config.top_k
-        allowed = self._allowed(source_set)
+        return k or self.config.top_k, self.allowed(source_set)
+
+    def _keyword_hits(self, question: str, allowed: set[str]) -> list[Hit]:
+        """Every allowed passage that passes ``min_coverage``, best first."""
         query = list(dict.fromkeys(terms(question)))
         weights = {t: self._idf.get(t, self._unseen_idf) for t in query}
         # A word no loaded source uses ("jumbo") counts against every passage. A word that only
@@ -181,17 +241,104 @@ class RagStore:
                 norm = 1 - b + b * self._lengths[pid] / self._avg
                 score += weights[t] * f * (k1 + 1) / (f + k1 * norm)
             coverage = sum(weights[t] for t in matched) / total if total else 0.0
-            p = self._passages[pid]
-            hits.append(Hit(p, self._sources[p.source_id], score, coverage))
+            hits.append(self._hit(pid, score, coverage, found_by=("words",)))
         kept = [h for h in hits if h.coverage >= float(self.config.min_coverage)]
-        kept.sort(key=lambda h: (-h.score, h.passage.id))
-        direct_ids = self.named_sections(question, allowed)
-        direct = [
-            Hit(self._passages[pid], self._sources[self._passages[pid].source_id], 0.0, 1.0, True)
-            for pid in direct_ids
+        return sorted(kept, key=lambda h: (-h.score, h.passage.id))
+
+    def _hit(
+        self,
+        passage_id: str,
+        score: float = 0.0,
+        coverage: float = 0.0,
+        *,
+        direct: bool = False,
+        found_by: tuple[str, ...] = (),
+    ) -> Hit:
+        p = self._passages[passage_id]
+        return Hit(p, self._sources[p.source_id], score, coverage, direct, found_by=found_by)
+
+    def _section_hits(self, question: str, allowed: set[str]) -> list[Hit]:
+        return [
+            self._hit(pid, 0.0, 1.0, direct=True, found_by=("section",))
+            for pid in self.named_sections(question, allowed)
         ]
-        seen = set(direct_ids)
-        return (direct + [h for h in kept if h.passage.id not in seen])[:k]
+
+    @staticmethod
+    def _combine(sections: Sequence[Hit], keywords: Sequence[Hit], k: int) -> list[Hit]:
+        named = {h.passage.id for h in sections}
+        return [*sections, *(h for h in keywords if h.passage.id not in named)][:k]
+
+    def search(self, question: str, source_set: str = "all", k: int | None = None) -> list[Hit]:
+        """Keyword search: sections the question names, then BM25."""
+        k, allowed = self._scope(source_set, k)
+        return self._combine(
+            self._section_hits(question, allowed), self._keyword_hits(question, allowed), k
+        )
+
+    async def retrieve(
+        self, question: str, source_set: str = "all", k: int | None = None
+    ) -> Retrieval:
+        """Keyword and meaning results combined; keyword results alone when meaning search is
+        not available. A failure of meaning search is recorded, never raised."""
+        k, allowed = self._scope(source_set, k)
+        sections = self._section_hits(question, allowed)
+        keywords = self._keyword_hits(question, allowed)
+        plain = self._combine(sections, keywords, k)
+        if self.meaning is None:
+            reason = "disabled" if self.config.retrieval == "lexical" else "not_prepared"
+            return self._retrieval(plain, reason)
+        # No word to match and no section named: nothing to search for, so nothing to embed.
+        if not sections and not terms(question):
+            return self._retrieval(plain, self.meaning.unavailable)
+        try:
+            matches = await self.meaning.matches(question, allowed)
+        except MeaningUnavailable as exc:
+            return self._retrieval(plain, exc.reason)
+        except Exception as exc:
+            log.warning("search by meaning failed: %s", type(exc).__name__)
+            return self._retrieval(
+                plain, "timeout" if isinstance(exc, TimeoutError) else "service_error"
+            )
+        known = {h.passage.id: h for h in (*keywords, *sections)}
+        fused = fuse(
+            [h.passage.id for h in sections],
+            [h.passage.id for h in keywords],
+            matches,
+            k=k,
+            rrf_k=self.config.rrf_k,
+            keyword_weight=float(self.config.keyword_weight),
+            meaning_weight=float(self.config.meaning_weight),
+        )
+        hits = [
+            replace(
+                known.get(f.passage_id) or self._hit(f.passage_id),
+                similarity=f.similarity,
+                fused=f.fused,
+                found_by=f.found_by,
+            )
+            for f in fused
+        ]
+        return self._retrieval(hits, None)
+
+    def _retrieval(self, hits: list[Hit], reason: str | None) -> Retrieval:
+        hybrid = reason is None
+        record = SearchRecord(
+            mode="hybrid" if hybrid else "keyword_only",
+            reason=reason,
+            model=self.meaning.model if hybrid and self.meaning else None,
+            settings_version=self.config.version,
+            passages=[
+                {
+                    "passage_id": h.passage.id,
+                    "found_by": list(h.found_by),
+                    "score": round(h.score, 4),
+                    "similarity": None if h.similarity is None else round(h.similarity, 4),
+                    "fused": None if h.fused is None else round(h.fused, 6),
+                }
+                for h in hits
+            ],
+        )
+        return Retrieval(hits, record)
 
 
 def build_store(directory: Path | None = None, config: RagConfig | None = None) -> RagStore:

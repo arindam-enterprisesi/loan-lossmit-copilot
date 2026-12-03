@@ -20,11 +20,15 @@ from pydantic import BaseModel
 from app.agents.config import get_agents_config
 from app.agents.dossier import Dossier, Fact, FlagGroup
 from app.agents.tools import TOOLS, Tool, ToolContext, ToolError, ToolOutput, execute, tools_for
+from app.agents.tools.guidelines import SEARCH_PASSAGES
 from app.llm.types import ToolCall
-from app.rag.store import get_rag_store
+from app.rag import meaning
+from app.rag.store import build_store, get_rag_store
+from app.rag.vectors import MemoryVectorRepository
 from app.services import asset_runs
 from app.services.assets import WhatIfResult
 from app.services.calculations import Calc
+from tests.rag.fakes import FakeEmbeddings, lexical_store, meaning_gateway
 
 
 def make_ctx(**changes: Any) -> ToolContext:
@@ -497,3 +501,68 @@ async def test_each_what_if_is_its_own_numbered_scenario_so_refs_never_collide(
         "Scenario 2" in second.result.content and "what_if.2.dti | 44.11%" in second.result.content
     )
     assert ctx.scenarios == 2
+
+
+# --- search by meaning through the tool --------------------------------------------------------
+
+PAYCHECK = "How old can a paycheck slip be?"
+PAY_STUB = "fnma-sg.B3-3.1-02"
+
+
+async def meaning_ctx(similarities: dict[str, float]) -> ToolContext:
+    store = build_store()
+    fake = FakeEmbeddings(similarities)
+    await meaning.prepare(store, meaning_gateway(fake), MemoryVectorRepository())
+    return make_ctx(store=store)
+
+
+async def test_search_passages_returns_and_records_a_passage_found_by_meaning() -> None:
+    ctx = await meaning_ctx({"| B3-3.1-02 ": 0.5})
+
+    done = await execute(tools_for("search_passages"), ctx, call("search_passages", query=PAYCHECK))
+
+    assert done.output is not None and done.error is None
+    assert ctx.retrieved == {PAY_STUB}  # so the agent may cite it
+    [passage] = done.output.data["passages"]
+    assert passage["found_by"] == ["meaning"] and passage["similarity"] == 0.5
+    assert done.output.summary == f"1 passage [hybrid]: {PAY_STUB} (meaning 0.50)"
+
+
+async def test_the_search_summary_holds_scores_and_never_text() -> None:
+    ctx = await meaning_ctx({"": 0.9})
+
+    done = await execute(
+        tools_for("search_passages"), ctx, call("search_passages", query="overtime income")
+    )
+
+    assert done.output is not None
+    summary = done.output.summary
+    assert "[hybrid]: " in summary and "meaning 0.90" in summary and "words " in summary
+    assert "overtime" not in summary.lower()
+
+
+async def test_the_search_summary_names_a_section_and_the_keyword_mode() -> None:
+    done = await execute(
+        tools_for("search_passages"),
+        make_ctx(store=lexical_store()),
+        call("search_passages", query="Show me 1024.41(b)", source_set="regulation_x"),
+    )
+
+    assert done.output is not None
+    assert done.output.summary.startswith(f"{len(done.output.data['passages'])} passage")
+    assert "[keyword_only: disabled]: reg-x-1024-41.b (section" in done.output.summary
+
+
+def test_the_search_tool_keeps_case_details_out_of_queries() -> None:
+    # The only guard on what the researcher sends to be embedded (spec FR-012).
+    assert "never by the case's figures or names" in SEARCH_PASSAGES.description
+
+
+async def test_nothing_found_still_says_so_and_names_the_mode() -> None:
+    ctx = await meaning_ctx({})
+
+    done = await execute(tools_for("search_passages"), ctx, call("search_passages", query=PAYCHECK))
+
+    assert done.output is not None
+    assert done.output.text == "no supporting passage found"
+    assert done.output.summary == "no passages [hybrid]"

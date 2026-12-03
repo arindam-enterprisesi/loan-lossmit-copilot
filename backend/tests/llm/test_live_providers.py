@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from app.llm.config import load_llm_config
+from app.llm.config import DEFAULT_CONFIG_PATH, load_llm_config
 from app.llm.gateway import Gateway, default_adapters
 from app.llm.hardship import read_hardship_letter
 from app.llm.income import explain_income_flags
@@ -55,6 +55,19 @@ PROVIDERS = [
 @pytest.fixture(scope="module")
 def gateway() -> Gateway:
     return Gateway(default_adapters(), load_llm_config())
+
+
+@pytest.mark.live
+@pytest.mark.skipif(not _has_aws(), reason="no bedrock credentials")
+async def test_titan_embeddings_through_the_gateway() -> None:
+    # The repo's llm.yaml, whatever LLM_CONFIG_PATH points to.
+    gateway = Gateway({}, load_llm_config(DEFAULT_CONFIG_PATH))
+    documents = await gateway.embed(
+        "embed_passages", ["Pay stubs must be recent.", "Gifts need a letter."], kind="documents"
+    )
+    query = await gateway.embed("embed_query", ["How old may a pay stub be?"], kind="query")
+    assert documents.model == "amazon.titan-embed-text-v2:0"
+    assert [len(v) for v in (*documents.vectors, *query.vectors)] == [1024, 1024, 1024]
 
 
 @pytest.mark.live

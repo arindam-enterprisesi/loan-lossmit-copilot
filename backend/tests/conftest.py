@@ -16,6 +16,13 @@ from typing import Any
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def no_meaning_search_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may call a provider when the app or the worker starts. A test of the function itself
+    imports it by name."""
+    monkeypatch.setattr("app.rag.meaning.enable_meaning_search", lambda *args, **kwargs: None)
+
+
 @dataclass(frozen=True)
 class Rendered:
     out: Path

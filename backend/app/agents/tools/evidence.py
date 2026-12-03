@@ -83,15 +83,24 @@ async def check_wording(ctx: ToolContext, args: CheckWordingArgs) -> ToolOutput:
 
 LOOKUP_EVIDENCE = Tool(
     "lookup_evidence",
-    "Look up a stored result, checklist item or flag by its ref and return its value and working. "
-    "Use it to check a claim in the draft against what is stored.",
+    "Look up one stored result, checklist item or flag by its ref and return its value and "
+    "working (a flag returns its severity and messages). Use it to confirm a figure or claim in "
+    "the draft that you are unsure of against what is stored, citing the ref the draft gives. Do "
+    "not use it for something the evidence in front of you already shows, and do not guess a "
+    "ref: an unknown ref returns an error that lists the ref forms. One call looks up one ref.",
     LookupEvidenceArgs,
     lookup_evidence,
 )
 CHECK_WORDING = Tool(
     "check_wording",
-    "Check a piece of wording with the fixed code checks: decision words that must never appear, "
-    "and figures that are not stored results. Returns what it found.",
+    "Check a piece of the draft's wording with the fixed code checks: words that read as a "
+    "decision, which must never appear, and figures that do not match any stored result. Use it "
+    "on any sentence you suspect, such as one that sounds like a conclusion or states a number "
+    "you cannot find in the evidence, passing just that text (up to 8000 characters). It returns "
+    "the blocked words and the unverified figures it found, or says the text is clean. It only "
+    "reports: it does not rewrite the text, so put the fix in your own answer. A clean result "
+    "checks wording and figures only, not whether the claim is true (use lookup_evidence for "
+    "that).",
     CheckWordingArgs,
     check_wording,
     # The text is the draft's, so it can carry case text: the trail keeps its length only.

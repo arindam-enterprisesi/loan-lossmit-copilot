@@ -38,7 +38,7 @@ flowchart LR
 | Label transactions (F3) | one category per transaction | every total, deposit test and ratio |
 | Read the hardship letter (F7) | profile with short quotes | verifies every quote against the letter's lines |
 | Explain income flags (F2) | possible explanations, "possible — to be confirmed" | every figure must be one it was given |
-| Guideline answer (F5) | short sentences citing retrieved passages | retrieval, threshold, and removal of any sentence whose citation, quote or figure fails |
+| Guideline answer (F5) | short sentences citing retrieved passages (in hybrid search, an embedding model also turns passages and the question into vectors) | retrieval, ranking, thresholds, and removal of any sentence whose citation, quote or figure fails |
 | Underwriting copilot (F6) | Researcher questions, Writer narrative, Critic reading check | findings, snapshot, priorities, final guardrails |
 | LM recommendation (F8) | the same three agents explain the result | every rule, the waterfall and the lender view |
 
@@ -160,11 +160,57 @@ the case's facts to check.
 ## Guideline retrieval (Feature 5)
 
 Sources are Markdown files in `data/sources/` (one passage per section, ID `<source>.<section>`),
-plus the seeded Sample Investor A passages. All are labelled illustrative. Retrieval is BM25 in
-code with a coverage threshold and direct section lookup (`backend/config/rag.yaml`); Feature Design
-5.7 names a local vector library, and embeddings can replace the scorer once an embedding provider
-is configured (Claude has no embedding model). Questions, retrieved passages and scores, removed
-sentences and feedback go to the audit log.
+plus the seeded Sample Investor A passages. All are labelled illustrative. There are two ways to find
+passages, chosen by `retrieval` in `backend/config/rag.yaml`. **It is `lexical` today**: hybrid search
+is built but stays off until it passes the evaluation on a question set a person has reviewed.
+
+| Search | How | Where |
+| --- | --- | --- |
+| Direct section | a section number named in the question | `app/rag/store.py` |
+| Keyword (BM25) | in code; a passage must carry `min_coverage` of the question's term weight | `app/rag/store.py` |
+| Meaning | cosine similarity of embeddings (`embeddings` in `llm.yaml`: Titan Text v2 on Bedrock, 1024 values), from `min_similarity` up | `app/rag/meaning.py` |
+
+`RagStore.search()` is keyword search alone. Everything that answers a question calls
+`RagStore.retrieve()` (the assistant, the `ask` command, the classic Researcher and the guideline
+researcher's `search_passages`; `tests/rag/test_search_callers.py` keeps it so).
+
+**Combining them** (`app/rag/hybrid.py`) is reciprocal rank fusion: a passage scores
+`weight / (rrf_k + rank)` in each ranking it is in. Named sections come first. Every passage keyword
+search returns is kept, and passages found only by meaning fill the places left up to `top_k`, so
+hybrid search cannot lose a keyword result. A question with no search words and no section is not
+embedded. Only the question is sent to be embedded, never a case fact.
+
+**Preparing the passages.** In hybrid mode the API and the worker prepare the vectors in the
+background at startup. They are stored in `rag_chunks` (migration 0034, pgvector) with a hash of the
+text and the model name, so only a changed passage or a new model embeds again; an advisory lock
+stops two processes doing the same work. Searches compare the vectors in memory. Meaning search
+starts only when every loaded passage has a current vector. When nothing needs preparing, one passage
+is sent as a throwaway query, because the first call to the service in a new process is slow.
+
+**When meaning search cannot run**, the result is exactly the keyword result and the record says
+`keyword_only` with one reason: `disabled`, `not_prepared`, `preparing`, `service_error`, `timeout`
+or `model_mismatch`. Nothing is raised to the person asking. A later search starts one new
+preparation once `retry_after_seconds` has passed, or at once when the configured model changed,
+without waiting for it. The times, cut-off and weights are in `rag.yaml`, labelled `illustrative`.
+
+**Records.** Each retrieval records the mode, reason, model, settings version and, per passage, how
+it was found (`section`, `words`, `meaning`), its keyword score, similarity and fused score. The
+assistant's goes to the `guideline.asked` audit event beside the question, the removed sentences and
+feedback, and the classic Researcher's to `searches` in its `agent_runs` output. The agentic
+researcher's tool trail holds the mode and, per passage, how it was found and its scores. The API
+response is unchanged. Logs hold IDs, counts and error class names only.
+
+**Evaluation** (`python -m app.rag.evaluate`, `--mode all`, `--sweep`): 16 fixed questions and a set
+of reworded ones (`app/rag/eval_reworded.yaml`). The conditions for switching hybrid on are in
+`specs/001-hybrid-guideline-search/spec.md` (SC-001 to SC-003 and user story 1); an uncovered
+question must still retrieve nothing. Until a person fills in the reviewer and date in the reworded
+file, its figures say `unreviewed` and no setting is chosen from them.
+
+**Departures from the Feature Design.** 5.4 and 5.5 describe finding passages by embeddings alone;
+here keyword search stays beside them, because section numbers and exact terms must keep working and
+the assistant must keep working without the embedding service (agreed with Amogh, 2026-12-02). 5.7
+names a local vector library; the vectors are stored in Postgres with pgvector, as the build plan
+states.
 
 ## Evidence and people
 
@@ -179,11 +225,12 @@ person reviewed a report version; it is never a decision.
 - Endpoint matrix: every endpoint against 401, 403, other-pillar 404 and 422 (`tests/db/test_endpoint_matrix.py`).
 - Both demo stories through the HTTP API, upload to sign-off (`tests/db/test_demo_stories.py`).
 - Provider evaluation, Claude API and Bedrock, 6/6 checks each (`docs/provider-evaluation.md`).
-- Guideline evaluation: 16 questions, retrieval 14/14, no-support 2/2 (`python -m app.rag.evaluate`).
+- Guideline evaluation, keyword search: 16 questions, retrieval 14/14, no-support 2/2
+  (`python -m app.rag.evaluate`). Hybrid search is not yet evaluated on a reviewed set.
 
 ## Not built (Phase 2)
 
 Multi-tenant row-level security, AWS deployment (ECS, SQS, Cognito), the publishers' real guide
-text and embeddings, Feature 9 (case summary and letters), credit annotations
+text, Feature 9 (case summary and letters), credit annotations
 (`PATCH .../credit-analysis/latest/items/{item}`), an `llm_calls` table (the gateway logs only), and
 a rules-only report so the recommendation can be signed off before the agents run.

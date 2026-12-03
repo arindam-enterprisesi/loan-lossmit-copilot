@@ -117,7 +117,8 @@ async def research(
     """Ask the guideline assistant one question per finding or option (Feature 5).
 
     Only sentences that passed the assistant's citation checks are kept, so every reference
-    resolves to a retrieved passage.
+    resolves to a retrieved passage. ``searches`` records, for each question, how it was searched
+    and every passage retrieved, cited or not.
     """
     store = store or get_rag_store()
     limit = asyncio.Semaphore(concurrency)
@@ -156,6 +157,7 @@ async def research(
         "questions": [{"key": q.key, "question": q.question} for q in questions],
         "references": list(references.values()),
         "facts_to_check": facts_to_check,
+        "searches": [{"key": q.key, **(answer.search or {})} for q, answer in results],
     }
     return output, {**model, "prompt_id": "answer@1"}
 

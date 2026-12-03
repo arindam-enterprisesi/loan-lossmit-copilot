@@ -24,10 +24,14 @@ from app.db.enums import AgentName, AgentRunName
 from app.db.seed import seed
 from app.llm.gateway import Gateway
 from app.llm.types import AdapterRequest, AdapterResponse, ToolCall
+from app.rag import meaning
+from app.rag.store import build_store
+from app.rag.vectors import MemoryVectorRepository
 from app.services import asset_runs, reports
 from tests.agents.test_tools import stored_what_if
 from tests.db.test_agents import BAD_DRAFT, DANIEL, GOOD_DRAFT, stored_assets
 from tests.llm.fakes import fake_config
+from tests.rag.fakes import FakeEmbeddings, meaning_gateway
 
 F1_ASK = "How are deposit accounts and gift funds verified for the funds to close?"
 F2_ASK = "What happens if a statement page is missing?"
@@ -559,3 +563,38 @@ async def test_with_agentic_research_off_the_copilot_asks_the_fixed_questions(
     assert classic.count("GuidelineAnswerResult") >= 1  # the guideline assistant, as before
     assert "research" not in report.guardrail_results
     assert "what_if_scenarios" not in report.sections
+
+
+async def test_the_fixed_questions_record_how_every_passage_was_found(
+    session: AsyncSession,
+) -> None:
+    from tests.db.test_agents import RoutingModel, classic_config
+
+    await stored_assets(session)
+    store = build_store()
+    everything = FakeEmbeddings({"": 0.9})  # every passage matches by meaning
+    await meaning.prepare(store, meaning_gateway(everything), MemoryVectorRepository())
+
+    report = await run_underwriting(
+        session,
+        DANIEL,
+        config=classic_config(),
+        store=store,
+        gateway=Gateway({"fake": RoutingModel([GOOD_DRAFT])}, fake_config()),
+    )
+    view = await reports.load_report_view(session, report)
+
+    [researcher] = [a for a in view.agent_runs if a.agent.value == "researcher"]
+    assert researcher.output is not None
+    searches = researcher.output["searches"]
+    assert [s["key"] for s in searches] == [q["key"] for q in researcher.output["questions"]]
+    for search in searches:
+        assert (search["mode"], search["reason"]) == ("hybrid", None)
+        assert search["model"] == "fake:fake-embed"
+        assert search["settings_version"] == store.config.version
+        assert search["passages"]
+        for passage in search["passages"]:
+            assert set(passage) == {"passage_id", "found_by", "score", "similarity", "fused"}
+    retrieved = {p["passage_id"] for s in searches for p in s["passages"]}
+    cited = {r["passage_id"] for r in researcher.output["references"]}
+    assert cited and cited < retrieved  # only retrieved passages, and the uncited ones are kept

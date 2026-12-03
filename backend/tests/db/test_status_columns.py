@@ -45,6 +45,7 @@ OPEN = {
     "obligations.kind": "read from the statements; 'other' when unknown",
     "loan_records.investor": "an investor's name",
     "config_versions.source": "where a settings file came from (free text)",
+    "rag_chunks.source_id": "the id of a guideline source; sources are files, not a closed set",
     "pages.printed_page_label": "the page's own printed label",
     "transactions.sourced_note": "a person's note",
     # Names of other systems and their tables: there is one set per integration.

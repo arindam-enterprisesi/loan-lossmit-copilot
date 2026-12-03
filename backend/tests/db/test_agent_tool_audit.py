@@ -26,6 +26,7 @@ from app.llm.types import ToolCall, ToolResult
 from app.rag.store import get_rag_store
 from app.services import report_writer
 from tests.db.test_agents import DANIEL, stored_assets
+from tests.rag.fakes import lexical_store
 
 
 @pytest.fixture(autouse=True)
@@ -112,6 +113,25 @@ async def test_the_trail_shows_in_the_report_view_in_the_order_the_calls_ran(
         "300001",
         "300002",
     ]
+
+
+async def test_the_trail_of_a_search_says_how_it_ran(session: AsyncSession) -> None:
+    run = await report_writer.start_run(session, DANIEL, AnalysisFeature.UNDERWRITING)
+    record = tool_call_recorder(session, run, AgentRunName.GUIDELINE_RESEARCHER, scope="F1")
+    searched = await execute(
+        tools_for("search_passages"),
+        ToolContext(
+            session=session, case_id=DANIEL, config=get_agents_config(), store=lexical_store()
+        ),
+        ToolCall("c1", "search_passages", {"query": "overtime income"}),
+    )
+
+    await record(searched)
+
+    [row] = await trail(session, run.id)
+    assert row.result_summary is not None
+    assert "[keyword_only: disabled]: " in row.result_summary and "words " in row.result_summary
+    assert "overtime" not in row.result_summary.lower()
 
 
 # --- the tools against real stored results -----------------------------------------------------

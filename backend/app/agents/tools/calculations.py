@@ -96,8 +96,14 @@ async def what_if(ctx: ToolContext, args: WhatIfArgs) -> ToolOutput:
 WHAT_IF = Tool(
     "what_if",
     "Recompute the stored asset analysis's ratios (DTI, LTV, front-end ratio) and funds shortfall "
-    "with changes tried, such as a smaller loan or a debt paid off. Returns each figure with its "
-    "working. Nothing is stored or decided: it shows how the stored figures would move.",
+    "with one or more changes tried, such as a smaller loan, another income or a debt paid off. "
+    "Use it when a finding turns on a figure and the reader would want to see how that figure "
+    "would move; try only changes that relate to the finding. At least one change is required, "
+    "and each call is one scenario, so combine changes that belong together. It returns every "
+    "recomputed figure with its working and a what_if reference to cite; repeat a figure exactly "
+    "as returned and never work one out yourself. It fails if the case has no finished asset "
+    "analysis, and it reports any creditor name that matched no counted obligation. Nothing is "
+    "stored or decided: it shows how the stored figures would move.",
     WhatIfArgs,
     what_if,
 )

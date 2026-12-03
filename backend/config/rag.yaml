@@ -1,12 +1,14 @@
 # Guideline assistant settings (Feature Design 5.3 and 5.5). Read by app/rag/config.py.
 # Every setting carries a label and a source (CLAUDE.md rule 4). Bump `version` when a value changes.
-version: "2026-11-25.1"
+version: "2026-12-02.1"
 label: illustrative
-source: "Feature Design 5.3 and 5.5, illustrative settings chosen for the demo"
+source: >-
+  Feature Design 5.3 and 5.5, illustrative settings chosen for the demo; the search-by-meaning
+  starting values are those of specs/001-hybrid-guideline-search/research.md (R10)
 
-# How passages are found. "lexical" is BM25 over the passage text, run in code: the sources are
-# small and every passage is one section, and no embedding provider is configured for this demo
-# (the Claude providers have no embedding model). Changing it to embeddings means reloading.
+# How passages are found. "lexical" is BM25 over the passage text, run in code. "hybrid" adds search
+# by meaning (the embeddings model in llm.yaml) and combines the two rankings. It stays "lexical"
+# until the evaluation passes (specs/001-hybrid-guideline-search/tasks.md, T043 and T044).
 retrieval: lexical
 
 # How many passages the answer may see, at most.
@@ -24,6 +26,28 @@ max_quote_chars: 200
 # BM25 parameters (standard values).
 bm25_k1: "1.2"
 bm25_b: "0.75"
+
+# --- search by meaning (used only when retrieval is "hybrid") ---
+
+# A passage counts as a meaning match from this cosine similarity (0 to 1). 0.30 is above the
+# highest score an uncovered question reached when measured (0.267); tuning replaces it.
+min_similarity: "0.30"
+
+# Reciprocal rank fusion: a passage scores weight / (rrf_k + rank) in each ranking it is in.
+rrf_k: 60
+keyword_weight: "1"
+meaning_weight: "1"
+
+# Longest wait for a question's embedding before keyword results are used (measured: about 0.15 s).
+query_timeout_seconds: "2"
+# Longest preparation of the passages' vectors (measured: about 10 s for 31 passages).
+prepare_timeout_seconds: 60
+# Shortest gap between attempts after a failed preparation.
+retry_after_seconds: 60
+
+# What is embedded for a passage: "titled" (source title, section, heading and text), "untitled"
+# (without the source title) or "sentences" (one vector per sentence).
+passage_text: titled
 
 # Shown with every answer that cites a regulation (Feature Design 5.2 step 6).
 regulation_notice: "Not legal advice; confirm with your compliance team."

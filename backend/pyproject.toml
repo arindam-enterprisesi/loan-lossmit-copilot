@@ -28,6 +28,7 @@ dependencies = [
     "pytesseract>=0.3.13",
     "opencv-python-headless>=5.1.0.95",
     "langgraph>=1.2",
+    "pgvector>=0.5.1",
 ]
 
 [dependency-groups]

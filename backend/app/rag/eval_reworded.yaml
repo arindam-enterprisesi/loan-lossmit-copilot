@@ -1,0 +1,99 @@
+# Reworded evaluation questions for the guideline search (specs/001-hybrid-guideline-search,
+# user story 5 and FR-013). Each asks, in other words than the source, what one of the 14
+# answerable questions in app/rag/evaluate.py asks. The last ones are not covered by any loaded
+# source, so nothing should be returned for them (an empty `expected`).
+#
+# Drafted by Claude on 2026-12-03 from the passage text, before any tuning and without running a
+# search or looking at a similarity score on them.
+#
+# REVIEW (a person's task, T038): check every question and its expected passages (any one of them
+# counts), correct them, then fill `reviewed_by` and `frozen_on`. Tuning must not start before
+# that, and the questions are not edited afterwards.
+reviewed_by: null
+frozen_on: null
+
+questions:
+  - question: "May a yearly performance reward be treated as part of what the applicant earns?"
+    source_set: all
+    expected: [fnma-sg.B3-3.1-01.variable, fhlmc-guide.5303.1, lender-overlay.LO-1]
+
+  - question: "What is our company's own rule on counting money from additional shifts?"
+    source_set: guidelines
+    expected: [lender-overlay.LO-1]
+
+  - question: "When does a salary statement from the employer become too stale to rely on?"
+    source_set: guidelines
+    expected: [fnma-sg.B3-3.1-02, fhlmc-guide.5302.2]
+
+  - question: "When do we have to trace where a big sum paid into savings came from?"
+    source_set: guidelines
+    expected: [fnma-sg.B3-4.2-02, fhlmc-guide.5501.3, lender-overlay.LO-3]
+
+  - question: "May the applicant skip the blank sheets when sending in their banking records?"
+    source_set: guidelines
+    expected: [fnma-sg.B3-4.2-01, fhlmc-guide.5501.3]
+
+  - question: "If the bureaus give different numbers for a person, which one do we go by?"
+    source_set: guidelines
+    expected: [fnma-sg.B3-5.1-02, fhlmc-guide.5203.1]
+
+  - question: "Which recurring bills get added up to judge how stretched the applicant's budget is?"
+    source_set: guidelines
+    expected: [fnma-sg.B3-6-05, fhlmc-guide.5401.2, fnma-sg.B3-6-02]
+
+  - question: "What paperwork shows that cash handed over by a parent never has to be paid back?"
+    source_set: guidelines
+    expected: [fnma-sg.B3-4.3-04]
+
+  - question: "At what share of earnings going to repayments does the company want a second look?"
+    source_set: guidelines
+    expected: [lender-overlay.LO-2]
+
+  - question: "A homeowner asking for help forgot to include a paper. What must the company do?"
+    source_set: regulation_x
+    expected: [reg-x-1024-41.b]
+
+  - question: "Once all the paperwork for mortgage relief is in, how quickly must an answer come back?"
+    source_set: regulation_x
+    expected: [reg-x-1024-41.c]
+
+  - question: "What is the earliest point repossession proceedings may be opened against a non-payer?"
+    source_set: regulation_x
+    expected: [reg-x-1024-41.f]
+
+  - question: "What duties begin the moment a struggling household sends in a request for help?"
+    source_set: all
+    expected: [reg-x-1024-41.b]
+
+  - question: "Under Sample Investor A, when can the terms of the mortgage be permanently changed?"
+    source_set: guidelines
+    expected:
+      - sample-investor-a-v1.loan-modification.1
+      - sample-investor-a-v1.loan-modification.2
+      - sample-investor-a-v1.loan-modification.3
+
+  # --- not covered by any loaded source ---------------------------------------------------------
+
+  - question: "How much can be lent compared with the appraised value of the home?"
+    source_set: all
+    expected: []
+
+  - question: "Is private mortgage insurance needed when the down payment is small?"
+    source_set: all
+    expected: []
+
+  - question: "How long after a bankruptcy discharge can someone take out a new mortgage?"
+    source_set: all
+    expected: []
+
+  - question: "What fee may be charged when a monthly payment arrives late?"
+    source_set: all
+    expected: []
+
+  - question: "How is the interest rate on an adjustable mortgage reset each year?"
+    source_set: all
+    expected: []
+
+  - question: "What review does a condominium project need before a unit can be financed?"
+    source_set: all
+    expected: []

@@ -1,6 +1,6 @@
 # Database schema
 
-The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): the 34 first designed, plus `extraction_runs`, added on D3. They are added migration by migration on the day each feature needs them (see *Migrations by day*). Abhay owns all of them and writes every migration; Arindam owns the shape of the guideline search tables, `agent_runs` and `reports`. Settings stay in versioned YAML files in `backend/config`, and the database records which version each run used.
+The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): the 34 first designed, plus `extraction_runs`, added on D3 (two of the guideline search tables turned out not to be needed; see section 5). They are added migration by migration on the day each feature needs them (see *Migrations by day*). Abhay owns all of them and writes every migration; Arindam owns the shape of the guideline search tables, `agent_runs` and `reports`. Settings stay in versioned YAML files in `backend/config`, and the database records which version each run used.
 
 ## Conventions for every table
 
@@ -77,9 +77,11 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 
 | Table | Purpose | Key columns | Feature | Owner | Due |
 |---|---|---|---|---|---|
-| `guideline_sources` | Loaded source documents | id, collection (fannie_mae, freddie_mac, lender_overlay, reg_x, investor_guide), title, version, as_of, label, s3_key, loaded_at | 5 | Arindam (shape), Abhay (migration) | D6 |
-| `rag_chunks` | Passages with embeddings and full-text index | id, source_id, section_path, page, paragraph_ref, text, tsv (tsvector), embedding (vector(1024); size to be confirmed, see open questions), embedding_model | 5 | Arindam (shape), Abhay (migration) | D6 |
-| `guideline_questions` | Questions, answers, citations and feedback | id, user_id, case_id (nullable), question, source_set, answer (jsonb), retrieved_chunk_ids, removed_sentences, feedback (helpful, not_helpful, wrongly_cited) | 5 | Arindam (shape), Abhay (migration) | D6 |
+| `rag_chunks` | The searchable form of each guideline passage, for search by meaning. A cache of the source files, which stay the source of truth: it can be emptied and rebuilt. Reference data: no case, no tenant, no Row-Level Security | id, passage_id, part_no (0 is the whole passage; unique with passage_id), source_id, section, heading, text (what was embedded), content_hash (SHA-256 of text), embedding (vector(1024), no vector index), embedding_model (`<provider>:<model>`), updated_at | 5 | Abhay | Guideline search (built, migration 0034) |
+| `guideline_sources` | Not built: sources are the files in `data/sources`, read at startup | none | 5 | | |
+| `guideline_questions` | Not built: questions, answers, citations and feedback are in `audit_events` | none | 5 | | |
+
+Keyword search runs in code (BM25 in `app/rag/store.py`), so `rag_chunks` has no full-text column.
 
 ## 6. SAP replica (Postgres schema `sap`)
 
@@ -156,7 +158,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 |---|---|---|---|
 | D1 to D4 (built) | 0001 to 0005 | users, cases, documents, pages, lines, extraction_runs, fields, flags, jobs, audit_events; then config_versions, analysis_runs, calculations, income_components, completeness_results | None |
 | D5 (built) | 0006 Hardship profile | `hardship_profiles` | 0005 (`analysis_runs`); the v0.5 demo needs it |
-| D6 (built) | 0008 Shared agent and rules tables | reports, findings, agent_runs, waterfall_results, lender_views, conditions (now `review_conditions`), sign_offs, plus Arindam's guideline_sources, rag_chunks, guideline_questions | The contract PR (report, finding, condition and agent-run shapes) merged first |
+| D6 (built) | 0008 Shared agent and rules tables | reports, findings, agent_runs, waterfall_results, lender_views, conditions (now `review_conditions`), sign_offs (the guideline tables planned here were not built; see 0034) | The contract PR (report, finding, condition and agent-run shapes) merged first |
 | D6 (built) | 0007 Feature tables | loan_scenarios, loan_records, transactions, obligations, budget_lines | 0005 (`analysis_runs`), 0006 |
 | D7 (built, migration 0009) | Credit tables | credit_scores, tradelines, credit_inquiries | Feature 4 kept (no decision to cut was recorded) |
 | SAP (built, migration 0010) | `sap` schema | none yet (the empty schema) | 0009 |
@@ -170,6 +172,7 @@ Each migration is its own small PR, merged before any code uses its tables.
 | Common layer (built, migration 0018) | Loans and links | `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`, `case_loans`, `case_participants` | 0017 |
 | Common layer (built, migration 0019) | Document links, sync events, reconciliation | `document_source_links`, `integration_events`, `reconciliation_results` | 0018 |
 | Agents (built, migration 0033) | Agent graph: sub-agent names and token counts on `agent_runs`, the tool-call log and the graph's checkpoints; `agent_runs` and the new tables under the tenant policy | `agent_tool_calls`, `agent_checkpoints`, `agent_checkpoint_writes` | 0032 |
+| Guideline search (built, migration 0034) | Passage vectors for search by meaning | `rag_chunks` | 0033 (the `vector` extension is from 0001) |
 | D3 (built, migration 0032) | Row-Level Security by tenant; `users.tenant_id` | no new tables | 0031 |
 | C8 (built, migration 0031) | Provenance columns on 8 source-derived tables | no new tables | 0030 |
 | C10 (built, migration 0030) | `tenant_id` (foreign key, indexed) on 19 case-scoped tables, filled from the case | no new tables | 0029 |
@@ -186,7 +189,6 @@ Each migration is its own small PR, merged before any code uses its tables.
 
 ## Open questions
 
-- **Embedding size.** `rag_chunks.embedding` is `vector(1024)` here, but `backend/config/llm.yaml` sets `text-embedding-3-small` at 1536 dimensions. One embedding model is fixed per index, so Arindam confirms the model and size before the D6 migration, and this document is then corrected.
 - **`llm_calls`.** Due on D2 but never built: the gateway only writes to the structured log (IDs, task names, token counts, never document text). Either build the table, in the D6 shared migration, or drop it and rely on the log. Arindam decides.
 
 ## How the PRD master tables map here

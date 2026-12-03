@@ -3,8 +3,9 @@
 Any logged-in user may read and ask; sources belong to no case. The screen opens a passage from
 the ID an answer, a finding or a waterfall condition cites. ``POST /ask`` answers from retrieved
 passages only, with every sentence checked in code (``app.rag.answer``); with a case attached, the
-case must be one the user may see. Every question, its retrieved passages, the answer and the
-removed sentences go to the audit log, and so does feedback on an answer (Feature Design 5.6).
+case must be one the user may see. Every question, its retrieved passages (and how they were found),
+the answer and the removed sentences go to the audit log, and so does feedback on an answer
+(Feature Design 5.6).
 """
 
 from __future__ import annotations
@@ -176,6 +177,8 @@ async def ask_guideline(body: AskIn, user: User, session: Session) -> GuidelineA
             "source_set": answer.source_set,
             "status": answer.status,
             "retrieved": answer.retrieved,
+            # How the search ran; the passages it found are in "retrieved".
+            "search": {k: v for k, v in (answer.search or {}).items() if k != "passages"},
             "citations": answer.citations,
             "removed": answer.removed,
             "model": answer.model,
