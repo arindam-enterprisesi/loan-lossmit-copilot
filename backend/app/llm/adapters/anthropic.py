@@ -12,7 +12,7 @@ Tool turns (``request.tools``, no ``output_model``) send ``tools`` with the defa
 and read ``tool_use`` blocks back; the response schema is only sent on a structured-output call.
 
 Task options read from config (all optional):
-  effort:    low | medium | high | xhigh | max
+  effort:    low | medium | high | xhigh | max (not sent to models that reject it)
   fallbacks: "default" to enable server-side refusal fallback (Claude API only, beta)
 """
 
@@ -27,6 +27,9 @@ from anthropic import AsyncAnthropic, AsyncAnthropicBedrock, transform_schema
 from app.llm.types import AdapterRequest, AdapterResponse, Message, ProviderCallError, ToolCall
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Models that answer "This model does not support the effort parameter". Matched inside the model
+# ID, so Bedrock inference profile IDs match too.
+NO_EFFORT_MODELS = ("claude-haiku-4-5",)
 
 
 def _message_param(message: Message) -> dict[str, Any]:
@@ -76,7 +79,8 @@ class AnthropicAdapter:
                 "type": "json_schema",
                 "schema": transform_schema(request.output_model.model_json_schema()),
             }
-        if effort := request.options.get("effort"):
+        takes_effort = not any(name in request.model for name in NO_EFFORT_MODELS)
+        if takes_effort and (effort := request.options.get("effort")):
             output_config["effort"] = effort
         params: dict[str, Any] = {
             "model": request.model,

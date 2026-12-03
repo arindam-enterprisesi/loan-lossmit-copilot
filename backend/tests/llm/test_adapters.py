@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -67,6 +68,19 @@ async def test_claude_request_has_schema_and_no_temperature() -> None:
     assert response.text == '{"value": "x"}'
     assert (response.input_tokens, response.output_tokens) == (7, 3)
     assert not response.refused
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["claude-haiku-4-5", "global.anthropic.claude-haiku-4-5-20251001-v1:0"],
+)
+async def test_claude_does_not_send_effort_to_a_model_that_rejects_it(model: str) -> None:
+    client = fake_client()
+    await BedrockClaudeAdapter(client).complete(replace(make_request(effort="low"), model=model))
+
+    sent = client.messages.calls[0]
+    assert "effort" not in sent["output_config"]
+    assert sent["output_config"]["format"]["type"] == "json_schema"
 
 
 async def test_claude_fallbacks_use_beta_endpoint() -> None:

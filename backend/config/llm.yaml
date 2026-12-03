@@ -1,6 +1,6 @@
 # LLM provider and model per task. Switch a task's provider here; no code change needed.
 # Read by app/llm/config.py. Every result records the provider and model it used.
-version: '2026-12-02.1'
+version: '2026-12-03.1'
 label: illustrative
 
 default_provider: bedrock
@@ -13,10 +13,10 @@ providers:
     options:
       effort: medium
   bedrock: # Claude on Amazon Bedrock (bedrock-runtime, InvokeModel); region from AWS_REGION
-    model: global.anthropic.claude-sonnet-4-6 # inference profile the project IAM user may invoke (checked 2026-11-24)
+    model: global.anthropic.claude-haiku-4-5-20251001-v1:0 # inference profile; the short name is rejected
     temperature: null
     options:
-      effort: medium
+      effort: medium # not sent to Haiku 4.5, which rejects it (app/llm/adapters/anthropic.py)
   gemini: # Google Gemini API via langchain-google-genai
     model: gemini-flash-latest # alias tracks the current Flash; pin a version before the demo
     temperature: 0
