@@ -3,10 +3,13 @@
 RAG (retrieval-augmented generation) means: **find the relevant guideline text first, then let the AI
 answer only from that text.** This page covers the guideline assistant (Feature Design 5).
 
-> **Current status.** Keyword search is the committed setting. Search by meaning is built but switched
-> off (`retrieval: lexical` in [`backend/config/rag.yaml`](../backend/config/rag.yaml)) until the
-> reworded question set has been reviewed by a person and tuning passes. All settings are
-> **illustrative**. The diagram shows the pipeline with search by meaning switched on.
+> **Current status.** Search by meaning is switched on beside keyword search (`retrieval: hybrid` in
+> [`backend/config/rag.yaml`](../backend/config/rag.yaml)) as a **demo setting**. Its cut-off, 0.27,
+> is **not tuned**, and the reworded question set has not yet been reviewed by a person. All settings
+> are **illustrative**.
+>
+> To use search by meaning, bring the database up to date (`uv run alembic upgrade head`) and have
+> access to the embedding model on Amazon Bedrock. Without either, keyword search answers on its own.
 
 ## Diagram
 
@@ -23,7 +26,7 @@ flowchart TD
     subgraph ASK["When someone asks a question"]
         Q["Question + chosen sources"] --> S1["1. Section lookup<br/>is a section named?"]
         Q --> S2["2. Keyword search<br/>do the words match?<br/>coverage 0.45 or more"]
-        Q --> S3["3. Meaning search<br/>is the meaning close?<br/>score 0.30 or more"]
+        Q --> S3["3. Meaning search<br/>is the meaning close?<br/>score 0.27 or more"]
         S1 --> M["4. Combine and rank<br/>at most 6 passages"]
         S2 --> M
         S3 --> M
@@ -56,7 +59,7 @@ flowchart TD
 |---|---|
 | 1. Section lookup | A section named in the question, such as "1024.41(b)", is fetched directly. |
 | 2. Keyword search | Finds passages that use the question's words (BM25). A passage is dropped if its matched words carry less than 0.45 of the question's total word weight. |
-| 3. Meaning search | Finds passages that say the same thing in other words. The question is turned into an embedding and compared with every passage's embedding. A passage needs a similarity of 0.30 or more. |
+| 3. Meaning search | Finds passages that say the same thing in other words. The question is turned into an embedding and compared with every passage's embedding. A passage needs a similarity of 0.27 or more. |
 | 4. Combine and rank | Named sections come first. Keyword matches are always kept, and meaning matches fill the remaining places, up to 6. Passages found both ways tend to rank higher (reciprocal rank fusion). |
 | 5. AI answer | The language model sees only those passages, plus case facts if a case is attached, and writes short sentences with citations. |
 | 6. Checks | Code removes sentences that fail (see below). The screen says how many were removed. |
@@ -77,9 +80,10 @@ If every sentence is removed, the result is "no supporting passage found".
 
 1. No section is named.
 2. Keyword search finds nothing, because the guidelines say "pay stub".
-3. Meaning search finds the Freddie Mac pay stub passage, with a similarity of 0.304.
-4. The AI writes how recent a pay stub must be, citing that passage.
-5. The sentence passes the checks and is shown with its citation.
+3. Meaning search finds the Freddie Mac pay stub passage (similarity 0.304) and the Fannie Mae one
+   (0.271).
+4. The AI writes how recent a pay stub must be, citing those passages.
+5. The sentences pass the checks and are shown with their citations.
 
 With search by meaning switched off, this question gets "no supporting passage found".
 
@@ -99,7 +103,8 @@ With search by meaning switched off, this question gets "no supporting passage f
 - **Abbreviations can be missed.** "What is DTI?" finds nothing, while "What is the debt-to-income
   ratio?" is found.
 - **The similarity cut-off is not tuned.** In a trial, a relevant passage scored 0.271 and a question
-  the sources do not cover scored 0.267, so no single cut-off separates every case.
+  the sources do not cover scored 0.267. The margin around 0.27 is very small, so a question the
+  sources do not cover may still get an answer built on a loosely related passage.
 - **Each question stands alone.** Earlier questions are not remembered.
 - **Only guidelines are searched**, not borrower documents.
 

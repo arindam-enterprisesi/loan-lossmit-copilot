@@ -30,7 +30,7 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 
 | # | What | Why it matters | Status |
 |---|---|---|---|
-| D1 | `rag_chunks.embedding` is `vector(1024)` in the schema doc but `backend/config/llm.yaml` sets 1536 dimensions. | One embedding model is fixed per index. Needed before the D6 migration. | Decided 2026-12-02: `amazon.titan-embed-text-v2:0`, 1024 dimensions (`specs/001-hybrid-guideline-search/research.md`, R1). **Done (2026-12-03, not yet committed):** migration 0034 (`rag_chunks`) and the `llm.yaml` change. Search by meaning stays switched off until the evaluation passes. |
+| D1 | `rag_chunks.embedding` is `vector(1024)` in the schema doc but `backend/config/llm.yaml` sets 1536 dimensions. | One embedding model is fixed per index. Needed before the D6 migration. | Decided 2026-12-02: `amazon.titan-embed-text-v2:0`, 1024 dimensions (`specs/001-hybrid-guideline-search/research.md`, R1). **Done (2026-12-03):** migration 0034 (`rag_chunks`) and the `llm.yaml` change. Search by meaning was switched on the same day as an untuned demo setting (see the entries). |
 | D2 | `llm_calls` was due on D2 and never built; the gateway only logs. | Build it in the D6 shared migration, or drop it and rely on the log. | Decision |
 | D3 | A blank `AWS_PROFILE=` in `.env` (what `.env.example` produces) makes the Bedrock client fail with `ProfileNotFound: The config profile () could not be found`, before it reaches AWS. `app/storage.py` already strips blank AWS variables (`drop_blank_aws_env`); the LLM path does not. | `python -m app.llm.smoke --provider bedrock` cannot run until the line is removed from `.env`. Fix: call `drop_blank_aws_env()` before building the client. | Open |
 | D4 | `BedrockClaudeAdapter` builds `AsyncAnthropicBedrockMantle` (`app/llm/adapters/anthropic.py`), and the AWS user is still denied `bedrock-mantle:CreateInference`. The SDK's runtime client (`AsyncAnthropicBedrock`, InvokeModel) works with the models the platform engineer named on 2026-11-23 (`global.anthropic.claude-sonnet-4-6`, and Haiku 4.5 under its full id `global.anthropic.claude-haiku-4-5-20251001-v1:0`; the short name is rejected). With that one client swapped in memory, the app's smoke, classify, extract, label, hardship and explain checks passed on both. | **Done in code, not yet committed (2026-11-23, at Abhay's request):** `BedrockClaudeAdapter` now builds the runtime client; its test is updated. Arindam's file, so he should review it. The app's own smoke checks then passed unpatched on Haiku 4.5 (all six) and Sonnet 4.6 (smoke, classify, label, hardship). Still to do: point the config at one of these models (Haiku 4.5 without `effort`, see D5), then set `PIPELINE_LLM=auto` so A1 to A3 can be swapped. | Swapped (uncommitted) |
@@ -77,6 +77,17 @@ Nothing has been changed in `backend/app/prompts`, `backend/app/rag`, `backend/a
 Nothing has been changed in Amogh's `frontend/`; main's version of it was merged in as it is.
 
 ## Entries
+
+### 2026-12-03: Search by meaning switched on as a demo setting
+
+- At Abhay's request `rag.yaml` (version 2026-12-03.1) now has `retrieval: hybrid` and
+  `min_similarity: "0.27"`.
+- **This is not the tuned setting.** The reworded questions are still unreviewed (T038), the sweep
+  (T043) has not run, and T044 stays open. Success criteria SC-002 and SC-003 are not shown to hold.
+- What 0.27 rests on: a few questions already seen, run through the local app with Titan. A relevant
+  passage scored 0.271 and an uncovered question 0.267.
+- To use it, a database needs migration 0034 and the process needs access to the embedding model.
+  Without either, search gives keyword results and records why.
 
 ### 2026-12-03: Hybrid guideline search, built and switched off
 

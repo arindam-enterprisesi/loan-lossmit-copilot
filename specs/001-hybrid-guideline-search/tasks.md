@@ -128,6 +128,7 @@ as `search()`.
 - [X] T042 [P] [US5] In `backend/tests/llm/test_live_providers.py` add a `live` Bedrock test: `Gateway.embed` with `amazon.titan-embed-text-v2:0` returns 1024-value vectors for two documents and one query. Run `uv run pytest -m live -k embed`.
 - [ ] T043 [US5] Tune (needs T038; costs a small Bedrock amount): run `uv run python -m app.rag.evaluate --sweep`. Choose in the order of research R3 the simplest `passage_text` and a cut-off that meet SC-001, SC-002 and SC-003 and retrieve a pay stub passage for "How old can a paycheck slip be?" (user story 1, scenario 1), preferring the middle of the passing range. Record the table, the choice and the width of the passing range in `specs/001-hybrid-guideline-search/research.md`. **If nothing passes, stop and report to Abhay; do not loosen SC-003 or edit the questions.**
 - [ ] T044 [US5] Only if T043 passed: in `backend/config/rag.yaml` set the chosen `min_similarity` and `passage_text` and `retrieval: hybrid`, bump `version`, and note the measurement in the comments. In the same change, update the assertion on `retrieval` in `tests/rag/test_rag_settings.py`; any other test that needs keyword-only search sets `lexical` itself. Run `uv run pytest` and `uv run python -m app.rag.evaluate --mode all`.
+  - Note (2026-12-03): at Abhay's request `retrieval: hybrid` and `min_similarity: "0.27"` were committed as an untuned demo setting before T038 and T043. This task stays open: T043 still chooses the setting.
 
 **Checkpoint**: hybrid search is on, with its measured results recorded.
 

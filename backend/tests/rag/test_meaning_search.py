@@ -46,7 +46,8 @@ async def test_a_reworded_question_is_found_by_meaning() -> None:
 
 
 async def test_below_the_cut_off_nothing_is_found() -> None:
-    store, _ = await meaning_store({PAY_STUB_TEXT: 0.29})
+    cut_off = float(build_store().config.min_similarity)
+    store, _ = await meaning_store({PAY_STUB_TEXT: cut_off - 0.01})
     found = await store.retrieve(QUESTION)
     assert found.hits == [] and found.record.passages == []
     assert found.record.mode == "hybrid"

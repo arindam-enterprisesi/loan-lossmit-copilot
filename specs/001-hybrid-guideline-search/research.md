@@ -144,6 +144,8 @@ The five probes are excluded from every evaluation set:
 | `retry_after_seconds` | 60 | Illustrative |
 
 All are `illustrative`. `retrieval` stays `lexical` until the evaluation passes.
+(Changed 2026-12-03: `hybrid` with `min_similarity` 0.27 was committed as an untuned demo setting;
+see the note under T044 in `tasks.md`.)
 
 **Measured on 2026-12-03:** the first question embedding in a new process took 5.9 s (later ones
 about 0.15 s), so after a restart with the passages already stored the first question fell back to

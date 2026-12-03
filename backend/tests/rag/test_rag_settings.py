@@ -14,7 +14,7 @@ from app.rag.config import CONFIG_PATH, load_rag_config
 def test_the_settings_load_and_are_labelled_illustrative() -> None:
     cfg = load_rag_config()
     assert cfg.label == "illustrative"
-    assert cfg.retrieval == "lexical"  # until the evaluation passes (tasks T043 and T044)
+    assert cfg.retrieval == "hybrid"  # a demo setting, on before tuning (tasks T043 and T044)
     assert Decimal("0") <= cfg.min_similarity <= Decimal("1")
     assert cfg.rrf_k >= 1
     assert cfg.keyword_weight >= 0 and cfg.meaning_weight >= 0

@@ -161,8 +161,10 @@ the case's facts to check.
 
 Sources are Markdown files in `data/sources/` (one passage per section, ID `<source>.<section>`),
 plus the seeded Sample Investor A passages. All are labelled illustrative. There are two ways to find
-passages, chosen by `retrieval` in `backend/config/rag.yaml`. **It is `lexical` today**: hybrid search
-is built but stays off until it passes the evaluation on a question set a person has reviewed.
+passages, chosen by `retrieval` in `backend/config/rag.yaml`. **It is `hybrid` since 2026-12-03, as a
+demo setting**: it was switched on before a person reviewed the reworded question set and before the
+cut-off (`min_similarity`, 0.27) was tuned, so the conditions under Evaluation are not yet shown to
+hold.
 
 | Search | How | Where |
 | --- | --- | --- |
