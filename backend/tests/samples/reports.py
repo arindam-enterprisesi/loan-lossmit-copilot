@@ -1,12 +1,11 @@
-"""Seed the two reports the review screens start from, without calling a model.
+"""Store two hand-written reports for tests of the review endpoints, without calling a model.
 
-Until the agents run (D7 and D8), the demo needs something to review: a draft underwriting report
+The app never seeds them; every report there comes from a run. They are a draft underwriting report
 for Daniel Reyes (the Feature Design 6.8 worked example, with its six suggested conditions) and a
 waterfall, lender view and draft report for Angela Whitfield (the 8.8 worked example). They are data
 files, written by hand and labelled ``seeded_sample`` everywhere (the report, its agent runs and the
 run itself), so nobody mistakes them for an agent's or the rules engine's output. The review
-endpoints work the same on them as on real output. The waterfall is replaced by the real rules
-engine on D7, and the reports by the agents' own on D8.
+endpoints work the same on them as on real output.
 """
 
 from __future__ import annotations

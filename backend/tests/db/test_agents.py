@@ -21,7 +21,6 @@ from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.jobs import run_agents_job
 from app.agents.lm import run_lm_agents
 from app.agents.underwriting import run_underwriting
-from app.db.demo.hardship import seed_hardship_profile
 from app.db.demo.loan_record import seed_loan_record
 from app.db.enums import AgentName, AnalysisFeature, JobStatus, ReportKind, Role
 from app.db.models import AgentRun, Calculation, Job
@@ -34,6 +33,7 @@ from app.services.recommendation_runs import run_recommendation_rules
 from tests.db.conftest import FakeQueue, auth_headers
 from tests.db.test_hardship_budget_api import DATA
 from tests.llm.fakes import fake_config
+from tests.samples.hardship import seed_hardship_profile
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")

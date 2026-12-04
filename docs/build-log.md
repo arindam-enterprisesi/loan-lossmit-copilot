@@ -587,3 +587,12 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
 - **SAP limits (research R21):** a loan record built from the SAP replica holds no investor, so no rule
   set is selected and the pipeline stops there. Mapping it properly is separate work.
 
+### 2026-12-04: the reset seeds no sample results
+
+- **Removed from the app:** the seeded hardship profile (A2) and the seeded recommendation (A6). The
+  reset now leaves the users, cases, profiles and loan record (and the uploaded documents); every
+  profile, budget, waterfall and report comes from a run. The hand-written samples moved to
+  `backend/tests/samples/`, where only tests store them.
+- **Still a stand-in:** Angela's simulated loan record, seeded as before.
+- **For Amogh:** a comment in `frontend/src/lib/copilot-real-sample.ts` still gives the old path of
+  the sample files.

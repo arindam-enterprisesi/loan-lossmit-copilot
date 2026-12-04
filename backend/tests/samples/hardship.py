@@ -1,7 +1,7 @@
-"""Seed Angela Whitfield's hardship profile (Feature Design 7.8) without calling a model.
+"""Store Angela Whitfield's hardship profile (Feature Design 7.8) for tests, without a model.
 
-The v0.5 demo shows her letter read into a profile: reason, onset, duration and intent, each with
-its quote highlighted on its line. Until a model provider works, the reading is a data file (the
+Her letter read into a profile: reason, onset, duration and intent, each with its quote and line.
+The app never seeds it; tests that need a reading in place do. The reading is a data file (the
 worked example in Arindam's ``tests/llm/test_hardship.py``). Code still checks every quote against
 the letter's lines, so what the screen shows as verified is verified. The run is labelled
 ``seeded_sample`` so nobody mistakes it for a model's reading.

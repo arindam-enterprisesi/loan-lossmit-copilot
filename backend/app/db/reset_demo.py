@@ -3,13 +3,12 @@
     uv run python -m app.db.reset_demo --yes --upload [--fake-reader]
 
 It empties the database, removes the files stored in S3, and rebuilds the demo: the demo users, the
-two cases with their profiles (Daniel Reyes, Pillar 1, and Angela Whitfield, Pillar 2), Angela's
-simulated loan record and hardship profile, plus the sample report to review (Angela's waterfall,
-lender view and draft report: labelled ``seeded_sample``). Daniel has no seeded underwriting
-report: the Underwriting copilot screen is empty until the agents run. With ``--upload`` it also
-uploads each borrower's generated documents and reads them straight away, in this process, with no
-Redis and no worker (``--fake-reader`` uses the rule-based reader, for when no model provider
-works). Run ``make data`` first to generate the documents.
+two cases with their profiles (Daniel Reyes, Pillar 1, and Angela Whitfield, Pillar 2) and Angela's
+simulated loan record. It seeds no result: every hardship profile, budget, waterfall and report
+comes from a run a person starts. With ``--upload`` it also uploads each borrower's generated
+documents and reads them straight away, in this process, with no Redis and no worker
+(``--fake-reader`` uses the rule-based reader, for when no model provider works). Run ``make data``
+first to generate the documents.
 
 The database is emptied by undoing and redoing the migrations: the audit table refuses DELETE and
 TRUNCATE on purpose, so this is also the only way to clear its history. That makes this script
@@ -40,18 +39,14 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.db.demo.hardship import seed_hardship_profile
 from app.db.demo.loan_record import seed_loan_record
-from app.db.demo.reports import seed_lm_recommendation
 from app.db.enums import EmploymentType, Pillar
 from app.db.seed import DEMO_CASES, DEMO_USERS, case_id, seed, user_id
-from app.services import budget_runs, hardship_runs
 from app.services import cases as case_service
 from app.services import documents as document_service
 from app.services.fake_reader import FakeClassifier, FakeExtractor
 from app.services.ingestion_config import IngestionConfig, get_ingestion_config
 from app.services.security import CurrentUser
-from app.services.transaction_labels import FakeLabeller, TransactionLabeller, get_labeller
 from app.settings import REPO_ROOT, get_settings
 from app.storage import Storage, StorageError
 from app.worker import process_documents
@@ -80,10 +75,7 @@ class ResetSummary:
     cases: int
     documents: int
     files_deleted: int
-    hardship_profile_seeded: bool
     seconds: float
-    reports_seeded: int = 0
-    budget_computed: bool = False
 
 
 @dataclass(frozen=True)
@@ -268,8 +260,8 @@ async def _populate(
     fake_reader: bool,
     rendered_dir: Path,
     config: IngestionConfig,
-) -> tuple[int, int, int, bool, int, bool]:
-    """Seed users, cases and profiles; optionally upload and read; seed the hardship profile."""
+) -> tuple[int, int, int]:
+    """Seed users, cases and profiles; optionally upload and read; seed the loan record."""
     engine = create_async_engine(url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
@@ -284,9 +276,6 @@ async def _populate(
                 documents += await _upload_and_read(
                     factory, storage, scenario, rendered_dir, config, fake_reader=fake_reader
                 )
-        hardship_seeded = False
-        budget_built = False
-        reports = 0
         async with factory() as session:
             for scenario in scenarios:
                 if scenario.pillar is Pillar.LOSS_MITIGATION:
@@ -294,55 +283,10 @@ async def _populate(
                         (SCENARIOS_DIR / f"{scenario.folder}.json").read_text(encoding="utf-8")
                     )["loan_record"]
                     await seed_loan_record(session, scenario.case_id, record)
-                    await seed_hardship_profile(session, scenario.case_id)
-                    await seed_lm_recommendation(session, scenario.case_id)
-                    hardship_seeded = True
-                    reports += 1
-                # Daniel's underwriting report is not seeded: the Underwriting copilot screen starts
-                # empty and fills only when the agents run.
-            await session.commit()  # the seeds are safe before anything that can fail
-        async with factory() as session:
-            for scenario in scenarios:
-                if scenario.pillar is Pillar.LOSS_MITIGATION:
-                    budget_built = await _build_budget(
-                        session, scenario, upload=upload, fake_reader=fake_reader
-                    )
             await session.commit()
-        return (
-            seeded.users_created,
-            seeded.cases_created,
-            documents,
-            hardship_seeded,
-            reports,
-            budget_built,
-        )
+        return seeded.users_created, seeded.cases_created, documents
     finally:
         await engine.dispose()
-
-
-async def _build_budget(
-    session: AsyncSession, scenario: Scenario, *, upload: bool, fake_reader: bool
-) -> bool:
-    """Build the loss mitigation case's budget on its seeded profile from whatever was uploaded.
-
-    The statements' lines are labelled by the model (or the keyword labeller with
-    ``--fake-reader``). With no upload there are no documents, so the budget says what it cannot
-    compute. A labelling failure must not stop the reset: the budget is then built from no labels
-    and says so.
-    """
-    view = await hardship_runs.latest(session, scenario.case_id)
-    if view is None:
-        return False
-    labeller: TransactionLabeller | None = None
-    if upload:
-        labeller = FakeLabeller() if fake_reader else get_labeller()
-    try:
-        await budget_runs.compute_for_run(session, view.run, labeller=labeller)
-    except Exception as exc:
-        logger.warning("budget not built with labels (%s); building it without", type(exc).__name__)
-        await session.rollback()
-        await budget_runs.compute_for_run(session, view.run)
-    return True
 
 
 # --- the whole reset ------------------------------------------------------------------------
@@ -378,7 +322,7 @@ def reset_demo(
     keys = asyncio.run(_stored_keys(database_url))
     files_deleted = _delete_stored_files(storage, keys)
     _recreate_schema(database_url)
-    users, cases, documents, hardship, reports, budget = asyncio.run(
+    users, cases, documents = asyncio.run(
         _populate(
             database_url,
             storage,
@@ -394,10 +338,7 @@ def reset_demo(
         cases=cases,
         documents=documents,
         files_deleted=files_deleted,
-        hardship_profile_seeded=hardship,
         seconds=time.monotonic() - started,
-        reports_seeded=reports,
-        budget_computed=budget,
     )
 
 
@@ -447,9 +388,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(1) from None
     print(
         f"Done in {summary.seconds:.0f} s: {summary.users} users, {summary.cases} cases, "
-        f"{summary.documents} documents uploaded, {summary.files_deleted} old file(s) removed, "
-        f"hardship profile {'seeded' if summary.hardship_profile_seeded else 'not seeded'}, "
-        f"{summary.reports_seeded} sample report(s) seeded."
+        f"{summary.documents} documents uploaded, {summary.files_deleted} old file(s) removed."
     )
 
 

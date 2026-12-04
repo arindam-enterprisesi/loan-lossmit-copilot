@@ -1,7 +1,7 @@
 .PHONY: up down migrate seed test data reset-demo
 
 # One command back to a clean demo: empties the (local) database and stored files, then seeds the
-# users, both cases and Angela's hardship profile, and uploads and reads every demo document.
+# users, both cases and Angela's loan record, and uploads and reads every demo document (no sample results).
 # Needs `make data` first and S3 set up in .env. Options: `make reset-demo ARGS="--upload --fake-reader"`
 # (rule-based reader, when no model provider works) or `ARGS=` to skip the upload.
 ARGS ?= --upload

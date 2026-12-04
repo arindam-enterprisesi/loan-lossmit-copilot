@@ -1,9 +1,8 @@
 """Reading a case's newest report, with its findings, conditions, agent runs and sign-offs.
 
-The agents (Arindam's graph, D7 and D8) write into these tables; the seeded samples in
-``app/db/demo`` fill them until then. This module only reads: the review actions are in
-``review_conditions``. A run is never edited into something else, so "latest" is the newest run's
-newest report version.
+The agents (Arindam's graph, D7 and D8) write into these tables. This module only reads: the
+review actions are in ``review_conditions``. A run is never edited into something else, so
+"latest" is the newest run's newest report version.
 """
 
 from __future__ import annotations

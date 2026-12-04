@@ -18,7 +18,6 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.demo.hardship import SEED_FILE, seed_hardship_profile
 from app.db.enums import HardshipSource, Role
 from app.db.models import Document, Line, Page
 from app.db.seed import case_id, seed
@@ -27,6 +26,7 @@ from app.llm.samples import load_lines
 from app.prompts.schemas.hardship import hardship_profile_model, load_hardship_config
 from app.services import hardship_runs
 from tests.db.conftest import auth_headers
+from tests.samples.hardship import SEED_FILE, seed_hardship_profile
 
 ANGELA = case_id("Angela Whitfield — hardship")  # loss_mitigation
 DANIEL = case_id("Daniel Reyes — purchase")  # underwriting

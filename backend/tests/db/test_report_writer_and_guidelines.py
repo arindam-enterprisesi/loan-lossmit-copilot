@@ -17,7 +17,6 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.demo.reports import seed_lm_recommendation
 from app.db.enums import (
     AgentName,
     AgentRunName,
@@ -38,11 +37,13 @@ from app.services.report_writer import (
     ReportDraft,
 )
 from tests.db.conftest import auth_headers
+from tests.samples.reports import seed_lm_recommendation
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
 BLOCKED = re.compile(r"\b(approve[sd]?|deny|denied|offer(s|ed)?|eligible|qualifies)\b", re.I)
 DEMO = Path(__file__).resolve().parents[2] / "app" / "db" / "demo"
+SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 
 
 @pytest.fixture(autouse=True)
@@ -106,7 +107,7 @@ async def test_there_is_no_way_to_write_a_passage(client: httpx.AsyncClient) -> 
 
 def test_every_passage_the_seeded_waterfall_cites_opens() -> None:
     store = SeededPassageStore()
-    options = json.loads((DEMO / "angela_lm_recommendation.json").read_text(encoding="utf-8"))
+    options = json.loads((SAMPLES / "angela_lm_recommendation.json").read_text(encoding="utf-8"))
     cited = {c["passage_id"] for o in options["options"] for c in o["conditions"]}
 
     assert cited and all(store.passage(p) is not None for p in cited)

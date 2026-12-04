@@ -21,10 +21,10 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.demo.reports import seed_lm_recommendation, seed_underwriting_report
 from app.db.enums import Role
 from app.db.seed import case_id, seed
 from tests.db.conftest import auth_headers
+from tests.samples.reports import seed_lm_recommendation, seed_underwriting_report
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")

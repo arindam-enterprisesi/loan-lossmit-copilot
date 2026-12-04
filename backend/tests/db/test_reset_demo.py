@@ -2,8 +2,9 @@
 
 It empties the database by undoing and redoing the migrations (the audit table refuses DELETE and
 TRUNCATE on purpose), removes the stored files, seeds the users and the two cases with their
-profiles and Angela's hardship profile, and optionally uploads each borrower's documents and reads
-them in-process (no Redis or worker). These tests run it against throwaway databases and moto S3.
+profiles and Angela's simulated loan record (no sample results), and optionally uploads each
+borrower's documents and reads them in-process (no Redis or worker). These tests run it against
+throwaway databases and moto S3.
 """
 
 from __future__ import annotations
@@ -113,7 +114,7 @@ def test_a_local_or_compose_database_is_allowed(url: str) -> None:
 # --- the state it leaves --------------------------------------------------------------------
 
 
-def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
+def test_a_reset_leaves_users_cases_profiles_and_the_loan_record_and_no_results(
     fresh_db_url: str, s3_storage: Storage
 ) -> None:
     summary = reset.reset_demo(fresh_db_url, s3_storage, fake_reader=True)
@@ -145,19 +146,13 @@ def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
     assert [tuple(r) for r in after["loan_records"]] == [
         (ANGELA, "synthetic", 3, Decimal("212400.00"), Decimal("5160.00"))
     ]
-    assert [(p.case_id, p.source) for p in after["profiles"]] == [(ANGELA, "seeded_sample")]
-    # The only sample report is Angela's recommendation: Daniel's Underwriting copilot screen starts
-    # empty and fills when the agents run.
-    assert [(r.case_id, r.kind, r.source, r.status) for r in after["reports"]] == [
-        (ANGELA, "lm_recommendation", "seeded_sample", "draft"),
-    ]
-    # findings, conditions, options, lender views, agent runs, budget lines (Angela's, five)
-    assert tuple(after["report_parts"][0]) == (0, 0, 6, 1, 3, 5)
+    # No hand-written sample: every profile, report and figure comes from a run a person starts.
+    assert after["profiles"] == [] and after["reports"] == []
+    # findings, conditions, options, lender views, agent runs, budget lines
+    assert tuple(after["report_parts"][0]) == (0, 0, 0, 0, 0, 0)
     head = ScriptDirectory.from_config(alembic_config(fresh_db_url)).get_current_head()
     assert after["revision"][0][0] == head  # at the newest migration
     assert (summary.users, summary.cases, summary.documents) == (4, 2, 0)
-    assert summary.hardship_profile_seeded
-    assert summary.reports_seeded == 1 and summary.budget_computed
 
 
 def test_a_second_reset_gives_the_same_state(fresh_db_url: str, s3_storage: Storage) -> None:
@@ -196,7 +191,7 @@ async def _add_stray_case(url: str) -> None:
 # --- uploading the documents ----------------------------------------------------------------
 
 
-def test_with_upload_every_clean_document_is_read_and_angelas_profile_names_her_letter(
+def test_with_upload_every_clean_document_is_read_and_nothing_else_is_made_up(
     fresh_db_url: str, s3_storage: Storage, rendered: Rendered
 ) -> None:
     summary = reset.reset_demo(
@@ -229,12 +224,7 @@ def test_with_upload_every_clean_document_is_read_and_angelas_profile_names_her_
     )
     assert "hardship_letter" in [t.doc_type for t in types]
 
-    [profile] = query(
-        fresh_db_url,
-        "SELECT p.source, d.file_name, d.doc_type FROM hardship_profiles p "
-        "JOIN documents d ON d.id = p.document_id",
-    )
-    assert (profile.source, profile.doc_type) == ("seeded_sample", "hardship_letter")
+    assert state(fresh_db_url)["profiles"] == [] and state(fresh_db_url)["reports"] == []
     assert not any("broken" in key or "withheld" in key for key in s3_keys())
 
 

@@ -20,7 +20,6 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.demo.hardship import seed_hardship_profile
 from app.db.demo.loan_record import seed_loan_record
 from app.db.enums import ReportKind, Role
 from app.db.models import AnalysisRun
@@ -31,6 +30,7 @@ from app.worker import run_recommendation_rules
 from tests.db.conftest import FakeQueue, auth_headers
 from tests.db.test_hardship_budget_api import DATA, read_letter, seed_documents
 from tests.db.test_hardship_budget_api import latest as latest_assessment
+from tests.samples.hardship import seed_hardship_profile
 
 ANGELA = case_id("Angela Whitfield — hardship")
 DANIEL = case_id("Daniel Reyes — purchase")
@@ -423,7 +423,7 @@ async def test_an_older_runs_report_is_not_signed_off_for_a_newer_waterfall(
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    from app.db.demo.reports import seed_lm_recommendation
+    from tests.samples.reports import seed_lm_recommendation
 
     await ready(docs_client, session, session_factory)
     await seed_lm_recommendation(session, ANGELA)

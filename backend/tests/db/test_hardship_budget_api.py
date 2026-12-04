@@ -23,7 +23,6 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.demo.hardship import load_seed_profile, seed_hardship_profile
 from app.db.enums import Role
 from app.db.models import AnalysisRun
 from app.db.seed import case_id, seed
@@ -36,6 +35,7 @@ from app.worker import run_hardship_reading
 from tests.db.conftest import FakeQueue, auth_headers
 from tests.db.test_hardship_api import add_letter
 from tests.db.test_income_api import seed_document
+from tests.samples.hardship import load_seed_profile, seed_hardship_profile
 
 ANGELA = case_id("Angela Whitfield — hardship")
 DANIEL = case_id("Daniel Reyes — purchase")

@@ -25,7 +25,7 @@ images, and step 5 with `--upload` needs S3, so they are not timed here.
 rule-based reader (no model provider needed: it reads the generated pay stub, bank statement, credit
 report, mortgage statement and application, so the budget, the credit analysis and DTI 44.70% all
 show); `--upload` alone uses a model provider (`PIPELINE_LLM=auto`, see *Document pipeline*); an empty
-`ARGS=` seeds the users, cases and Angela's sample recommendation only and needs no S3.
+`ARGS=` seeds the users, cases and Angela's simulated loan record only and needs no S3.
 
 API on :8000 (`/health`, docs at http://localhost:8000/docs), web placeholder on :3000. The seed
 creates four demo users, all with the password from `DEMO_PASSWORD` (default `demo`), and two cases:
@@ -120,7 +120,7 @@ The worker takes each uploaded document through five stages, each safe to run tw
 
 **Page images.** `GET /api/v1/cases/{id}/documents/{doc}/pages/{n}` returns `{page, url, expires_at, width, height}`: a 5-minute link to the stored page image and its size in pixels. Evidence boxes are fractions of that image (0 to 1, origin top left), so a viewer multiplies by `width` and `height`. A hidden case, unknown document or page that is not there is a 404; storage down is a 503. If the frontend reads the image with `fetch` or a canvas instead of an `<img>` tag, the S3 bucket needs its own CORS rule in AWS.
 
-**Hardship profile (read side).** `GET /api/v1/cases/{id}/hardship-assessment/latest` returns the borrower's letter read into a profile: primary and other reasons, onset, duration, intent, a timeline and the enclosed documents, each with its quote, the line IDs it came from and `verified` (code found the quote in those lines). A quote that fails the check also raises a flag. Until a model provider is used for it, the profile is a seeded sample (`source: seeded_sample`, the Feature Design 7.8 reading in `app/db/demo/angela_hardship_profile.json`), checked in code against the letter's lines; reading the letter, confirming values and the budget are in the next section. The table is `hardship_profiles` (migration 0006).
+**Hardship profile (read side).** `GET /api/v1/cases/{id}/hardship-assessment/latest` returns the borrower's letter read into a profile: primary and other reasons, onset, duration, intent, a timeline and the enclosed documents, each with its quote, the line IDs it came from and `verified` (code found the quote in those lines). A quote that fails the check also raises a flag. There is no profile until the letter has been read; the app seeds none. Reading the letter, confirming values and the budget are in the next section. The table is `hardship_profiles` (migration 0006).
 
 ## Assets, liabilities and DTI (Feature 3)
 
@@ -151,7 +151,7 @@ The tables are `credit_scores`, `tradelines` and `credit_inquiries` (migration 0
 ## Hardship reading, confirmations and the budget (Feature 7)
 
 `POST /api/v1/cases/{id}/hardship-assessment` queues a reading of the letter (the model, behind a
-`HardshipReader`; the seeded sample stays as history) and builds the budget from the case's
+`HardshipReader`; earlier readings stay as history) and builds the budget from the case's
 documents, which is plain code (`app/services/budget.py`). `PUT .../hardship-assessment/latest/confirmations`
 confirms or corrects the reason, onset, duration and intent with a reason: the reading is never
 overwritten, the confirmation sits beside it labelled "reviewer-confirmed", and only the loss
@@ -197,7 +197,8 @@ cannot be signed off. The rules need a loan record naming an investor with a con
 
 `GET .../underwriting-report/latest` and `.../lm-recommendation/latest` read the newest report with its
 findings, conditions and agent runs; `app/services/report_writer.py` is how Arindam's agents write
-them. Until the agents run, the underwriting report is empty (the screen says so); the loss mitigation recommendation is filled by a seeded sample, and its responses say `seeded_sample`. The
+them. Until a run writes one, there is no underwriting report and no loss mitigation recommendation
+(the screens say so). The
 underwriter accepts, edits or rejects each condition (the agents' text stays beside the edit) or adds
 their own, and signs off; the loss mitigation specialist overrides conditions and signs off. A
 sign-off records that a person reviewed a version of the report: "Records a review. Not a decision."
@@ -248,8 +249,8 @@ completes. Settings (review priority per flag code, research topics, blocked wor
 | `POST /cases/{id}/lm-recommendation` | applies the rules in code, then the agents write the report on the same run |
 | `POST /cases/{id}/lm-recommendation/latest/agents/{agent}/rerun` | as above, for the recommendation |
 
-Each workflow takes about a minute with Claude. With `PIPELINE_LLM=fake` the agents are not run and
-the seeded sample reports stay.
+Each workflow takes about a minute with Claude. With `PIPELINE_LLM=fake` the agents are not run, so no
+agent report is written.
 
 ## API tests
 
@@ -263,10 +264,10 @@ in for the models and the agents.
 
 `make reset-demo` (`cd backend && uv run python -m app.db.reset_demo --yes --upload`) puts the demo
 back to a clean state: it undoes and redoes the migrations (which also clears the append-only audit
-history), removes the stored files, seeds the three users, both cases with their profiles, Angela's
-simulated loan record and hardship profile, and Angela's sample recommendation (labelled
-`seeded_sample`; Daniel's underwriting report is not seeded), then uploads and reads every demo document in the same process, with no worker, and
-builds Angela's budget. Run `make data` first and have S3 set up in `.env`. `--fake-reader` reads
+history), removes the stored files, seeds the demo users, both cases with their profiles and Angela's
+simulated loan record, then uploads and reads every demo document in the same process, with no worker.
+It seeds no result: every hardship profile, budget, waterfall and report comes from a run a person
+starts. Run `make data` first and have S3 set up in `.env`. `--fake-reader` reads
 with the rule-based reader when no model provider works; leave `--upload` off to skip the documents.
 It needs `--yes` and refuses any database that is not local, because it empties the database it is
 pointed at.

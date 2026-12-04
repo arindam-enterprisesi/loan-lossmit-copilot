@@ -26,7 +26,6 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.demo.loan_record import seed_loan_record
-from app.db.demo.reports import seed_underwriting_report
 from app.db.enums import ReportKind, Role
 from app.db.models import AnalysisRun
 from app.db.seed import DEMO_USERS, case_id, seed
@@ -48,6 +47,7 @@ from tests.conftest import Rendered
 from tests.db.conftest import FakeQueue
 from tests.db.test_documents_api import upload
 from tests.db.test_hardship_budget_api import StubReader
+from tests.samples.reports import seed_underwriting_report
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
