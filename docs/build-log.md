@@ -616,7 +616,7 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
 - **What:** `app/llm/tracing.py`. Each gateway call (`run`, `step`) is one named step (`llm.<task>`)
   with its prompt id, result and token counts; the Anthropic and Bedrock client is wrapped so each
   provider call is a child run (`llm.provider_call`); the LangChain adapters and both LangGraph
-  graphs trace themselves, with the case and run IDs as metadata. Started from the API and the
+  graphs trace themselves, with the case ID as a tag (not as config metadata: the checkpoint saver stores that, which broke re-runs). Started from the API and the
   worker (`configure_tracing`). Off unless `LANGSMITH_TRACING=true`; tests force it off
   (`tests/conftest.py`), so no test sends a trace.
 - **Where traces go:** by agent, not by project: `LANGSMITH_AGENT_ID=mortgage`,

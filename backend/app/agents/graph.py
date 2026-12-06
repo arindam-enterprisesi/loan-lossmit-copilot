@@ -469,10 +469,11 @@ async def run_graph(
     config: RunnableConfig = {
         "configurable": {"thread_id": str(ctx.run.id)},
         "max_concurrency": ctx.config.graph.research_concurrency,
-        # For LangSmith (ignored while tracing is off): IDs and names only, never case text.
+        # For LangSmith (ignored while tracing is off): names and the case ID, never case text.
+        # Not ``metadata``: the checkpoint saver stores it with each checkpoint, which changes how
+        # a second pass on the same thread starts (tests/db/test_agent_graph.py).
         "run_name": f"agents.{ctx.run.feature}",
-        "tags": ["mortgage"],
-        "metadata": {"case_id": str(ctx.run.case_id), "run_id": str(ctx.run.id)},
+        "tags": ["mortgage", f"case:{ctx.run.case_id}"],
     }
     graph_input: GraphState | None
     if resume:

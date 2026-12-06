@@ -272,10 +272,10 @@ async def run_case_graph(ctx: CaseContext) -> PassOutcome:
     stopped, a job delivered again); a new thread starts at the top."""
     config: RunnableConfig = {
         "configurable": {"thread_id": str(ctx.pass_id)},
-        # For LangSmith (ignored while tracing is off): IDs and names only, never case text.
+        # For LangSmith (ignored while tracing is off): names and the case ID, never case text.
+        # Not ``metadata``: see the same note in app/agents/graph.py.
         "run_name": "agents.lm_case_pipeline",
-        "tags": ["mortgage"],
-        "metadata": {"case_id": str(ctx.case_id), "pass_id": str(ctx.pass_id)},
+        "tags": ["mortgage", f"case:{ctx.case_id}"],
     }
     async with ctx.deps.factory() as session:
         graph = build_case_graph(PgCheckpointSaver(session, ctx.lock, commit=True))
