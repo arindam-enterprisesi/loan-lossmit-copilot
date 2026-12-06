@@ -610,3 +610,26 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   No refresh token, logout revocation or user management.
 - **For Amogh:** `frontend/src` was edited for the rename (`lib/session.ts`, mocks, tests); the
   demo-user buttons now carry a plain `string` username, not a `Role`.
+
+### 2026-12-06: LangSmith tracing
+
+- **What:** `app/llm/tracing.py`. Each gateway call (`run`, `step`) is one named step (`llm.<task>`)
+  with its prompt id, result and token counts; the Anthropic and Bedrock client is wrapped so each
+  provider call is a child run (`llm.provider_call`); the LangChain adapters and both LangGraph
+  graphs trace themselves, with the case and run IDs as metadata. Started from the API and the
+  worker (`configure_tracing`). Off unless `LANGSMITH_TRACING=true`; tests force it off
+  (`tests/conftest.py`), so no test sends a trace.
+- **Where traces go:** by agent, not by project: `LANGSMITH_AGENT_ID=mortgage`,
+  `LANGSMITH_AGENT_ENVIRONMENT=local` (the `mortgage-local` environment), endpoint
+  `https://api.smith.langchain.com`. A stray `LANGSMITH_PROJECT`, `LANGCHAIN_PROJECT` or
+  `LANGCHAIN_SESSION` is removed at start-up when an agent ID is set. The key lives only in the
+  git-ignored `.env`; `.env.example` holds placeholders.
+- **Decision, 2026-12-06:** traces carry full prompts and answers, so borrower document text (synthetic
+  in the demo) leaves the machine for LangSmith. This is a deliberate exception to "logs hold IDs, task
+  names and token counts, never document text" (CLAUDE.md), which still governs our own logs. For any
+  real borrower data set `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true`, or leave
+  tracing off.
+- **Not done:** `thread_id` grouping (the pipeline is not a chat), the LangSmith CLI (its installer pipes
+  a remote script into `sh`), sampling.
+- **Skills:** `langchain-skills` (the replacement for the deprecated `langsmith-skills`) is installed
+  as a Claude Code plugin at user scope; its `langchain-agent-tracing` skill was the guide.

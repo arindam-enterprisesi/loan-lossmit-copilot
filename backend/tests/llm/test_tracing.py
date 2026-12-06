@@ -1,0 +1,250 @@
+"""LangSmith tracing: off by default, never leaks a key, and one named step per gateway call."""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from pydantic import BaseModel
+
+from app.llm import tracing
+from app.llm.gateway import Gateway, GatewayError
+from app.llm.types import AdapterResponse, ProviderCallError, ToolSpec
+
+from .fakes import FakeAdapter, fake_config
+
+SECRET = "lsv2_pt_not_a_real_key"
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts with tracing off and no LangSmith settings; the repo's .env is not read."""
+    for name in (
+        "LANGSMITH_TRACING",
+        "LANGCHAIN_TRACING_V2",
+        "LANGSMITH_API_KEY",
+        "LANGSMITH_AGENT_ID",
+        "LANGSMITH_AGENT_ENVIRONMENT",
+        "LANGSMITH_PROJECT",
+        "LANGCHAIN_PROJECT",
+        "LANGCHAIN_SESSION",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(tracing, "load_provider_env", lambda *a, **k: None)
+
+
+def test_tracing_is_off_by_default() -> None:
+    assert tracing.tracing_enabled() is False
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", "1", "yes", " on "])
+def test_tracing_on_values(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("LANGSMITH_TRACING", value)
+    assert tracing.tracing_enabled() is True
+
+
+@pytest.mark.parametrize("value", ["", "false", "0", "no", "off"])
+def test_tracing_off_values(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("LANGSMITH_TRACING", value)
+    assert tracing.tracing_enabled() is False
+
+
+def test_a_stale_legacy_flag_also_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    # LangChain still reads it, so the gateway's own spans must agree with it.
+    monkeypatch.setenv("LANGCHAIN_TRACING_V2", "true")
+    assert tracing.tracing_enabled() is True
+
+
+def test_off_means_the_client_is_returned_untouched() -> None:
+    client = object()
+    assert tracing.wrap_client(client) is client
+
+
+def test_off_means_the_span_does_nothing() -> None:
+    with tracing.span("x", inputs={"a": 1}, metadata={}) as run:
+        run.end(outputs={"b": 2})  # no error, nothing sent
+
+
+def _fake_anthropic_client() -> Any:
+    async def create(**_: Any) -> None: ...
+
+    def stream(**_: Any) -> None: ...
+
+    messages = SimpleNamespace(create=create, stream=stream, parse=create)
+    return SimpleNamespace(messages=messages, beta=SimpleNamespace(messages=messages))
+
+
+def test_on_means_the_provider_calls_are_wrapped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    client = _fake_anthropic_client()
+    original = client.messages.create
+
+    wrapped = tracing.wrap_client(client)
+
+    assert wrapped is client
+    assert client.messages.create is not original
+
+
+def test_configure_returns_false_while_off() -> None:
+    assert tracing.configure_tracing() is False
+
+
+def test_configure_drops_a_project_that_conflicts_with_the_agent_id(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_API_KEY", SECRET)
+    monkeypatch.setenv("LANGSMITH_AGENT_ID", "mortgage")
+    monkeypatch.setenv("LANGSMITH_AGENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("LANGSMITH_PROJECT", "some-project")
+    monkeypatch.setenv("LANGCHAIN_SESSION", "some-session")
+
+    with caplog.at_level(logging.INFO, logger="app.llm.tracing"):
+        assert tracing.configure_tracing() is True
+
+    import os
+
+    assert "LANGSMITH_PROJECT" not in os.environ
+    assert "LANGCHAIN_SESSION" not in os.environ
+    assert "some-project" not in caplog.text  # names are logged, values are not
+
+
+def test_configure_keeps_a_project_when_there_is_no_agent_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_PROJECT", "some-project")
+    tracing.configure_tracing()
+
+    import os
+
+    assert os.environ["LANGSMITH_PROJECT"] == "some-project"
+
+
+def test_configure_warns_about_what_is_missing_and_never_prints_the_key(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_API_KEY", SECRET)
+
+    with caplog.at_level(logging.INFO, logger="app.llm.tracing"):
+        tracing.configure_tracing()
+
+    assert "LANGSMITH_AGENT_ID" in caplog.text
+    assert "LANGSMITH_AGENT_ENVIRONMENT" in caplog.text
+    assert SECRET not in caplog.text
+
+
+def test_configure_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom() -> None:
+        raise RuntimeError("langsmith broke")
+
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setattr(tracing, "_forget_cached_env", boom)
+    assert tracing.configure_tracing() is False
+
+
+# ---- the gateway: one named step per call ----
+
+
+class Answer(BaseModel):
+    echo: str
+
+
+class Recorded:
+    """Stands in for ``tracing.span``: remembers what each step was given and what it ended with."""
+
+    def __init__(self) -> None:
+        self.steps: list[dict[str, Any]] = []
+
+    @contextlib.contextmanager
+    def span(self, name: str, *, inputs: dict[str, Any], metadata: dict[str, Any]) -> Iterator[Any]:
+        step: dict[str, Any] = {
+            "name": name,
+            "inputs": inputs,
+            "metadata": metadata,
+            "outputs": None,
+        }
+        self.steps.append(step)
+
+        def end(*, outputs: dict[str, Any]) -> None:
+            step["outputs"] = outputs
+
+        yield SimpleNamespace(end=end)
+
+
+@pytest.fixture
+def recorded(monkeypatch: pytest.MonkeyPatch) -> Recorded:
+    recorder = Recorded()
+    monkeypatch.setattr(tracing, "span", recorder.span)
+    return recorder
+
+
+@pytest.fixture
+def gateway_dir(tmp_path: Path) -> Path:
+    (tmp_path / "echo@1.md").write_text(
+        "---\ndescription: test\n---\n## system\nBe exact.\n## user\nEcho {{word}}.\n",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+async def test_run_is_one_named_step_with_its_result_and_tokens(
+    recorded: Recorded, gateway_dir: Path
+) -> None:
+    adapter = FakeAdapter(
+        [AdapterResponse(text='{"echo": "loan"}', input_tokens=11, output_tokens=4)]
+    )
+    gateway = Gateway({"fake": adapter}, fake_config(), gateway_dir)
+
+    await gateway.run("smoke", "echo@1", {"word": "loan"}, Answer)
+
+    (step,) = recorded.steps
+    assert step["name"] == "llm.smoke"
+    assert step["metadata"] == {"task": "smoke", "prompt_id": "echo@1"}
+    assert step["inputs"] == {"prompt_id": "echo@1", "variables": {"word": "loan"}}
+    assert step["outputs"] == {
+        "output": {"echo": "loan"},
+        "provider": "fake",
+        "model": "fake-model",
+        "attempts": 1,
+        "input_tokens": 11,
+        "output_tokens": 4,
+    }
+
+
+async def test_a_failed_run_ends_no_outputs_and_still_raises(
+    recorded: Recorded, gateway_dir: Path
+) -> None:
+    class Failing(FakeAdapter):
+        async def complete(self, request: Any) -> AdapterResponse:
+            raise ProviderCallError("fake", "boom")
+
+    gateway = Gateway({"fake": Failing([])}, fake_config(), gateway_dir)
+
+    with pytest.raises(GatewayError):
+        await gateway.run("smoke", "echo@1", {"word": "loan"}, Answer)
+
+    (step,) = recorded.steps
+    assert step["outputs"] is None
+
+
+async def test_step_is_one_named_step_with_tool_names_only(
+    recorded: Recorded, gateway_dir: Path
+) -> None:
+    adapter = FakeAdapter([AdapterResponse(text="done", input_tokens=3, output_tokens=2)])
+    gateway = Gateway({"fake": adapter}, fake_config(), gateway_dir)
+    tool = ToolSpec(name="lookup", description="d", input_schema={"type": "object"})
+
+    await gateway.step("smoke", "echo@1", {"word": "loan"}, [tool])
+
+    (step,) = recorded.steps
+    assert step["name"] == "llm.smoke.step"
+    assert step["inputs"]["tools"] == ["lookup"]
+    assert step["outputs"]["tools_called"] == []
+    assert (step["outputs"]["input_tokens"], step["outputs"]["output_tokens"]) == (3, 2)

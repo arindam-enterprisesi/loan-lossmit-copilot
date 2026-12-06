@@ -21,6 +21,7 @@ from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from app.llm import tracing
 from app.llm.config import ConfigError, EmbeddingConfig, LLMConfig, TaskConfig, load_llm_config
 from app.llm.embeddings import Embedder, EmbeddingResult
 from app.llm.prompts import PromptError, load_prompt
@@ -195,6 +196,33 @@ class Gateway:
         provider: str | None = None,
     ) -> GatewayResult[T]:
         """Run one call. ``provider`` overrides the configured provider (smoke, evaluation)."""
+        with tracing.span(
+            f"llm.{task}",
+            inputs={"prompt_id": prompt_id, "variables": variables},
+            metadata={"task": task, "prompt_id": prompt_id},
+        ) as traced:
+            result = await self._run(task, prompt_id, variables, output_model, provider=provider)
+            traced.end(
+                outputs={
+                    "output": result.output.model_dump(mode="json"),
+                    "provider": result.provider,
+                    "model": result.model,
+                    "attempts": result.attempts,
+                    "input_tokens": result.input_tokens,
+                    "output_tokens": result.output_tokens,
+                }
+            )
+            return result
+
+    async def _run(
+        self,
+        task: str,
+        prompt_id: str,
+        variables: dict[str, Any],
+        output_model: type[T],
+        *,
+        provider: str | None = None,
+    ) -> GatewayResult[T]:
         try:
             rendered = load_prompt(prompt_id, self._prompts_dir).render(variables)
         except PromptError as exc:
@@ -305,6 +333,40 @@ class Gateway:
         the schema-checked answer is a separate ``run`` call. Whether the tools asked for exist, and
         whether their arguments are valid, is for the caller to check.
         """
+        with tracing.span(
+            f"llm.{task}.step",
+            inputs={
+                "prompt_id": prompt_id,
+                "variables": variables,
+                "tools": [t.name for t in tools],
+            },
+            metadata={"task": task, "prompt_id": prompt_id},
+        ) as traced:
+            result = await self._step(
+                task, prompt_id, variables, tools, history=history, provider=provider
+            )
+            traced.end(
+                outputs={
+                    "text": result.text,
+                    "tools_called": [c.name for c in result.tool_calls],
+                    "provider": result.provider,
+                    "model": result.model,
+                    "input_tokens": result.input_tokens,
+                    "output_tokens": result.output_tokens,
+                }
+            )
+            return result
+
+    async def _step(
+        self,
+        task: str,
+        prompt_id: str,
+        variables: dict[str, Any],
+        tools: Sequence[ToolSpec],
+        *,
+        history: Sequence[Message] = (),
+        provider: str | None = None,
+    ) -> StepResult:
         try:
             rendered = load_prompt(prompt_id, self._prompts_dir).render(variables)
         except PromptError as exc:

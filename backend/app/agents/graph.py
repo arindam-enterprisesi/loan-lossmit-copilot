@@ -469,6 +469,10 @@ async def run_graph(
     config: RunnableConfig = {
         "configurable": {"thread_id": str(ctx.run.id)},
         "max_concurrency": ctx.config.graph.research_concurrency,
+        # For LangSmith (ignored while tracing is off): IDs and names only, never case text.
+        "run_name": f"agents.{ctx.run.feature}",
+        "tags": ["mortgage"],
+        "metadata": {"case_id": str(ctx.run.case_id), "run_id": str(ctx.run.id)},
     }
     graph_input: GraphState | None
     if resume:

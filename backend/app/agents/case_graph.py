@@ -270,7 +270,13 @@ async def run_case_graph(ctx: CaseContext) -> PassOutcome:
     """Run the pass on its thread until it pauses or ends. A thread stopped at the pause is
     resumed; one stopped anywhere else carries on from its last checkpoint (a worker that
     stopped, a job delivered again); a new thread starts at the top."""
-    config: RunnableConfig = {"configurable": {"thread_id": str(ctx.pass_id)}}
+    config: RunnableConfig = {
+        "configurable": {"thread_id": str(ctx.pass_id)},
+        # For LangSmith (ignored while tracing is off): IDs and names only, never case text.
+        "run_name": "agents.lm_case_pipeline",
+        "tags": ["mortgage"],
+        "metadata": {"case_id": str(ctx.case_id), "pass_id": str(ctx.pass_id)},
+    }
     async with ctx.deps.factory() as session:
         graph = build_case_graph(PgCheckpointSaver(session, ctx.lock, commit=True))
         snapshot = await graph.aget_state(config)

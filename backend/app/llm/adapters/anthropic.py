@@ -24,6 +24,7 @@ from typing import Any
 import anthropic
 from anthropic import AsyncAnthropic, AsyncAnthropicBedrock, transform_schema
 
+from app.llm import tracing
 from app.llm.types import AdapterRequest, AdapterResponse, Message, ProviderCallError, ToolCall
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -69,7 +70,8 @@ class AnthropicAdapter:
 
     def _get_client(self) -> Any:
         if self._client is None:
-            self._client = self._create_client()
+            # Traced when LANGSMITH_TRACING is on; the client itself when it is off.
+            self._client = tracing.wrap_client(self._create_client())
         return self._client
 
     def build_params(self, request: AdapterRequest) -> dict[str, Any]:

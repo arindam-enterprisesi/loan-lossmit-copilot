@@ -29,6 +29,7 @@ from app.api.routers import (
     underwriting,
 )
 from app.db.tenant import log_rls_status
+from app.llm.tracing import configure_tracing
 from app.rag import meaning
 from app.services.queue import close_queue
 from app.services.sap_sync.connection import log_startup_check
@@ -58,6 +59,7 @@ def install_cors(app: FastAPI, origins: list[str]) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    configure_tracing()  # LangSmith, when LANGSMITH_TRACING is on; before any model call
     await log_startup_check()  # one console line: is the SAP replica connected? (never fatal)
     await log_rls_status()  # and one: is tenant isolation really in force? (never fatal)
     meaning.enable_meaning_search()  # prepares in the background when retrieval is hybrid

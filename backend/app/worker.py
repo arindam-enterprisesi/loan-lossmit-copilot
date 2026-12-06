@@ -14,6 +14,7 @@ from arq.connections import RedisSettings
 
 from app.agents.jobs import run_agents_job, run_draft_job, run_pipeline_job_lm
 from app.db.session import get_sessionmaker
+from app.llm.tracing import configure_tracing
 from app.rag import meaning
 from app.services.asset_runs import run_asset_job
 from app.services.classification import get_classifier
@@ -36,6 +37,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     # `AWS_PROFILE=` copied from .env.example is blank, which the AWS SDK reads as a profile named
     # "". Remove blank AWS_* variables before any client (S3, or Bedrock in app.llm) is created.
     drop_blank_aws_env()
+    configure_tracing()  # LangSmith, when LANGSMITH_TRACING is on; before any model call
     meaning.enable_meaning_search()  # prepares in the background when retrieval is hybrid
     settings = get_settings()
     logger.info(
