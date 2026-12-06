@@ -297,7 +297,7 @@ describe("what a person sends", () => {
 });
 
 describe("what the pipeline adds to the recommendation", () => {
-  const signed = { id: "s1", report_version: 1, signed_by: SAMPLE_USER_ID, role: "lm_specialist", signed_at: "2026-11-24T10:00:00Z", note: null, statement: "Records a review. Not a decision." };
+  const signed = { id: "s1", report_version: 1, signed_by: SAMPLE_USER_ID, role: "loss_mitigation", signed_at: "2026-11-24T10:00:00Z", note: null, statement: "Records a review. Not a decision." };
 
   it("says the report is out of date only when the backend does", () => {
     expect(toLmRecommendation(realAngelaRecommendation()).report_out_of_date).toBe(false);

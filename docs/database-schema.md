@@ -20,7 +20,7 @@ The copilot needs 35 tables in PostgreSQL, in five groups (plus two deferred): t
 
 | Table | Purpose | Key columns | Feature | Owner | Due |
 |---|---|---|---|---|---|
-| `users` | Demo users and roles | id, name, email, role (processor, underwriter, lm_specialist, compliance, admin) | All | Abhay | D1 |
+| `users` | Demo users and roles | id, name, email, role (code and contract: underwriter, loss_mitigation, admin; wider list here is the original design) | All | Abhay | D1 |
 | `config_versions` | Which settings version a run used | id, kind (checklist, income_method, thresholds, rule_set, llm, templates), name, version, label (illustrative, authoritative), source, content_hash, active | All | Abhay | D4 |
 | `jobs` | Background job status for the UI to poll | id, kind, case_id, document_id, status, progress, attempts, error, updated_at | All | Abhay | D1 |
 | `llm_calls` | One row per model call, no document text | id, job_id, task, prompt_id, provider, model, tokens_in, tokens_out, latency_ms, retried, success | All | Arindam (written by the gateway) | D2, not built (see open questions) |

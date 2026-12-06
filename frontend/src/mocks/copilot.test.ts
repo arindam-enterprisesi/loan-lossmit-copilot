@@ -287,7 +287,7 @@ describe("signing off", () => {
   });
 
   it("is the specialist's review for the recommendation", () => {
-    expect(signOff(lm(false), undefined, DONE).sign_off.role).toBe("lm_specialist");
+    expect(signOff(lm(false), undefined, DONE).sign_off.role).toBe("loss_mitigation");
   });
 });
 

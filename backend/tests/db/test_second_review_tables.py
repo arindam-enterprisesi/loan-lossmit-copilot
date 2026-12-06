@@ -16,11 +16,11 @@ REPORT = (
 )
 PLAIN = (
     "INSERT INTO sign_offs (report_id, case_id, report_version, signed_by, role) "
-    "VALUES (:p, :c, 1, :u, 'lm_specialist') RETURNING stage, outcome"
+    "VALUES (:p, :c, 1, :u, 'loss_mitigation') RETURNING stage, outcome"
 )
 SIGN = (
     "INSERT INTO sign_offs (report_id, case_id, report_version, signed_by, role, stage, "
-    "outcome, note) VALUES (:p, :c, 1, :u, 'lm_specialist', :s, :o, :n)"
+    "outcome, note) VALUES (:p, :c, 1, :u, 'loss_mitigation', :s, :o, :n)"
 )
 
 

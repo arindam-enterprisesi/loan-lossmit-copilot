@@ -42,7 +42,7 @@ from app.services.waterfall_status import effective_status, override_summary, re
 SIGN_OFF_STATEMENT = "Records a review. Not a decision."
 REVIEWER_FOR: dict[ReportKind, Role] = {
     ReportKind.UNDERWRITING: Role.UNDERWRITER,
-    ReportKind.LM_RECOMMENDATION: Role.LM_SPECIALIST,
+    ReportKind.LM_RECOMMENDATION: Role.LOSS_MITIGATION,
 }
 
 

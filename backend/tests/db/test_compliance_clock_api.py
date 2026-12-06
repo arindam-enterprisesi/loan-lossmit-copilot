@@ -46,7 +46,7 @@ Factory = async_sessionmaker[AsyncSession]
 
 
 def lm() -> dict[str, str]:
-    return auth_headers(Role.LM_SPECIALIST)
+    return auth_headers(Role.LOSS_MITIGATION)
 
 
 def use_settings(monkeypatch: pytest.MonkeyPatch, **rule_changes: Any) -> None:
@@ -62,7 +62,7 @@ def use_settings(monkeypatch: pytest.MonkeyPatch, **rule_changes: Any) -> None:
     monkeypatch.setattr(timing_runs, "get_timing_config", lambda: changed)
 
 
-async def clock(client: httpx.AsyncClient, role: Role = Role.LM_SPECIALIST) -> dict[str, Any]:
+async def clock(client: httpx.AsyncClient, role: Role = Role.LOSS_MITIGATION) -> dict[str, Any]:
     response = await client.get(CLOCK, headers=auth_headers(role))
     assert response.status_code == 200, response.text
     return response.json()  # type: ignore[no-any-return]
@@ -81,7 +81,7 @@ async def record(client: httpx.AsyncClient, kind: str, day: str, **body: Any) ->
 
 
 async def override(
-    client: httpx.AsyncClient, item_id: str, role: Role = Role.LM_SPECIALIST, **body: Any
+    client: httpx.AsyncClient, item_id: str, role: Role = Role.LOSS_MITIGATION, **body: Any
 ) -> httpx.Response:
     return await client.post(
         f"{CLOCK}/items/{item_id}/hold-override", headers=auth_headers(role), json=body

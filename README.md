@@ -33,8 +33,8 @@ creates four demo users, all with the password from `DEMO_PASSWORD` (default `de
 | Username | Role | Sees |
 | --- | --- | --- |
 | `underwriter` | underwriter | Pillar 1 (`underwriting`) cases, e.g. Daniel Reyes |
-| `lm_specialist` | lm_specialist | Pillar 2 (`loss_mitigation`) cases, e.g. Angela Whitfield |
-| `lm_reviewer` | lm_specialist | the same as `lm_specialist`: a second person, for second review |
+| `lm_specialist` | loss_mitigation | Pillar 2 (`loss_mitigation`) cases, e.g. Angela Whitfield |
+| `lm_reviewer` | loss_mitigation | the same as `lm_specialist`: a second person, for second review |
 | `admin` | admin | both, read only: the administrator makes no case decisions |
 
 Log in with `POST /api/v1/auth/login` (`{"username", "password"}`) and send the token as

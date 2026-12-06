@@ -64,7 +64,7 @@ describe("LoginForm", () => {
   });
 
   it("goes to the person's own pillar after signing in", async () => {
-    fetchMock.mockResolvedValue(ok("lm_specialist"));
+    fetchMock.mockResolvedValue(ok("loss_mitigation"));
     render(<LoginForm />);
     fill("lm_specialist", "pw");
     submit();

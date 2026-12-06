@@ -136,7 +136,7 @@ async def test_two_cases_with_the_same_name_do_not_share_a_party(
     other = await client.put(
         f"/api/v1/cases/{_angela()}/profile",
         json=_profile("Alex Smith"),
-        headers=auth(Role.LM_SPECIALIST),
+        headers=auth(Role.LOSS_MITIGATION),
     )
     assert other.status_code == 200, other.text
     ids = (

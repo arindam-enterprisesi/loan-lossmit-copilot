@@ -262,7 +262,7 @@ async def test_case_facts_come_from_the_case_and_name_its_documents(
     monkeypatch.setattr(lm_tools.case_events, "current_values", recorded)
     done = await run_tool(make_ctx(), "get_case_facts")
 
-    assert seen == [Role.LM_SPECIALIST]
+    assert seen == [Role.LOSS_MITIGATION]
     assert "LM-2001" in done.result.content
     assert "application received: 2026-10-14" in done.result.content
     assert "</case_facts>" not in done.result.content  # case text cannot close a tag

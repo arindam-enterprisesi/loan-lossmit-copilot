@@ -22,8 +22,8 @@ async def test_creates_the_demo_users(session: AsyncSession) -> None:
     users = (await session.execute(sa.select(User).order_by(User.username))).scalars().all()
     assert {u.username: u.role for u in users} == {
         "admin": Role.ADMIN,
-        "lm_reviewer": Role.LM_SPECIALIST,
-        "lm_specialist": Role.LM_SPECIALIST,
+        "lm_reviewer": Role.LOSS_MITIGATION,
+        "lm_specialist": Role.LOSS_MITIGATION,
         "underwriter": Role.UNDERWRITER,
     }
     assert {u.role for u in users} == set(Role)

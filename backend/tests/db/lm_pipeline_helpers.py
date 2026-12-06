@@ -31,7 +31,7 @@ from tests.db.test_hardship_budget_api import DATA, StubReader, seed_documents
 
 ANGELA = case_id("Angela Whitfield — hardship")
 SPECIALIST_ID = seed_user_id("lm_specialist")
-SPECIALIST = CurrentUser(id=str(SPECIALIST_ID), name="Demo Specialist", role=Role.LM_SPECIALIST)
+SPECIALIST = CurrentUser(id=str(SPECIALIST_ID), name="Demo Specialist", role=Role.LOSS_MITIGATION)
 ALL_ITEMS = ("primary_reason", "onset", "duration", "intent")
 LM_DRAFT: dict[str, Any] = {
     "lender_view": "Foreclosure is a loss of 16,310.00 under illustrative settings.",

@@ -44,7 +44,7 @@ def url(case: uuid.UUID | str) -> str:
 
 
 async def get(
-    client: httpx.AsyncClient, case: uuid.UUID | str = ANGELA, role: Role = Role.LM_SPECIALIST
+    client: httpx.AsyncClient, case: uuid.UUID | str = ANGELA, role: Role = Role.LOSS_MITIGATION
 ) -> httpx.Response:
     return await client.get(url(case), headers=auth_headers(role))
 
@@ -323,7 +323,7 @@ async def test_the_case_of_another_pillar_is_a_404_for_the_loss_mitigation_speci
 ) -> None:
     await seed_hardship_profile(session, DANIEL)  # even a stray profile on an underwriting case
 
-    response = await get(docs_client, DANIEL, Role.LM_SPECIALIST)
+    response = await get(docs_client, DANIEL, Role.LOSS_MITIGATION)
 
     assert response.status_code == 404 and response.json()["message"] == "Case not found"
 

@@ -239,7 +239,7 @@ S3_PREFIX = "dev/test/"
 _DEMO = {username: (name, role) for username, name, role in DEMO_USERS}
 _USERNAME = {
     Role.UNDERWRITER: "underwriter",
-    Role.LM_SPECIALIST: "lm_specialist",
+    Role.LOSS_MITIGATION: "lm_specialist",
     Role.ADMIN: "admin",
 }
 

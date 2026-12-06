@@ -31,8 +31,8 @@ from tests.db.test_documents_api import upload
 
 DANIEL = case_id("Daniel Reyes — purchase")  # Pillar 1: the underwriter's
 ANGELA = case_id("Angela Whitfield — hardship")  # Pillar 2: the loss mitigation specialist's
-ANY = frozenset({Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN})
-ONLY_LM = frozenset({Role.LM_SPECIALIST})
+ANY = frozenset({Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN})
+ONLY_LM = frozenset({Role.LOSS_MITIGATION})
 ONLY_UW = frozenset({Role.UNDERWRITER})
 # One body that no schema accepts: a wrong enum, a wrong type, an empty string, an unknown key.
 NONSENSE: dict[str, Any] = {
@@ -413,7 +413,7 @@ async def test_a_role_that_may_not_act_is_a_403_and_the_admin_is_one_of_them(
 
 def hidden_pairs(endpoint: Endpoint) -> list[tuple[Role, uuid.UUID]]:
     """(role, case) pairs where the role passes the gate but the case is the other pillar's."""
-    pairs = [(Role.UNDERWRITER, ANGELA), (Role.LM_SPECIALIST, DANIEL)]
+    pairs = [(Role.UNDERWRITER, ANGELA), (Role.LOSS_MITIGATION, DANIEL)]
     return [(role, case) for role, case in pairs if role in endpoint.roles]
 
 
@@ -449,7 +449,7 @@ async def test_a_body_no_schema_accepts_is_a_422(
     client: httpx.AsyncClient, endpoint: Endpoint
 ) -> None:
     role, case = (
-        (Role.LM_SPECIALIST, ANGELA) if endpoint.roles == ONLY_LM else (Role.UNDERWRITER, DANIEL)
+        (Role.LOSS_MITIGATION, ANGELA) if endpoint.roles == ONLY_LM else (Role.UNDERWRITER, DANIEL)
     )
 
     response = await call(client, endpoint, role=role, case=case, body=NONSENSE)

@@ -48,7 +48,7 @@ from tests.db.test_hardship_budget_api import DATA, StubReader, seed_documents
 
 ANGELA = case_id("Angela Whitfield — hardship")
 SPECIALIST = CurrentUser(
-    id=str(seed_user_id("lm_specialist")), name="Demo Specialist", role=Role.LM_SPECIALIST
+    id=str(seed_user_id("lm_specialist")), name="Demo Specialist", role=Role.LOSS_MITIGATION
 )
 STAGES = tuple(PipelineStage)
 ALL_ITEMS = ("primary_reason", "onset", "duration", "intent")

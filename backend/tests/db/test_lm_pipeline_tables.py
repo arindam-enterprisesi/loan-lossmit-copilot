@@ -205,7 +205,7 @@ def test_the_migration_can_be_undone_and_redone_with_rows_present(fresh_db_url: 
     user, case, run = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     for statement in (
         "INSERT INTO users (id, username, name, role, password_hash) "
-        f"VALUES ('{user}', 'u', 'U', 'lm_specialist', 'x') RETURNING id",
+        f"VALUES ('{user}', 'u', 'U', 'loss_mitigation', 'x') RETURNING id",
         "INSERT INTO cases (id, case_ref, pillar, title, created_by) "
         f"VALUES ('{case}', 'LM-0900', 'loss_mitigation', 't', '{user}') RETURNING id",
         "INSERT INTO analysis_runs (id, case_id, feature) "

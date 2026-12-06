@@ -530,7 +530,7 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
 ### 2026-12-03: loss mitigation pipeline, ground work (feature 002)
 
 - **Seed:** a second loss mitigation user, `lm_reviewer` ("Demo Loss Mitigation Reviewer", role
-  `lm_specialist`), so a second review can be recorded by a different person. A demo stand-in: real
+  `loss_mitigation`; renamed 2026-12-06), so a second review can be recorded by a different person. A demo stand-in: real
   user management is not built.
 - **Synthetic data:** Angela Whitfield gains a pay stub for 1 to 15 September 2026, so her September
   stubs cover 30 days and her checklist leaves one missing item, the August bank statement
@@ -596,3 +596,17 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
 - **Still a stand-in:** Angela's simulated loan record, seeded as before.
 - **For Amogh:** a comment in `frontend/src/lib/copilot-real-sample.ts` still gives the old path of
   the sample files.
+
+### 2026-12-06: the role `lm_specialist` is now `loss_mitigation`
+
+- **Roles:** `underwriter` and `loss_mitigation` work cases; `admin` stays read only. The seeded
+  usernames are unchanged (`underwriter`, `lm_specialist`, `lm_reviewer`, `admin`) because the seeded
+  user IDs come from them; only the role value changed. Migration `0040` rewrites `users.role` and
+  `sign_offs.role` and their CHECK constraints. `audit_events.role` is append-only, so old rows keep
+  `lm_specialist`; the frontend labels both. Tokens issued before this are refused (401): sign in again.
+- **Settings:** `APP_ENV=production` refuses to start with a `JWT_SECRET` under 32 characters or
+  `change-me`, or the default `DEMO_PASSWORD`. The default `dev` keeps the demo values working.
+- **Still a stand-in:** the seeded demo users and the HS256 token stand in for Cognito (same claims).
+  No refresh token, logout revocation or user management.
+- **For Amogh:** `frontend/src` was edited for the rename (`lib/session.ts`, mocks, tests); the
+  demo-user buttons now carry a plain `string` username, not a `Role`.

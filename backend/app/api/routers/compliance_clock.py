@@ -31,7 +31,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/compliance-clock",
     tags=["compliance-clock"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))],
+    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -53,7 +53,7 @@ async def _item_id(
 ) -> uuid.UUID:
     """A case the caller cannot see is a 404 before the role is judged."""
     await _visible(session, user, case_id)
-    if user.role is not Role.LM_SPECIALIST:
+    if user.role is not Role.LOSS_MITIGATION:
         raise forbidden()
     try:
         return uuid.UUID(item_id)

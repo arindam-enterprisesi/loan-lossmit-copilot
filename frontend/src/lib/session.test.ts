@@ -28,7 +28,7 @@ describe("parseSessionUser", () => {
 describe("what each role can see", () => {
   it("an underwriter sees Loan Processing only, a specialist Loss Mitigation only, an administrator both", () => {
     expect(pillarsFor("underwriter")).toEqual(["underwriting"]);
-    expect(pillarsFor("lm_specialist")).toEqual(["loss_mitigation"]);
+    expect(pillarsFor("loss_mitigation")).toEqual(["loss_mitigation"]);
     expect(pillarsFor("admin")).toEqual(["underwriting", "loss_mitigation"]);
   });
 
@@ -40,7 +40,7 @@ describe("what each role can see", () => {
 
   it("lands each role in its own pillar after signing in", () => {
     expect(homePathFor("underwriter")).toBe("/underwriting");
-    expect(homePathFor("lm_specialist")).toBe("/loss-mitigation");
+    expect(homePathFor("loss_mitigation")).toBe("/loss-mitigation");
     expect(homePathFor("admin")).toBe("/underwriting");
   });
 });

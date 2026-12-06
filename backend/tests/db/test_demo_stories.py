@@ -287,7 +287,7 @@ async def test_angelas_story_from_upload_to_sign_off(
     s3_storage: Storage,
     rendered: Rendered,
 ) -> None:
-    angela = await sign_in(docs_client, Role.LM_SPECIALIST)
+    angela = await sign_in(docs_client, Role.LOSS_MITIGATION)
     ctx: dict[str, Any] = {
         "session_factory": session_factory,
         "labeller": FakeLabeller(),
@@ -429,7 +429,7 @@ async def test_the_two_stories_never_cross_pillars(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     daniel = await sign_in(docs_client, Role.UNDERWRITER)
-    angela = await sign_in(docs_client, Role.LM_SPECIALIST)
+    angela = await sign_in(docs_client, Role.LOSS_MITIGATION)
 
     for path in ("/income-analysis/latest", "/credit-analysis/latest", "/audit"):
         assert (await angela.get(f"/cases/{DANIEL}{path}")).status_code == 404, path

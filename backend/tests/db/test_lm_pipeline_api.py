@@ -42,7 +42,7 @@ Factory = async_sessionmaker[AsyncSession]
 
 
 def lm() -> dict[str, str]:
-    return auth_headers(Role.LM_SPECIALIST)
+    return auth_headers(Role.LOSS_MITIGATION)
 
 
 async def get(client: httpx.AsyncClient, path: str = PIPELINE, **params: Any) -> dict[str, Any]:

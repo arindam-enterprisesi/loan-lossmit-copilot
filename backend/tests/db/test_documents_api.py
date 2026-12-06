@@ -223,7 +223,7 @@ async def test_pngs_and_jpegs_are_accepted(
     docs_client: httpx.AsyncClient, rendered: Rendered
 ) -> None:
     jpeg = rendered.read("broken/scan_mortgage_statement.jpg")
-    response = await upload(docs_client, ANGELA, [("scan.jpg", jpeg)], role=Role.LM_SPECIALIST)
+    response = await upload(docs_client, ANGELA, [("scan.jpg", jpeg)], role=Role.LOSS_MITIGATION)
     assert response.status_code == 202
     [key] = s3_keys()
     assert s3_object(key)["content_type"] == "image/jpeg" and s3_object(key)["body"] == jpeg
@@ -344,16 +344,16 @@ async def test_a_case_in_another_pillar_looks_like_a_case_that_does_not_exist(
     docs_client: httpx.AsyncClient, session: AsyncSession, rendered: Rendered
 ) -> None:
     hidden = await upload(
-        docs_client, DANIEL, [("a.pdf", rendered.read(STUB))], role=Role.LM_SPECIALIST
+        docs_client, DANIEL, [("a.pdf", rendered.read(STUB))], role=Role.LOSS_MITIGATION
     )
     missing = await upload(
-        docs_client, uuid.uuid4(), [("a.pdf", rendered.read(STUB))], role=Role.LM_SPECIALIST
+        docs_client, uuid.uuid4(), [("a.pdf", rendered.read(STUB))], role=Role.LOSS_MITIGATION
     )
     assert hidden.status_code == missing.status_code == 404
     assert hidden.json() == missing.json()
     assert s3_keys() == [] and (await counts(session))["documents"] == 0
     listed = await docs_client.get(
-        f"/api/v1/cases/{DANIEL}/documents", headers=auth_headers(Role.LM_SPECIALIST)
+        f"/api/v1/cases/{DANIEL}/documents", headers=auth_headers(Role.LOSS_MITIGATION)
     )
     assert listed.status_code == 404
 
@@ -362,7 +362,7 @@ async def test_a_case_in_another_pillar_looks_like_a_case_that_does_not_exist(
     ("role", "case"),
     [
         (Role.UNDERWRITER, DANIEL),
-        (Role.LM_SPECIALIST, ANGELA),
+        (Role.LOSS_MITIGATION, ANGELA),
         (Role.ADMIN, DANIEL),
         (Role.ADMIN, ANGELA),
     ],
@@ -519,7 +519,7 @@ async def test_the_same_file_in_another_case_is_not_a_duplicate(
 ) -> None:
     data = rendered.read(STUB)
     await upload(docs_client, DANIEL, [("a.pdf", data)])
-    other = await upload(docs_client, ANGELA, [("a.pdf", data)], role=Role.LM_SPECIALIST)
+    other = await upload(docs_client, ANGELA, [("a.pdf", data)], role=Role.LOSS_MITIGATION)
     assert other.json()["documents"][0]["flags"] == []
 
 
@@ -572,10 +572,10 @@ async def test_the_list_only_shows_that_cases_documents(
 ) -> None:
     await upload(docs_client, DANIEL, [("daniel.pdf", rendered.read(STUB))])
     await upload(
-        docs_client, ANGELA, [("angela.pdf", rendered.read(AUGUST))], role=Role.LM_SPECIALIST
+        docs_client, ANGELA, [("angela.pdf", rendered.read(AUGUST))], role=Role.LOSS_MITIGATION
     )
     response = await docs_client.get(
-        f"/api/v1/cases/{ANGELA}/documents", headers=auth_headers(Role.LM_SPECIALIST)
+        f"/api/v1/cases/{ANGELA}/documents", headers=auth_headers(Role.LOSS_MITIGATION)
     )
     assert [i["file_name"] for i in response.json()["items"]] == ["angela.pdf"]
 

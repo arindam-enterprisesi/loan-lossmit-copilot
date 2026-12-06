@@ -123,7 +123,7 @@ describe("settings helpers", () => {
     expect(canSeeSettings("admin")).toBe(true);
     expect(canSeeSettings(null)).toBe(true);
     expect(canSeeSettings("underwriter")).toBe(false);
-    expect(canSeeSettings("lm_specialist")).toBe(false);
+    expect(canSeeSettings("loss_mitigation")).toBe(false);
     expect(canSeeSettings("none")).toBe(false);
   });
 

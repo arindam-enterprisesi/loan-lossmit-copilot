@@ -151,7 +151,7 @@ async def test_a_run_on_another_case_is_not_blocked(
 ) -> None:
     await seed_loan_record(session, ANGELA, ANGELA_LOAN)
     daniel = await start(client)
-    angela = await start(client, f"/api/v1/cases/{ANGELA}/lm-recommendation", Role.LM_SPECIALIST)
+    angela = await start(client, f"/api/v1/cases/{ANGELA}/lm-recommendation", Role.LOSS_MITIGATION)
 
     assert daniel != angela
 

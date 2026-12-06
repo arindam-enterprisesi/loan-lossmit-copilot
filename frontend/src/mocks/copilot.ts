@@ -389,7 +389,7 @@ export function signOff(run: CopilotRun, note: string | undefined, now: number):
     id: `so-${run.signOffs.length + 1}`,
     report_version: run.reportVersion,
     signed_by: REVIEWER,
-    role: run.kind === "underwriting" ? "underwriter" : "lm_specialist",
+    role: run.kind === "underwriting" ? "underwriter" : "loss_mitigation",
     signed_at: iso(now),
     note: trimmed || null,
     statement: SIGN_OFF_STATEMENT,

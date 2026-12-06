@@ -410,7 +410,7 @@ async def _record_action(
     step: TimingStep | None = None,
     draft_type: DraftType | None = None,
 ) -> None:
-    if user.role is not Role.LM_SPECIALIST:
+    if user.role is not Role.LOSS_MITIGATION:
         raise TimingError("forbidden")
     stored = await session.get(TimingItem, item_id)
     if stored is None or stored.case_id != case_id:

@@ -4,7 +4,7 @@ Design input for the PRs to `contracts/openapi.yaml`. Each phase's contract PR i
 code and the frontend that use it. All paths are under `/api/v1`.
 
 Access for every path: readers see only cases of their pillar (an underwriter gets 404);
-actions need `lm_specialist`; an administrator gets 403 on actions.
+actions need the `loss_mitigation` role; an administrator gets 403 on actions.
 
 ## Phase 1: pipeline
 

@@ -50,8 +50,8 @@ router = APIRouter(prefix="/cases/{case_id}/lm-recommendation", tags=["lm-recomm
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]
-Reader = Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))
-Reviewer = Depends(require_roles(Role.LM_SPECIALIST))
+Reader = Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))
+Reviewer = Depends(require_roles(Role.LOSS_MITIGATION))
 Queue = Annotated[JobQueue, Depends(get_queue)]
 
 
@@ -168,7 +168,7 @@ async def add_annotation(
     await _visible(
         session, user, case_id
     )  # a case the caller cannot see is a 404, whatever the role
-    if user.role is not Role.LM_SPECIALIST:
+    if user.role is not Role.LOSS_MITIGATION:
         raise forbidden()
     await require_may_change(session, case_id, user)
     try:

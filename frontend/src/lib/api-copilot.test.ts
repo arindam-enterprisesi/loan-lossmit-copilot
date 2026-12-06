@@ -166,7 +166,7 @@ describe("the loss mitigation recommendation, real mode", () => {
   });
 
   it("re-runs one agent and signs off on the recommendation's own paths", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => reply(201, { sign_off: { id: "s", report_version: 1, signed_by: "u", role: "lm_specialist", signed_at: "2026-11-24T10:00:00Z", note: null, statement: "Records a review. Not a decision." }, report_status: "signed_off", pending_conditions: 0 }));
+    const fetchMock = vi.fn().mockImplementation(async () => reply(201, { sign_off: { id: "s", report_version: 1, signed_by: "u", role: "loss_mitigation", signed_at: "2026-11-24T10:00:00Z", note: null, statement: "Records a review. Not a decision." }, report_status: "signed_off", pending_conditions: 0 }));
     vi.stubGlobal("fetch", fetchMock);
     const { rerunLmAgent, signOffLm } = await loadApi("false");
     await rerunLmAgent("c2", "writer");

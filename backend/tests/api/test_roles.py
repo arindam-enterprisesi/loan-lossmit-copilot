@@ -27,8 +27,8 @@ USERS = {
 # path -> roles allowed there
 ROUTES = {
     "/underwriting/ping": {Role.UNDERWRITER},
-    "/loss-mitigation/ping": {Role.LM_SPECIALIST},
-    "/shared/ping": {Role.UNDERWRITER, Role.LM_SPECIALIST},
+    "/loss-mitigation/ping": {Role.LOSS_MITIGATION},
+    "/shared/ping": {Role.UNDERWRITER, Role.LOSS_MITIGATION},
     "/admin/ping": {Role.ADMIN},
 }
 
@@ -47,8 +47,8 @@ def _app() -> FastAPI:
     app = FastAPI()
     register_error_handlers(app)
     app.include_router(_router("/underwriting", Role.UNDERWRITER))
-    app.include_router(_router("/loss-mitigation", Role.LM_SPECIALIST))
-    app.include_router(_router("/shared", Role.UNDERWRITER, Role.LM_SPECIALIST))
+    app.include_router(_router("/loss-mitigation", Role.LOSS_MITIGATION))
+    app.include_router(_router("/shared", Role.UNDERWRITER, Role.LOSS_MITIGATION))
     app.include_router(_router("/admin", Role.ADMIN))
 
     @app.get("/me")
@@ -91,11 +91,11 @@ async def test_admin_is_not_implicitly_allowed(client: httpx.AsyncClient) -> Non
 
 
 async def test_current_user_comes_from_the_token(client: httpx.AsyncClient) -> None:
-    response = await client.get("/me", headers=_bearer(USERS[Role.LM_SPECIALIST]))
+    response = await client.get("/me", headers=_bearer(USERS[Role.LOSS_MITIGATION]))
     assert response.json() == {
-        "id": "id-lm_specialist",
-        "name": "Lm_Specialist",
-        "role": "lm_specialist",
+        "id": "id-loss_mitigation",
+        "name": "Loss_Mitigation",
+        "role": "loss_mitigation",
     }
 
 

@@ -102,7 +102,7 @@ async def test_no_supporting_passage_calls_no_model(
     response = await client.post(
         "/api/v1/guidelines/ask",
         json={"question": "What are the requirements for jumbo loans?"},
-        headers=auth_headers(Role.LM_SPECIALIST),
+        headers=auth_headers(Role.LOSS_MITIGATION),
     )
     assert response.status_code == 200
     assert response.json()["status"] == "no_support"
@@ -129,7 +129,7 @@ async def test_case_aware_question_sends_the_case_facts(
             "source_set": "regulation_x",
             "case_id": str(ANGELA),
         },
-        headers=auth_headers(Role.LM_SPECIALIST),
+        headers=auth_headers(Role.LOSS_MITIGATION),
     )
     assert response.status_code == 200, response.text
     answer = response.json()
@@ -145,7 +145,7 @@ async def test_a_case_the_role_may_not_see_is_a_404(
     response = await client.post(
         "/api/v1/guidelines/ask",
         json={"question": "How is overtime income evaluated?", "case_id": str(DANIEL)},
-        headers=auth_headers(Role.LM_SPECIALIST),
+        headers=auth_headers(Role.LOSS_MITIGATION),
     )
     assert response.status_code == 404
     assert response.json()["message"] == "Case not found"

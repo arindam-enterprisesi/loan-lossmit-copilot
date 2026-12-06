@@ -384,7 +384,7 @@ async def run_lm_agents(
             session, run.case_id, view.options, hardship.profile if hardship else None
         ),
     )
-    case_facts = await facts_for_case(session, Role.LM_SPECIALIST, run.case_id)
+    case_facts = await facts_for_case(session, Role.LOSS_MITIGATION, run.case_id)
     dossier_text = dossier.render()
     case = f"{dossier.case_ref}: {dossier.borrower}"
     statuses = {o.option.value: o.status.value for o in view.options}

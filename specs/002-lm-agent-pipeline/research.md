@@ -290,7 +290,7 @@ rules golden figures must not move.
 
 ## R19. Second demo specialist
 
-**Decision**: add `lm_reviewer` ("Demo Loss Mitigation Reviewer", role `lm_specialist`) to the seed,
+**Decision**: add `lm_reviewer` ("Demo Loss Mitigation Reviewer", role `loss_mitigation`) to the seed,
 with the same demo password handling, and a build-log entry.
 
 ## R20. Dependencies and versions

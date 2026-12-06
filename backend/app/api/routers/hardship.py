@@ -51,9 +51,9 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/hardship-assessment",
     tags=["hardship"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))],
+    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
 )
-Reviewer = Depends(require_roles(Role.LM_SPECIALIST))
+Reviewer = Depends(require_roles(Role.LOSS_MITIGATION))
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]

@@ -80,7 +80,7 @@ async def _case(
 
 
 def _user(user_id: uuid.UUID) -> CurrentUser:
-    return CurrentUser(id=str(user_id), name="Test User", role=Role.LM_SPECIALIST)
+    return CurrentUser(id=str(user_id), name="Test User", role=Role.LOSS_MITIGATION)
 
 
 async def test_a_record_is_built_with_its_figures_provenance_and_working(
@@ -162,7 +162,7 @@ async def test_a_refresh_keeps_the_old_values_in_the_audit_event_and_counts_the_
     )[0]
     assert event.before["unpaid_balance"] == "300000.00"  # the earlier value is kept (rule 6)
     assert event.after["unpaid_balance"] == "299728.80"
-    assert event.role == "lm_specialist"
+    assert event.role == "loss_mitigation"
 
 
 async def test_a_system_run_is_audited_as_the_system(

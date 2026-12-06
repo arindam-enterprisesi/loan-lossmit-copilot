@@ -111,7 +111,7 @@ async def test_the_pipeline_runs_from_start_to_drafts_with_a_real_model(
     # Not the ``docs_client`` fixture: its in-memory S3 replaces the AWS keys the models need.
     app.dependency_overrides[get_queue] = lambda: fake_queue
     gateway = Gateway(default_adapters(), load_llm_config())
-    lm = auth_headers(Role.LM_SPECIALIST)
+    lm = auth_headers(Role.LOSS_MITIGATION)
     await angela_case(session)
     await as_the_reader_leaves_them(session)
 

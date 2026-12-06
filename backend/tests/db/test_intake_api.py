@@ -36,10 +36,10 @@ Factory = async_sessionmaker[AsyncSession]
 
 
 def lm() -> dict[str, str]:
-    return auth_headers(Role.LM_SPECIALIST)
+    return auth_headers(Role.LOSS_MITIGATION)
 
 
-async def read(client: httpx.AsyncClient, role: Role = Role.LM_SPECIALIST) -> dict[str, Any]:
+async def read(client: httpx.AsyncClient, role: Role = Role.LOSS_MITIGATION) -> dict[str, Any]:
     response = await client.get(INTAKE, headers=auth_headers(role))
     assert response.status_code == 200, response.text
     return response.json()  # type: ignore[no-any-return]

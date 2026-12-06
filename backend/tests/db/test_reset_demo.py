@@ -122,8 +122,8 @@ def test_a_reset_leaves_users_cases_profiles_and_the_loan_record_and_no_results(
     after = state(fresh_db_url)
     assert [(u.username, u.role) for u in after["users"]] == [
         ("admin", "admin"),
-        ("lm_reviewer", "lm_specialist"),
-        ("lm_specialist", "lm_specialist"),
+        ("lm_reviewer", "loss_mitigation"),
+        ("lm_specialist", "loss_mitigation"),
         ("underwriter", "underwriter"),
     ]
     angela, daniel = after["cases"]

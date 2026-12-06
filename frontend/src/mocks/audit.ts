@@ -59,10 +59,10 @@ const DANIEL_SEED: Seed[] = [
 ];
 
 const ANGELA_SEED: Seed[] = [
-  person(ANGELA_CASE_ID, "lm_specialist", "2026-11-09T09:00:00Z", { action: "case.created", entity_type: "case", entity_id: ANGELA_CASE_ID }),
-  person(ANGELA_CASE_ID, "lm_specialist", "2026-11-09T09:10:00Z", { action: "document.uploaded", entity_type: "document", entity_id: "d2000000-0000-4000-8000-000000000004", after: { file_name: "hardship-letter.pdf" } }),
+  person(ANGELA_CASE_ID, "loss_mitigation", "2026-11-09T09:00:00Z", { action: "case.created", entity_type: "case", entity_id: ANGELA_CASE_ID }),
+  person(ANGELA_CASE_ID, "loss_mitigation", "2026-11-09T09:10:00Z", { action: "document.uploaded", entity_type: "document", entity_id: "d2000000-0000-4000-8000-000000000004", after: { file_name: "hardship-letter.pdf" } }),
   system(ANGELA_CASE_ID, "2026-11-09T09:11:00Z", { action: "document.classified", entity_type: "document", entity_id: "d2000000-0000-4000-8000-000000000004", after: { doc_type: "hardship_letter" } }),
-  person(ANGELA_CASE_ID, "lm_specialist", "2026-11-09T09:20:00Z", { action: "hardship.reading_requested", entity_type: "analysis_run" }),
+  person(ANGELA_CASE_ID, "loss_mitigation", "2026-11-09T09:20:00Z", { action: "hardship.reading_requested", entity_type: "analysis_run" }),
   system(ANGELA_CASE_ID, "2026-11-09T09:21:00Z", { action: "hardship.profile_stored", entity_type: "hardship_profile" }),
 ];
 

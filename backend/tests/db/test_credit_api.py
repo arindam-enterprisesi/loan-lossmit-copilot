@@ -389,9 +389,9 @@ async def test_the_admin_reads_it_and_the_specialist_cannot_see_a_pillar_1_case(
 
     assert (await docs_client.get(f"{BASE}/latest", headers=headers(Role.ADMIN))).status_code == 200
     assert (
-        await docs_client.get(f"{BASE}/latest", headers=headers(Role.LM_SPECIALIST))
+        await docs_client.get(f"{BASE}/latest", headers=headers(Role.LOSS_MITIGATION))
     ).status_code == 404
-    assert (await start(docs_client, Role.LM_SPECIALIST)).status_code == 404
+    assert (await start(docs_client, Role.LOSS_MITIGATION)).status_code == 404
 
 
 async def test_no_token_is_a_401_a_bad_case_is_a_404_and_nothing_run_is_a_404(

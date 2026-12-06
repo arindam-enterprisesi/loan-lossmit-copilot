@@ -43,7 +43,7 @@ router = APIRouter(prefix="/cases/{case_id}/underwriting-report", tags=["underwr
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]
-Reader = Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))
+Reader = Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))
 Reviewer = Depends(require_roles(Role.UNDERWRITER))
 Queue = Annotated[JobQueue, Depends(get_queue)]
 

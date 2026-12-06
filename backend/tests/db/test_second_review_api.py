@@ -92,11 +92,11 @@ ALLOWED = {
 
 
 def lm() -> dict[str, str]:
-    return auth_headers(Role.LM_SPECIALIST)
+    return auth_headers(Role.LOSS_MITIGATION)
 
 
 def other() -> dict[str, str]:
-    user = CurrentUser(id=str(REVIEWER_ID), name="Demo Reviewer", role=Role.LM_SPECIALIST)
+    user = CurrentUser(id=str(REVIEWER_ID), name="Demo Reviewer", role=Role.LOSS_MITIGATION)
     return {"Authorization": f"Bearer {create_access_token(user)}"}
 
 
@@ -321,7 +321,7 @@ async def test_only_the_status_update_waits_for_the_second_review(
 
 def lm_writes() -> list[Endpoint]:
     return [
-        e for e in ENDPOINTS if e.method != "GET" and e.is_case and Role.LM_SPECIALIST in e.roles
+        e for e in ENDPOINTS if e.method != "GET" and e.is_case and Role.LOSS_MITIGATION in e.roles
     ]
 
 

@@ -20,7 +20,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/jobs",
     tags=["jobs"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))],
+    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]

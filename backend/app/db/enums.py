@@ -12,7 +12,7 @@ from enum import StrEnum
 
 class Role(StrEnum):
     UNDERWRITER = "underwriter"  # covers the loan processor or underwriter role
-    LM_SPECIALIST = "lm_specialist"
+    LOSS_MITIGATION = "loss_mitigation"
     ADMIN = "admin"
 
 

@@ -149,7 +149,7 @@ class SignOff(Base):
     __table_args__ = (
         sa.CheckConstraint("report_version >= 1", name="report_version_positive"),
         sa.CheckConstraint(
-            "role IN ('underwriter', 'lm_specialist', 'admin')", name="role_is_a_role"
+            "role IN ('underwriter', 'loss_mitigation', 'admin')", name="role_is_a_role"
         ),
         sa.CheckConstraint(
             "outcome <> 'returned' OR (stage = 'second' AND btrim(coalesce(note, '')) <> '')",

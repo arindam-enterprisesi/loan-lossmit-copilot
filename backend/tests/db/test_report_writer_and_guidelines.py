@@ -89,7 +89,7 @@ async def test_an_unknown_passage_is_a_404_and_a_token_is_needed(client: httpx.A
     assert (await client.get("/api/v1/guidelines/passages/x")).status_code == 401
 
 
-@pytest.mark.parametrize("role", [Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN])
+@pytest.mark.parametrize("role", [Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN])
 async def test_every_role_may_read_the_guidelines(client: httpx.AsyncClient, role: Role) -> None:
     for path in ("sources", "passages/reg-x-1024-41.b"):
         assert (
@@ -360,7 +360,8 @@ async def test_a_waterfall_report_the_graph_adds_later_is_read_with_the_waterfal
 
     view = (
         await client.get(
-            f"/api/v1/cases/{ANGELA}/lm-recommendation/latest", headers=headers(Role.LM_SPECIALIST)
+            f"/api/v1/cases/{ANGELA}/lm-recommendation/latest",
+            headers=headers(Role.LOSS_MITIGATION),
         )
     ).json()
     assert view["report"]["report"]["version"] == 2

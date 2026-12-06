@@ -24,7 +24,7 @@ from app.services.security import CurrentUser
 
 ROLE_PILLARS: dict[Role, frozenset[Pillar]] = {
     Role.UNDERWRITER: frozenset({Pillar.UNDERWRITING}),
-    Role.LM_SPECIALIST: frozenset({Pillar.LOSS_MITIGATION}),
+    Role.LOSS_MITIGATION: frozenset({Pillar.LOSS_MITIGATION}),
     Role.ADMIN: frozenset({Pillar.UNDERWRITING, Pillar.LOSS_MITIGATION}),
 }
 

@@ -10,10 +10,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# HS256 needs a secret at least as long as the hash output (32 bytes).
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -21,6 +24,8 @@ class Settings(BaseSettings):
         env_file=REPO_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # A failed check must not echo the raw values (JWT_SECRET) into logs or a traceback.
+        hide_input_in_errors=True,
     )
 
     # AWS: either AWS_PROFILE or the key pair; with neither, boto3's default chain applies.
@@ -63,8 +68,11 @@ class Settings(BaseSettings):
     worker_job_timeout: int = Field(default=1800, gt=0)
     worker_max_jobs: int = Field(default=4, gt=0)
 
+    # "production" refuses to start with a weak signing secret or the demo password (see
+    # ``_production_needs_real_secrets``); "dev" (the default) keeps the demo defaults working.
+    app_env: Literal["dev", "production"] = "dev"
     jwt_secret: SecretStr = SecretStr("change-me")
-    # Password for the three seeded demo logins (synthetic demo only).
+    # Password for the seeded demo logins (synthetic demo only).
     demo_password: SecretStr = SecretStr("demo")
 
     # Browser origins allowed to call the API, comma-separated. The frontend (Next.js) runs on
@@ -83,6 +91,20 @@ class Settings(BaseSettings):
         if any(part.strip() == "*" for part in value.split(",")):
             raise ValueError("CORS_ORIGINS must list origins; a wildcard is not allowed")
         return value
+
+    @model_validator(mode="after")
+    def _production_needs_real_secrets(self) -> Settings:
+        if self.app_env != "production":
+            return self
+        problems = []
+        secret = self.jwt_secret.get_secret_value()
+        if secret == "change-me" or len(secret) < MIN_JWT_SECRET_LENGTH:
+            problems.append(f"JWT_SECRET must be set to {MIN_JWT_SECRET_LENGTH} or more characters")
+        if self.demo_password.get_secret_value() == "demo":
+            problems.append("DEMO_PASSWORD must not be the default")
+        if problems:
+            raise ValueError("APP_ENV=production: " + "; ".join(problems))
+        return self
 
     @field_validator("supabase_url", "publishable_key", mode="before")
     @classmethod

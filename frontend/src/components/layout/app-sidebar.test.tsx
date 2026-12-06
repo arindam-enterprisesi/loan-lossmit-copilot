@@ -40,7 +40,7 @@ describe("AppSidebar with someone signed in", () => {
   });
 
   it("a loss mitigation specialist has nothing to switch to either", () => {
-    render(<AppSidebar pillar="loss_mitigation" user={user("lm_specialist", "Lee Specialist")} />);
+    render(<AppSidebar pillar="loss_mitigation" user={user("loss_mitigation", "Lee Specialist")} />);
     expect(switcher()).not.toBeInTheDocument();
     expect(screen.getByText("Loss mitigation specialist")).toBeInTheDocument();
   });

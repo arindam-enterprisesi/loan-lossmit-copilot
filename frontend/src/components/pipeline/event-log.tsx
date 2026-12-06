@@ -10,7 +10,7 @@ import { formatDateTime, humanize } from "@/lib/format";
 import type { PipelineEvent } from "@/lib/pipeline-types";
 
 const PAGE = 20;
-const WHO: Record<string, string> = { lm_specialist: "Loss mitigation specialist", admin: "Administrator", worker: "System", agent: "Agent", user: "A person" };
+const WHO: Record<string, string> = { loss_mitigation: "Loss mitigation specialist", lm_specialist: "Loss mitigation specialist", admin: "Administrator", worker: "System", agent: "Agent", user: "A person" };
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : "Could not load the event log.");
 
 /**

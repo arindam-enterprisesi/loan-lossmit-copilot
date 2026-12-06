@@ -32,7 +32,7 @@ router = APIRouter(
     tags=["guidelines"],
     dependencies=[
         Depends(get_current_user),
-        Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN)),
+        Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN)),
     ],
 )
 

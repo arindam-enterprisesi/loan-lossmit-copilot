@@ -327,7 +327,7 @@ async def test_a_document_with_nothing_for_a_person_to_review_ends_reviewed(
     rendered: Rendered,
 ) -> None:
     body = await upload_files(
-        docs_client, rendered, [ANGELA_JULY], case=ANGELA, role=Role.LM_SPECIALIST
+        docs_client, rendered, [ANGELA_JULY], case=ANGELA, role=Role.LOSS_MITIGATION
     )
     [doc] = body["documents"]
     await run(body, s3_storage, session_factory)
@@ -346,7 +346,7 @@ async def test_a_type_nobody_can_read_yet_says_so(
     rendered: Rendered,
 ) -> None:
     body = await upload_files(
-        docs_client, rendered, [UTILITY_BILL], case=ANGELA, role=Role.LM_SPECIALIST
+        docs_client, rendered, [UTILITY_BILL], case=ANGELA, role=Role.LOSS_MITIGATION
     )
     [doc] = body["documents"]
     await run(body, s3_storage, session_factory)
@@ -366,7 +366,7 @@ async def test_the_hardship_letter_has_an_owner_read_from_its_own_lines(
     rendered: Rendered,
 ) -> None:
     body = await upload_files(
-        docs_client, rendered, [HARDSHIP_LETTER], case=ANGELA, role=Role.LM_SPECIALIST
+        docs_client, rendered, [HARDSHIP_LETTER], case=ANGELA, role=Role.LOSS_MITIGATION
     )
     [doc] = body["documents"]
     await run(body, s3_storage, session_factory)
@@ -731,7 +731,7 @@ async def test_a_low_certainty_value_needs_review_even_without_a_flag(
         rendered,
         ["angela_whitfield/pay_stub_2026-06-30.pdf"],
         case=ANGELA,
-        role=Role.LM_SPECIALIST,
+        role=Role.LOSS_MITIGATION,
     )
     [doc] = body["documents"]
     await run(body, s3_storage, session_factory, extractor=UnsureAboutTheEmployer())

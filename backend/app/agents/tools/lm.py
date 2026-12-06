@@ -181,7 +181,7 @@ async def get_hardship_profile(ctx: ToolContext, args: NoArgs) -> ToolOutput:
 
 async def get_case_facts(ctx: ToolContext, args: NoArgs) -> ToolOutput:
     async with ctx.lock:
-        facts = await facts_for_case(ctx.session, Role.LM_SPECIALIST, ctx.case_id)
+        facts = await facts_for_case(ctx.session, Role.LOSS_MITIGATION, ctx.case_id)
         documents = await load_case_documents(ctx.session, ctx.case_id)
         recorded = await case_events.current_values(ctx.session, ctx.case_id)
     facts = [

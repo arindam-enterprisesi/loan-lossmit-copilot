@@ -47,7 +47,7 @@ def headers(role: Role = Role.UNDERWRITER) -> dict[str, str]:
 
 
 def lm_headers() -> dict[str, str]:
-    return headers(Role.LM_SPECIALIST)
+    return headers(Role.LOSS_MITIGATION)
 
 
 async def report(client: httpx.AsyncClient) -> dict[str, Any]:
@@ -500,7 +500,10 @@ async def test_the_specialist_signs_off_the_recommendation_review(
     assert response.status_code == 201, response.text
     result = response.json()
     assert result["sign_off"]["statement"] == "Records a review. Not a decision."
-    assert (result["report_status"], result["sign_off"]["role"]) == ("signed_off", "lm_specialist")
+    assert (result["report_status"], result["sign_off"]["role"]) == (
+        "signed_off",
+        "loss_mitigation",
+    )
     assert (await waterfall(client))["report"]["sign_offs"][0]["note"].startswith("Added a note")
     again = await client.post(f"{LM}/latest/sign-off", json={}, headers=lm_headers())
     assert again.status_code == 409
@@ -527,7 +530,7 @@ async def test_only_the_underwriter_reviews_the_underwriting_report(
 ) -> None:
     condition = (await report(client))["conditions"][0]["id"]
 
-    for role in (Role.ADMIN, Role.LM_SPECIALIST):
+    for role in (Role.ADMIN, Role.LOSS_MITIGATION):
         assert (await decide(client, condition, {"decision": "accepted"}, role)).status_code == 403
         added = await client.post(
             f"{UW}/latest/conditions", json={"text": "x"}, headers=headers(role)
@@ -699,7 +702,7 @@ ANNOTATIONS = f"{LM}/latest/annotations"
 
 
 async def annotate(
-    client: httpx.AsyncClient, section: str, text: str, role: Role = Role.LM_SPECIALIST
+    client: httpx.AsyncClient, section: str, text: str, role: Role = Role.LOSS_MITIGATION
 ) -> httpx.Response:
     return await client.post(
         f"{LM}/latest/annotations", json={"section": section, "text": text}, headers=headers(role)

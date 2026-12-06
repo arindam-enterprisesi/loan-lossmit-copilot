@@ -1416,7 +1416,7 @@ export interface components {
          * @description underwriter covers the loan processor or underwriter role.
          * @enum {string}
          */
-        Role: "underwriter" | "lm_specialist" | "admin";
+        Role: "underwriter" | "loss_mitigation" | "admin";
         LoginRequest: {
             username: string;
             /** Format: password */

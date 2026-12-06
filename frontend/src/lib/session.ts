@@ -13,7 +13,7 @@ import type { Pillar } from "./types";
 export const TOKEN_COOKIE = "copilot_token";
 export const USER_COOKIE = "copilot_user";
 
-export type Role = "underwriter" | "lm_specialist" | "admin";
+export type Role = "underwriter" | "loss_mitigation" | "admin";
 
 export interface SessionUser {
   id: string;
@@ -21,16 +21,16 @@ export interface SessionUser {
   role: Role;
 }
 
-const ROLES: Role[] = ["underwriter", "lm_specialist", "admin"];
+const ROLES: Role[] = ["underwriter", "loss_mitigation", "admin"];
 
 export const ROLE_LABEL: Record<Role, string> = {
   underwriter: "Underwriter",
-  lm_specialist: "Loss mitigation specialist",
+  loss_mitigation: "Loss mitigation specialist",
   admin: "Administrator",
 };
 
 /** The demo users the backend seeds (README). Only their names are listed: the password is never kept here. */
-export const DEMO_USERNAMES: { username: Role; label: string }[] = [
+export const DEMO_USERNAMES: { username: string; label: string }[] = [
   { username: "underwriter", label: "Underwriter" },
   { username: "lm_specialist", label: "Loss mitigation specialist" },
   { username: "admin", label: "Administrator" },
@@ -59,7 +59,7 @@ export function parseSessionUser(raw: string | null | undefined): SessionUser | 
 /** The pillars this role can see. The backend hides the other pillar's cases from it as well. */
 export function pillarsFor(role: Role): Pillar[] {
   if (role === "underwriter") return ["underwriting"];
-  if (role === "lm_specialist") return ["loss_mitigation"];
+  if (role === "loss_mitigation") return ["loss_mitigation"];
   return ["underwriting", "loss_mitigation"];
 }
 

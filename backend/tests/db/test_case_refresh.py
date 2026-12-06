@@ -94,7 +94,7 @@ async def finished(session: AsyncSession, session_factory: Factory) -> Fakes:
 
 
 def headers() -> dict[str, str]:
-    return auth_headers(Role.LM_SPECIALIST)
+    return auth_headers(Role.LOSS_MITIGATION)
 
 
 async def latest(client: httpx.AsyncClient) -> dict[str, Any]:

@@ -55,7 +55,7 @@ async def seeded(session: AsyncSession) -> None:
     await seed(session, "demo-pass")
 
 
-def headers(role: Role = Role.LM_SPECIALIST) -> dict[str, str]:
+def headers(role: Role = Role.LOSS_MITIGATION) -> dict[str, str]:
     return auth_headers(role)
 
 
@@ -183,7 +183,7 @@ class BrokenLabeller:
         raise RuntimeError("PINEBROOK MORTGAGE SERVICING 1,720.00")
 
 
-async def start(client: httpx.AsyncClient, role: Role = Role.LM_SPECIALIST) -> httpx.Response:
+async def start(client: httpx.AsyncClient, role: Role = Role.LOSS_MITIGATION) -> httpx.Response:
     return await client.post(BASE, headers=headers(role))
 
 
@@ -215,7 +215,7 @@ async def read_letter(
     return accepted
 
 
-async def latest(client: httpx.AsyncClient, role: Role = Role.LM_SPECIALIST) -> dict[str, Any]:
+async def latest(client: httpx.AsyncClient, role: Role = Role.LOSS_MITIGATION) -> dict[str, Any]:
     response = await client.get(f"{BASE}/latest", headers=headers(role))
     assert response.status_code == 200, response.text
     return response.json()  # type: ignore[no-any-return]

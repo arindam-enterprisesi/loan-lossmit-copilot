@@ -211,7 +211,7 @@ function logAudit(caseId: string, action: string, entityType: string, note: Audi
     case_id: caseId,
     at: iso(now),
     actor_name: MOCK_ACTOR,
-    role: pillar === "loss_mitigation" ? "lm_specialist" : "underwriter",
+    role: pillar === "loss_mitigation" ? "loss_mitigation" : "underwriter",
     action,
     entity_type: entityType,
     entity_id: note.entityId ?? null,
@@ -352,7 +352,7 @@ export function startPipelineMock(caseId: string, now: number = Date.now()): Job
   const half = !noLetter && allConfirmed(caseId) ? "to_report" : "to_pause";
   const job = createJob([], now, "lm_pipeline", caseId, undefined, half === "to_pause" ? BEFORE_THE_PAUSE : AFTER_THE_PAUSE);
   state.pipelines.set(caseId, { runId: existing?.runId ?? newId("e"), jobId: job.id, half, noLetter });
-  logPipeline(caseId, pipelineEvent("lm.pipeline_requested", "lm_specialist", "lm.pipeline_requested", now));
+  logPipeline(caseId, pipelineEvent("lm.pipeline_requested", "loss_mitigation", "lm.pipeline_requested", now));
   return job;
 }
 
@@ -369,7 +369,7 @@ export function recordCaseEventMock(caseId: string, request: CaseEventRequest, n
   state.caseEvents.set(caseId, addEvent(state.caseEvents.get(caseId) ?? [], request, id, iso(now)));
   const action = request.corrects ? "lm.event_corrected" : "lm.event_recorded";
   logAudit(caseId, action, "case_event", { entityId: id, after: { kind: request.kind }, reason: request.reason ?? null }, now);
-  logPipeline(caseId, pipelineEvent(action, "lm_specialist", `${action}: kind ${request.kind}`, now));
+  logPipeline(caseId, pipelineEvent(action, "loss_mitigation", `${action}: kind ${request.kind}`, now));
   return getIntakeMock(caseId);
 }
 
@@ -384,7 +384,7 @@ function recordTiming(caseId: string, itemId: string, reason: string, now: numbe
   state.timingActions.set(caseId, [...(state.timingActions.get(caseId) ?? []), added]);
   const action = override ? "lm.timing_hold_overridden" : "lm.timing_dealt_with";
   logAudit(caseId, action, "timing_item", { entityId: itemId, reason }, now);
-  logPipeline(caseId, pipelineEvent(action, "lm_specialist", action, now));
+  logPipeline(caseId, pipelineEvent(action, "loss_mitigation", action, now));
   return getComplianceClockMock(caseId, now);
 }
 

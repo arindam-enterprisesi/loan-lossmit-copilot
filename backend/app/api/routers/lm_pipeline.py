@@ -43,7 +43,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/lm-pipeline",
     tags=["lm-pipeline"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))],
+    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -65,7 +65,7 @@ async def start_lm_pipeline(
     act and never confirms a judgement. A second start while one is queued or running is answered
     with that job."""
     await _visible(session, user, case_id)
-    if user.role is not Role.LM_SPECIALIST:
+    if user.role is not Role.LOSS_MITIGATION:
         raise forbidden()
     await require_may_change(session, case_id, user)
     try:
