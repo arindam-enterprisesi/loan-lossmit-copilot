@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.demo.servicing import seed_servicing_accounts
 from app.db.enums import Pillar, Role
 from app.db.models import Case, User
 from app.db.session import get_engine, get_sessionmaker
@@ -110,6 +111,7 @@ async def _main() -> None:
         async with get_sessionmaker()() as session:
             result = await seed(session, password)
             await keep_only_admin_accounts(session)
+            await seed_servicing_accounts(session)
             await session.commit()
     finally:
         await get_engine().dispose()

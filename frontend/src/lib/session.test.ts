@@ -41,7 +41,8 @@ describe("what each role can see", () => {
   it("lands each role in its own pillar after signing in", () => {
     expect(homePathFor("underwriter")).toBe("/underwriting");
     expect(homePathFor("loss_mitigation")).toBe("/loss-mitigation");
-    expect(homePathFor("admin")).toBe("/underwriting");
+    expect(homePathFor("admin")).toBe("/");
+    expect(homePathFor("borrower")).toBe("/apply");
   });
 });
 

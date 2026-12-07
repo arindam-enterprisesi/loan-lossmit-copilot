@@ -2,6 +2,10 @@
 
 _Converted from PDF (23 pages). Source: Copilots/Specs/Document Intelligence — Functional and Design Specification (8).pdf_
 
+> **Amended 7 December 2026** (see [product-plan.md](product-plan.md)): borrowers upload their own documents through
+> a portal, and the staff assistant answers read-only questions across cases. Where the text below disagrees, this
+> note applies.
+
 <!-- page 1 -->
 Document Intelligence — Functional and
 Design Specification

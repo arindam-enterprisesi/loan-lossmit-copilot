@@ -1,7 +1,7 @@
 # Loan Processing and Mortgage Loss Mitigation Copilot Constitution
 
-A demo prototype with two pillars: loan processing and underwriting (Pillar 1) and mortgage loss
-mitigation (Pillar 2).
+A demo prototype: loan processing and underwriting (Pillar 1), mortgage loss mitigation (Pillar 2)
+and Personal Banking personal loans (Pillar 1 workflow, Barbados), with a borrower portal.
 
 ## Core Principles
 
@@ -22,7 +22,9 @@ Rationale: a statement that cannot be traced cannot be checked.
 ### III. People Make Every Decision
 
 UI text, reports and prompt output MUST NOT use the words "approve", "deny", "offer", "eligible"
-or "qualifies". A sign-off records that a person reviewed something; it is not a decision.
+or "qualifies". A sign-off records that a person reviewed something; it is not a decision. After
+sign-off a person MAY record an outcome of their own (`Proceed`, `Do not proceed` or `Refer`); the
+system MUST NOT state, suggest or predict one.
 
 Rationale: the system supports a reviewer and never replaces one.
 
@@ -101,4 +103,4 @@ or redefining a principle, MINOR for adding a principle or materially expanding 
 wording. Every plan and PR review MUST check compliance, and any exception MUST be written down with
 its reason.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-02
+**Version**: 1.1.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-07

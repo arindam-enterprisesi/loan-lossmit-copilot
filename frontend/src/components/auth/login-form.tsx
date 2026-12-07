@@ -58,7 +58,7 @@ export function LoginForm({ expired = false, next = null }: LoginFormProps) {
 
       <div className="space-y-1.5">
         <label htmlFor="username" className="text-xs font-semibold text-muted-foreground">
-          Username
+          Username or email
         </label>
         <Input
           id="username"

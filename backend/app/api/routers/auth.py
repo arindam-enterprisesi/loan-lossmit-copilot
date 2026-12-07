@@ -30,12 +30,17 @@ def _dummy_hash() -> str:
     return hash_password("not-a-real-password")
 
 
+def _username(value: str) -> str:
+    """Borrowers sign in with their email address, which is stored in lower case."""
+    return value.strip().lower() if "@" in value else value
+
+
 @router.post("/login", response_model=LoginResponse, operation_id="login")
 async def login(
     body: LoginRequest, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> LoginResponse:
     user = (
-        await session.execute(select(User).where(User.username == body.username))
+        await session.execute(select(User).where(User.username == _username(body.username)))
     ).scalar_one_or_none()
     # Always run a hash check, so an unknown username takes as long as a wrong password
     # and the two cannot be told apart. The hash is slow, so keep it off the event loop.

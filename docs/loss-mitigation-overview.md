@@ -5,6 +5,9 @@ and the investor rules and settings are illustrative: they are not any real inve
 Status is as of 3 December 2026. The functional source of truth is
 [feature-design.md](feature-design.md), sections 7 to 9.
 
+> **Amended 7 December 2026:** a borrower can now send a hardship request and documents through the portal and see
+> released letters there (nothing is emailed or posted). See [user-workflows.md](user-workflows.md) section 3.5.
+
 ## 1. What loss mitigation is
 
 A borrower has a mortgage and has fallen behind on it. If nothing changes, the loan may go to

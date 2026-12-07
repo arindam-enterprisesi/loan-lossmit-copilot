@@ -1,6 +1,11 @@
 # Lending Copilot product plan
 
-> Planning draft, 7 Dec 2026. No code, migration or contract change starts until the go-ahead "okay, let's start building".
+> **Build status, 7 Dec 2026.** Phases 1 to 6 are built; sections below were written as the plan.
+> **Not built:** the policy lab (phase 7, needs its own plan); the credit policy's clause text as citable passages
+> (each rule cites its clause number, and the memo agents do not search the policy); `party_contacts` and
+> `users.party_id` (a borrower's username is their email); expiry of revised terms (BB-22 unconfirmed); public-portal
+> hardening. **Not tried on a real model:** the memo narrative, the chat and reading the Barbados documents.
+> Answers taken on open status questions are in [state-machines.md](state-machines.md).
 
 ## Context
 

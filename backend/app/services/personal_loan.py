@@ -334,10 +334,12 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
     else:
         exposure = run.figure("unsecured_exposure", i.unsecured_balance + i.amount, "bbd",
                               f"{money(i.unsecured_balance)} + {money(i.amount)}")  # fmt: skip
-        ceiling = (net if net is not None else i.net_income) * multiple
+        monthly = net if net is not None else i.net_income
+        ceiling = monthly * multiple
         run.add("R-EXPOSURE", title, WITHIN if exposure <= ceiling else EXCEPTION,
-                f"BBD {money(exposure)} against {multiple} x net monthly income "
-                f"({money(ceiling)}).", "v0.9 s9.3", money(exposure), money(ceiling),
+                f"BBD {money(exposure)} against a limit of {money(ceiling)} "
+                f"({multiple} x net monthly income of {money(monthly)}).",
+                "v0.9 s9.3", money(exposure), money(ceiling),
                 (x_id,))  # fmt: skip
     return instalment, total
 

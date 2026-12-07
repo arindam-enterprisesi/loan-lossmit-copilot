@@ -23,6 +23,7 @@ class Permission(StrEnum):
     STAFF = "staff.access"
     UNDERWRITING_REVIEW = "underwriting.review"
     LOSS_MITIGATION_ACT = "loss_mitigation.act"
+    BORROWER_APPLY = "borrower.apply"
 
 
 class Pillar(StrEnum):

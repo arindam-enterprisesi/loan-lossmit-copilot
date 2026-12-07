@@ -66,10 +66,11 @@ export function pillarsFor(role: Role): Pillar[] {
 
 export const canSeePillar = (user: SessionUser, pillar: Pillar): boolean => pillarsFor(user.role).includes(pillar);
 
-/** Where a person lands after signing in: the first pillar they can see. */
+/** Where a person lands after signing in. */
 export function homePathFor(role: Role): string {
   if (role === "borrower") return "/apply";
-  return pillarsFor(role)[0] === "loss_mitigation" ? "/loss-mitigation" : "/underwriting";
+  if (role === "admin") return "/"; // the dashboard across every copilot
+  return role === "loss_mitigation" ? "/loss-mitigation" : "/underwriting";
 }
 
 /**

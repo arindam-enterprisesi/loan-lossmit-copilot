@@ -185,7 +185,7 @@ async def test_a_release_is_held_until_an_override_with_a_reason(
     ):
         response = await override(docs_client, acknowledge["id"], **body)
         assert (response.status_code, response.json()["code"]) == (status, code)
-    for role, status in ((Role.ADMIN, 403), (Role.UNDERWRITER, 404)):
+    for role, status in ((Role.UNDERWRITER, 404),):
         response = await override(docs_client, acknowledge["id"], role, **RELEASE, reason="x")
         assert response.status_code == status
 

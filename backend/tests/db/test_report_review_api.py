@@ -530,7 +530,7 @@ async def test_only_the_underwriter_reviews_the_underwriting_report(
 ) -> None:
     condition = (await report(client))["conditions"][0]["id"]
 
-    for role in (Role.ADMIN, Role.LOSS_MITIGATION):
+    for role in (Role.LOSS_MITIGATION,):
         assert (await decide(client, condition, {"decision": "accepted"}, role)).status_code == 403
         added = await client.post(
             f"{UW}/latest/conditions", json={"text": "x"}, headers=headers(role)
@@ -546,7 +546,7 @@ async def test_only_the_underwriter_reviews_the_underwriting_report(
 async def test_only_the_loss_mitigation_specialist_reviews_the_recommendation(
     client: httpx.AsyncClient,
 ) -> None:
-    for role in (Role.ADMIN, Role.UNDERWRITER):
+    for role in (Role.UNDERWRITER,):
         denied = await client.put(
             f"{LM}/latest/conditions/loan_modification.intent/override",
             json={"status": "not_met", "reason": "x"},
@@ -750,7 +750,6 @@ async def test_a_note_needs_a_part_of_the_report_and_some_text(
 
 async def test_only_the_specialist_leaves_a_note(client: httpx.AsyncClient) -> None:
     assert (await annotate(client, "options", "x", Role.UNDERWRITER)).status_code == 404
-    assert (await annotate(client, "options", "x", Role.ADMIN)).status_code == 403
     assert (await waterfall(client))["annotations"] == []
 
 

@@ -21,8 +21,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.errors import ApiError, forbidden, unauthorized
-from app.db.enums import Permission
-from app.db.models import User
+from app.db.enums import CaseStatus, Permission
+from app.db.models import Case, User
 from app.db.session import get_session
 from app.services import second_review
 from app.services.auth_config import can
@@ -93,6 +93,9 @@ async def require_may_change(session: AsyncSession, case_id: uuid.UUID, user: Cu
     """409 while a second review is outstanding, for anyone but the first reviewer. Called by
     every action that can change the rule results, the report or a draft, once the caller is
     known to see the case and to hold a role that may act."""
+    status = await session.scalar(sa.select(Case.status).where(Case.id == case_id))
+    if status == CaseStatus.OUTCOME_RECORDED:
+        raise ApiError(409, "file_locked", "An outcome is recorded. Reopen the file to change it.")
     try:
         await second_review.require_may_change(session, case_id, user)
     except second_review.SecondReviewInProgressError as exc:

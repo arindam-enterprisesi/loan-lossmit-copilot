@@ -13,7 +13,9 @@ from app.api.routers import (
     asset_liability,
     audit,
     auth,
+    borrower,
     cases,
+    chat,
     completeness,
     compliance_clock,
     credit_analysis,
@@ -24,6 +26,7 @@ from app.api.routers import (
     income,
     intake,
     jobs,
+    lending,
     lm_pipeline,
     lm_recommendation,
     underwriting,
@@ -75,6 +78,10 @@ app = FastAPI(
 register_error_handlers(app)
 install_cors(app, get_settings().cors_origin_list)
 app.include_router(auth.router, prefix=API_PREFIX)
+app.include_router(borrower.public, prefix=API_PREFIX)
+app.include_router(borrower.router, prefix=API_PREFIX)
+app.include_router(lending.router, prefix=API_PREFIX)
+app.include_router(chat.router, prefix=API_PREFIX)
 app.include_router(cases.router, prefix=API_PREFIX)
 app.include_router(documents.router, prefix=API_PREFIX)
 app.include_router(jobs.router, prefix=API_PREFIX)

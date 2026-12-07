@@ -53,6 +53,17 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 | The document endpoints on main | PR #10 merged | |
 | Real or seeded data to build against | 2026-11-23 | `make reset-demo` |
 
+## Lending Copilot stand-ins (2026-12-07)
+
+| # | What is not real | Stand-in | How to swap | Status |
+|---|---|---|---|---|
+| L1 | Credit bureau report for personal loans | `backend/config/synthetic_bureau.yaml`, matched on the made-up ID number (`app/services/bureau.py`). An unknown number has no score. | Replace `bureau.lookup` with the bureau's service. | Open |
+| L2 | The servicer's loan register for hardship matching | `backend/app/db/demo/servicing.py`: two invented loans (8800412288, 8800550031). | Read the servicer's system, or the SAP copy once it carries an investor. | Open |
+| L3 | Barbados borrowers and their documents | `data/synthetic/barbados.py` (three applicants, five documents each). The rule-based reader reads their "Label: value" layout; a real model has not been tried on them. | Read them with `PIPELINE_LLM=auto` and compare. | Open |
+| L4 | Barbados policy values, rate sheet, retirement age | `backend/config/credit_policy/`, all labelled illustrative; v0.9 is a draft template made with Copilot. | CIBC supplies confirmed values. | Open |
+| L5 | Memo narrative and chat answers | Model tasks `pl_memo`, `pl_memo_critic`, `portfolio_chat`. Tested only with models off or a scripted stand-in. | Run once against Bedrock and read the answers. | Open |
+| L6 | Delivery of messages and letters | Shown in the borrower portal only. Nothing is emailed or posted, and this is not a legal notice. | A delivery service, after compliance rules on it. | Open |
+
 ## Outside the team
 
 | # | What | State |

@@ -12,3 +12,4 @@ permissions:
   staff.access: [admin, underwriter, loss_mitigation]
   underwriting.review: [admin, underwriter]
   loss_mitigation.act: [admin, loss_mitigation]
+  borrower.apply: [borrower]

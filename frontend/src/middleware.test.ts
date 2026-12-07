@@ -70,3 +70,10 @@ describe("middleware: which addresses it runs on", () => {
     }
   });
 });
+
+describe("middleware: borrower sign-up", () => {
+  it("is open to someone with no account, while the portal itself is not", () => {
+    expect(passes(middleware(at("/apply/register")))).toBe(true);
+    expect(passes(middleware(at("/apply")))).toBe(false);
+  });
+});

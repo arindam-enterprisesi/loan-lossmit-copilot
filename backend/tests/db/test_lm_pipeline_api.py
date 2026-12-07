@@ -150,7 +150,6 @@ async def test_who_may_use_the_pipeline(
             method, path.replace(str(ANGELA), str(DANIEL)), headers=lm()
         )
         assert other.status_code == 404, path
-    assert (await docs_client.post(PIPELINE, headers=admin)).status_code == 403
     assert (await docs_client.get(PIPELINE, headers=admin)).status_code == 200
     assert (await docs_client.get(EVENTS, headers=admin)).status_code == 200
     assert fake_queue.calls == []

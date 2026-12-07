@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.db.demo.loan_record import seed_loan_record
+from app.db.demo.servicing import seed_servicing_accounts
 from app.db.enums import EmploymentType, Pillar
 from app.db.seed import (
     DEMO_CASES,
@@ -291,6 +292,7 @@ async def _populate(
                     )["loan_record"]
                     await seed_loan_record(session, scenario.case_id, record)
             await keep_only_admin_accounts(session)
+            await seed_servicing_accounts(session)
             await session.commit()
         return seeded.users_created, seeded.cases_created, documents
     finally:

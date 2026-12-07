@@ -16,6 +16,7 @@ from app.agents.jobs import run_agents_job, run_draft_job, run_pipeline_job_lm
 from app.db.session import get_sessionmaker
 from app.llm.tracing import configure_tracing
 from app.rag import meaning
+from app.services import portal
 from app.services.asset_runs import run_asset_job
 from app.services.classification import get_classifier
 from app.services.credit_runs import run_credit_job
@@ -70,14 +71,12 @@ async def process_documents(
         cfg=get_document_fields(),
         min_text_chars=config.ocr.min_text_chars,
     )
+    factory = ctx.get("session_factory") or get_sessionmaker()
+    ids = [uuid.UUID(d) for d in document_ids]
     await run_pipeline_job(
-        ctx.get("session_factory") or get_sessionmaker(),
-        readers,
-        uuid.UUID(job_id),
-        [uuid.UUID(d) for d in document_ids],
-        stages=stages,
-        force_extract=force_extract,
+        factory, readers, uuid.UUID(job_id), ids, stages=stages, force_extract=force_extract
     )
+    await portal.documents_processed(factory, ids)
 
 
 async def run_income_analysis(ctx: dict[str, Any], job_id: str, run_id: str) -> None:

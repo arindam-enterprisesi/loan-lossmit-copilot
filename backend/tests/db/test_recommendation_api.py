@@ -530,15 +530,14 @@ async def test_a_queue_that_is_down_is_a_503_and_the_job_is_marked_failed(
 # --- who may do what --------------------------------------------------------------------------
 
 
-async def test_only_the_specialist_starts_the_rules_and_everyone_else_gets_403(
+async def test_the_underwriter_cannot_start_the_rules(
     docs_client: httpx.AsyncClient,
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await ready(docs_client, session, session_factory)
 
-    for role in (Role.ADMIN, Role.UNDERWRITER):
-        assert (await start(docs_client, role)).status_code == 403
+    assert (await start(docs_client, Role.UNDERWRITER)).status_code == 403
     assert await rows(session, "SELECT id FROM jobs WHERE kind = 'lm_recommendation'") == []
 
 

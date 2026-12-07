@@ -457,7 +457,7 @@ async def test_a_draft_resting_on_the_report_is_out_of_date_while_the_report_is(
 # --- who may -------------------------------------------------------------------------------------
 
 
-async def test_the_underwriter_never_sees_a_draft_and_the_administrator_only_reads(
+async def test_the_underwriter_never_sees_a_draft_and_the_administrator_does(
     docs_client: httpx.AsyncClient,
     session: AsyncSession,
     session_factory: Factory,
@@ -472,8 +472,6 @@ async def test_the_underwriter_never_sees_a_draft_and_the_administrator_only_rea
     hidden = await docs_client.post(f"{path}/review", headers=underwriter, json={"version": 1})
     assert hidden.status_code == 404
     assert (await docs_client.get(path, headers=admin)).status_code == 200
-    barred = await docs_client.post(f"{path}/release", headers=admin, json={"version": 1})
-    assert barred.status_code == 403
     nothing = await docs_client.get(f"{DRAFTS}/{uuid.uuid4()}", headers=lm())
     assert nothing.status_code == 404
 

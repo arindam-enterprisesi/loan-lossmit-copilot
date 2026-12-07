@@ -1,0 +1,43 @@
+# The borrower portal: what is asked for, and the consent wording. Illustrative demo wording,
+# not legal text. Read by app/services/portal_config.py.
+version: "2026-12-07.1"
+label: illustrative
+
+# Declared and documented income further apart than this is shown for review.
+income_difference_review: "0.10"
+
+consents:
+  - key: data_processing
+    wording: >-
+      I agree that the information and documents I give are used to assess this request.
+      This is a demonstration system and I will only use made-up information.
+  - key: credit_bureau
+    wording: >-
+      I agree that a credit bureau report about me is obtained for this request.
+
+products:
+  personal_loan:
+    label: Personal loan (Barbados)
+    currency: BBD
+    documents:
+      - {key: identity, label: National ID or passport, types: [national_id, passport]}
+      - {key: address, label: Proof of address, types: [proof_of_address]}
+      - {key: job_letter, label: Job letter, types: [job_letter]}
+      - {key: payslips, label: Recent payslips, types: [pay_stub]}
+      - {key: bank_statements, label: Bank statements, types: [bank_statement]}
+  mortgage:
+    label: Mortgage (United States)
+    currency: USD
+    documents:
+      - {key: payslips, label: Pay stubs for the last 30 days, types: [pay_stub]}
+      - {key: w2, label: W-2 forms for the last two years, types: [w2]}
+      - {key: tax_returns, label: Tax returns (Form 1040) for two years, types: [tax_return_1040]}
+      - {key: bank_statements, label: Bank statements for two months, types: [bank_statement]}
+  hardship:
+    label: Help with my mortgage payments
+    currency: USD
+    documents:
+      - {key: application, label: Signed mortgage assistance application, types: [mortgage_assistance_application]}
+      - {key: letter, label: Hardship letter, types: [hardship_letter]}
+      - {key: payslips, label: Pay stubs for the last 30 days, types: [pay_stub]}
+      - {key: bank_statements, label: Bank statements for two months, types: [bank_statement]}

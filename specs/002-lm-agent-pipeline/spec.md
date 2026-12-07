@@ -285,7 +285,8 @@ When the specialist overrode a rule condition, or no option that keeps the borro
 - Sending email, letters or any message.
 - Decisions, decision letters and any ranking or scoring of options.
 - Judging credibility, or stating whether a borrower meets a requirement or a servicer complied.
-- Borrower-facing screens and languages other than English.
+- Borrower-facing screens and languages other than English. (Borrower screens were added later, on 7 December
+  2026, outside this specification: see `docs/product-plan.md`.)
 - The underwriting pillar.
 
 ## Departures from the Feature Design (agreed by the team, see below)

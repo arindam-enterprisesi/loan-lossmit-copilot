@@ -1,19 +1,19 @@
 # Lending Copilot user workflows
 
-**Read the tags:** **[Built]** works in the code today. **[Planned]** is agreed in planning and not built yet.
+**Read the tags:** **[Built]** works in the code today. Built on 7 December 2026 unless a line says otherwise.
 All data is synthetic, every guideline and limit is illustrative, and a person records every outcome.
 
 | Workflow | Started by | Status |
 |---|---|---|
-| 1. Mortgage onboarding | Borrower | Planned (today staff upload the documents) |
-| 2. Mortgage underwriting | Admin | Built; outcome recording planned |
-| 3. Mortgage loss mitigation | Admin | Built; borrower hardship request planned |
-| 4. Personal loan onboarding | Borrower | Planned |
-| 5. Personal loan underwriting | Admin | Planned |
-| 6. Dashboard and chat | Admin | Planned |
+| 1. Mortgage onboarding | Borrower | Built |
+| 2. Mortgage underwriting | Admin | Built, with outcome recording on the case page |
+| 3. Mortgage loss mitigation | Admin | Built, with the borrower hardship request |
+| 4. Personal loan onboarding | Borrower | Built |
+| 5. Personal loan underwriting | Admin | Built |
+| 6. Dashboard and chat | Admin | Built; chat answers need a working model |
 
-**Users.** Today the underwriter and the loss mitigation specialist do the work; the existing admin role is refused on 22 of
-the actions that change data. Planned: one **Admin** role that does everything, and **Borrowers** with their own login.
+**Users.** One staff role, **Admin**, does everything (two demo accounts, so a second person can review).
+**Borrowers** create their own login and use the portal at `/apply`.
 
 ## 0. What happens to every uploaded document [Built]
 
@@ -27,7 +27,7 @@ Upload (PDF, PNG or JPEG)
  → a person confirms or corrects; the original value is kept
 ```
 
-## 1. Mortgage onboarding [Planned]
+## 1. Mortgage onboarding [Built]
 
 Today no screen creates a case: demo cases are loaded into the database and staff upload the documents.
 
@@ -57,10 +57,10 @@ First version: salaried borrowers only.
 | 5 | Run the income and asset analyses (credit has no screen yet) | Income analysis; Assets and liabilities |
 | 6 | Ask for the underwriting report | Underwriting copilot |
 | 7 | Accept, edit or reject each suggested condition, add their own, sign off | Underwriting copilot |
-| 8 | **[Planned]** After sign-off, record `Proceed`, `Do not proceed` or `Refer` | Underwriting copilot |
+| 8 | After sign-off, record `Proceed`, `Do not proceed` or `Refer` | Case page |
 
 A sign-off records that a person reviewed the report. It is not a decision.
-**[Planned]** `Proceed` or `Do not proceed` locks the file. Reopening it needs a reason and keeps the old outcome.
+`Proceed` or `Do not proceed` locks the file. Reopening it needs a reason and keeps the old outcome.
 
 ### 2.2 Documents and where they are used
 
@@ -194,7 +194,7 @@ Letter types: missing document request, borrower status update, case summary.
 **Deadlines tracked:** acknowledge a request within 5 business days; evaluate a complete application within 30 days; no
 foreclosure referral before 120 days delinquent. Illustrative, from the paraphrase; not legal advice.
 
-### 3.5 Borrower hardship request [Planned]
+### 3.5 Borrower hardship request [Built]
 
 1. Borrower chooses **Help with my mortgage payments** and gives loan number, date of birth and ZIP.
 2. Uploads the four required documents. The request counts as **received at the first upload**.
@@ -202,7 +202,7 @@ foreclosure referral before 120 days delinquent. Illustrative, from the paraphra
 4. The pipeline above starts by itself and pauses for confirmation.
 5. The borrower sees missing items and released letters, never the report or loan figures.
 
-## 4. Personal loan onboarding (Barbados, BBD) [Planned]
+## 4. Personal loan onboarding (Barbados, BBD) [Built]
 
 1. Borrower opens `/apply`, chooses **Personal loan** and creates an account (a draft `PL-` case).
 2. Fills in: date of birth, residency, employer and start date, household size, income by type, housing and living costs,
@@ -211,7 +211,7 @@ foreclosure referral before 120 days delinquent. Illustrative, from the paraphra
 4. Uploads national ID or passport, proof of address, job letter, payslips, bank statements.
 5. Submits, then sees status and released messages. `Waiting for your response` means revised terms have been sent.
 
-## 5. Personal loan underwriting [Planned]
+## 5. Personal loan underwriting [Built]
 
 ### 5.1 Flow
 
@@ -265,7 +265,7 @@ Requested terms (never changed)
  → Admin records the outcome. Accepting is not the outcome.
 ```
 
-## 6. Admin dashboard and chat [Planned]
+## 6. Admin dashboard and chat [Built]
 
 - **Dashboard:** one card for Mortgage and one for Personal Banking (cases by status, needing attention, oldest waiting),
   plus recent cases from both. USD and BBD are never added together.

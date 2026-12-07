@@ -165,8 +165,6 @@ async def test_who_may_read_and_record(client: httpx.AsyncClient, session: Async
     underwriter = auth_headers(Role.UNDERWRITER)
     assert (await client.get(INTAKE, headers=underwriter)).status_code == 404
     assert (await client.post(RECORD, headers=underwriter, json=body)).status_code == 404
-    admin = await client.post(RECORD, headers=auth_headers(Role.ADMIN), json=body)
-    assert admin.status_code == 403
 
 
 async def test_a_date_recalculates_intake_at_once_and_the_log_names_it(

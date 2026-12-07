@@ -98,9 +98,10 @@ async def test_each_role_against_each_router(
 
 
 @pytest.mark.parametrize("permission", list(Permission))
-def test_admin_holds_every_permission_and_a_borrower_none(permission: Permission) -> None:
-    assert can(Role.ADMIN, permission)
-    assert not can(Role.BORROWER, permission)
+def test_admin_holds_every_staff_permission_and_a_borrower_none(permission: Permission) -> None:
+    portal_only = permission is Permission.BORROWER_APPLY
+    assert can(Role.ADMIN, permission) is not portal_only
+    assert can(Role.BORROWER, permission) is portal_only
 
 
 async def test_current_user_comes_from_the_token(client: httpx.AsyncClient) -> None:

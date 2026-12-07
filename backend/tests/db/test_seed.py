@@ -17,16 +17,17 @@ PASSWORD = "demo-pass"
 
 async def test_creates_the_demo_users(session: AsyncSession) -> None:
     result = await seed(session, PASSWORD)
-    assert (result.users_created, result.cases_created) == (4, 2)
+    assert (result.users_created, result.cases_created) == (5, 2)
 
     users = (await session.execute(sa.select(User).order_by(User.username))).scalars().all()
     assert {u.username: u.role for u in users} == {
         "admin": Role.ADMIN,
+        "admin2": Role.ADMIN,
         "lm_reviewer": Role.LOSS_MITIGATION,
         "lm_specialist": Role.LOSS_MITIGATION,
         "underwriter": Role.UNDERWRITER,
     }
-    assert {u.role for u in users} == set(Role)
+    assert {u.role for u in users} == set(Role) - {Role.BORROWER}  # borrowers sign up
     reviewer = next(u for u in users if u.username == "lm_reviewer")
     assert reviewer.name == "Demo Loss Mitigation Reviewer" and reviewer.id == user_id(
         "lm_reviewer"

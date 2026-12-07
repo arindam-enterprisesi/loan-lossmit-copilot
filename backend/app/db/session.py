@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from app.db import set_aside  # noqa: F401  (registers the set-aside rule)
 from app.db.tenant import set_session_tenant
 from app.services.security import TokenError, decode_access_token
 from app.settings import get_settings

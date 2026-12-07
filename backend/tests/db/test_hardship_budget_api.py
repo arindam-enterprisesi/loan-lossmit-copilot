@@ -861,7 +861,7 @@ async def test_a_line_with_no_statements_cannot_be_adjusted_against_them(
 # --- who may act -----------------------------------------------------------------------------
 
 
-async def test_only_the_specialist_confirms_and_adjusts_and_the_admin_gets_403(
+async def test_the_underwriter_cannot_confirm_or_adjust(
     docs_client: httpx.AsyncClient,
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
@@ -869,7 +869,7 @@ async def test_only_the_specialist_confirms_and_adjusts_and_the_admin_gets_403(
     body = await ready(docs_client, session, session_factory)
     line = row(body, "Other")["id"]
 
-    for role in (Role.ADMIN, Role.UNDERWRITER):
+    for role in (Role.UNDERWRITER,):
         assert (
             await docs_client.put(confirm_url(), json={"intent": {}}, headers=headers(role))
         ).status_code == 403

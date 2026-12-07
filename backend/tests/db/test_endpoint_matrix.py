@@ -32,8 +32,8 @@ from tests.db.test_documents_api import upload
 DANIEL = case_id("Daniel Reyes — purchase")  # Pillar 1: the underwriter's
 ANGELA = case_id("Angela Whitfield — hardship")  # Pillar 2: the loss mitigation specialist's
 ANY = frozenset({Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN})
-ONLY_LM = frozenset({Role.LOSS_MITIGATION})
-ONLY_UW = frozenset({Role.UNDERWRITER})
+ONLY_LM = frozenset({Role.LOSS_MITIGATION, Role.ADMIN})  # the administrator does everything
+ONLY_UW = frozenset({Role.UNDERWRITER, Role.ADMIN})
 # One body that no schema accepts: a wrong enum, a wrong type, an empty string, an unknown key.
 NONSENSE: dict[str, Any] = {
     "action": "nope",
@@ -92,6 +92,10 @@ def ep(method: str, path: str, **kw: Any) -> Endpoint:
 
 
 C = "/api/v1/cases/{case_id}"
+# Their access rules are in test_lending_journey, test_hardship_portal and test_chat_api.
+PORTAL = "the borrower's own application only"
+LENDING = "staff, any product"
+CHAT = "the caller's own conversations"
 ENDPOINTS: tuple[Endpoint, ...] = (
     ep("POST", "/api/v1/auth/login", anonymous=True, special="login takes credentials, not a case"),
     ep("GET", "/health", anonymous=True, special="not under /api/v1"),
@@ -308,6 +312,40 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         special="no case; an answer",
     ),
     ep("GET", "/api/v1/jobs/{job_id}", special="a job, not a case"),
+    ep("POST", "/api/v1/borrower/register", anonymous=True, special="a borrower signs up"),
+    ep("GET", "/api/v1/borrower/options", special=PORTAL),
+    ep("GET", "/api/v1/borrower/applications", special=PORTAL),
+    ep("POST", "/api/v1/borrower/applications", special=PORTAL),
+    ep("GET", "/api/v1/borrower/applications/{case_id}", special=PORTAL),
+    ep("PUT", "/api/v1/borrower/applications/{case_id}/answers", special=PORTAL),
+    ep("POST", "/api/v1/borrower/applications/{case_id}/consents", special=PORTAL),
+    ep("POST", "/api/v1/borrower/applications/{case_id}/documents", special=PORTAL),
+    ep("POST", "/api/v1/borrower/applications/{case_id}/submit", special=PORTAL),
+    ep("POST", "/api/v1/borrower/applications/{case_id}/request-answered", special=PORTAL),
+    ep("POST", "/api/v1/borrower/applications/{case_id}/revised-terms", special=PORTAL),
+    ep("GET", "/api/v1/lending/dashboard", special=LENDING),
+    ep("GET", "/api/v1/lending/cases", special=LENDING),
+    ep("GET", "/api/v1/lending/cases/{case_id}", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/checks", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/exceptions", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/exceptions/{exception_id}/review", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/information-request", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/information-request/cancel", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/messages", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/terms/simulate", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/terms/send", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/terms/withdraw", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/memo", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/memo/sign-off", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/outcome", special=LENDING),
+    ep("POST", "/api/v1/lending/cases/{case_id}/reopen", special=LENDING),
+    ep(
+        "POST", "/api/v1/lending/cases/{case_id}/documents/{document_id}/set-aside", special=LENDING
+    ),
+    ep("POST", "/api/v1/lending/cases/{case_id}/loan-match/confirm", special=LENDING),
+    ep("POST", "/api/v1/chat/messages", special=CHAT),
+    ep("GET", "/api/v1/chat/conversations", special=CHAT),
+    ep("GET", "/api/v1/chat/conversations/{conversation_id}", special=CHAT),
 )
 BY_KEY = {e.key: e for e in ENDPOINTS}
 CASE_ENDPOINTS = [e for e in ENDPOINTS if e.is_case and not e.special]
@@ -395,7 +433,7 @@ async def test_a_token_that_is_not_one_is_a_401(
 
 
 @pytest.mark.parametrize("endpoint", [e for e in CASE_ENDPOINTS if e.roles != ANY], ids=str)
-async def test_a_role_that_may_not_act_is_a_403_and_the_admin_is_one_of_them(
+async def test_a_role_that_may_not_act_is_a_403_and_the_admin_may(
     client: httpx.AsyncClient, endpoint: Endpoint
 ) -> None:
     case = DANIEL if endpoint.roles == ONLY_UW else ANGELA
@@ -405,7 +443,7 @@ async def test_a_role_that_may_not_act_is_a_403_and_the_admin_is_one_of_them(
         hidden = endpoint.hides and role is Role.UNDERWRITER  # who never learns the case exists
         expected = (404, "not_found") if hidden else (403, "forbidden")
         assert (response.status_code, response.json()["code"]) == expected, (endpoint.key, role)
-    assert Role.ADMIN not in endpoint.roles
+    assert Role.ADMIN in endpoint.roles
 
 
 # --- 404: a case the role may not see --------------------------------------------------------
@@ -434,7 +472,11 @@ async def test_the_other_pillars_case_is_a_404_that_says_case_not_found(
 async def test_a_case_id_that_is_not_one_is_a_404_not_a_500(
     client: httpx.AsyncClient, endpoint: Endpoint
 ) -> None:
-    role = sorted(endpoint.roles, key=str)[0] if endpoint.roles != ANY else Role.UNDERWRITER
+    role = (
+        sorted(endpoint.roles - {Role.ADMIN}, key=str)[0]
+        if endpoint.roles != ANY
+        else Role.UNDERWRITER
+    )
     for nonsense in ("nope", str(uuid.uuid4())):
         response = await call(client, endpoint, role=role, case=nonsense, body=endpoint.body or {})
 

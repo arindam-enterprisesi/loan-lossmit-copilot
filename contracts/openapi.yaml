@@ -5,7 +5,6 @@ info:
   description: |
     Contract for Feature 1 (Document Intelligence), cases and jobs.
     Source of truth: docs/feature-design.md section 1.7 and shared pages B and D.
-    Only Arindam merges changes to this file; each change goes in its own PR.
 
     Rules that hold across every endpoint:
     - Every case-scoped path starts with /cases/{case_id}. No endpoint takes a tenant or user ID;
@@ -13,7 +12,8 @@ info:
     - Long work (OCR, classification, extraction, analysis) runs as a background job. The
       endpoint returns 202 with a Job; the client polls GET /jobs/{job_id}.
     - Corrections never overwrite: a field keeps original_value, and every change is audited.
-    - No response presents a decision. There is no approve, deny or offer anywhere in this API.
+    - No response presents a decision of the system. A person may record an outcome
+      (proceed, do_not_proceed or refer); there is no approve, deny or offer anywhere.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -35,6 +35,12 @@ tags:
     description: Feature 1 completeness checklist run against the case.
   - name: jobs
     description: Background job status for long-running work.
+  - name: borrower
+    description: The borrower portal. A borrower reaches only their own application.
+  - name: lending
+    description: Staff dashboard, one file, and the actions a person records on it.
+  - name: chat
+    description: Read-only questions across all cases.
 
 paths:
   /auth/login:
@@ -2644,6 +2650,1238 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /borrower/register:
+    post:
+      tags:
+      - borrower
+      operationId: registerBorrower
+      summary: Register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                email:
+                  type: string
+                  maxLength: 254
+                name:
+                  type: string
+                  maxLength: 200
+                password:
+                  type: string
+                  maxLength: 256
+              type: object
+              required:
+              - email
+              - name
+              - password
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /borrower/options:
+    get:
+      tags:
+      - borrower
+      operationId: borrowerOptions
+      summary: Options
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+  /borrower/applications:
+    get:
+      tags:
+      - borrower
+      operationId: listMyApplications
+      summary: My Applications
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+    post:
+      tags:
+      - borrower
+      operationId: startApplication
+      summary: Start
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                kind:
+                  type: string
+              type: object
+              required:
+              - kind
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /borrower/applications/{case_id}:
+    get:
+      tags:
+      - borrower
+      operationId: getMyApplication
+      summary: Get Application
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /borrower/applications/{case_id}/answers:
+    put:
+      tags:
+      - borrower
+      operationId: saveMyAnswers
+      summary: Save Answers
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                answers:
+                  additionalProperties: true
+                  type: object
+                amount:
+                  anyOf:
+                  - type: number
+                    exclusiveMinimum: 0.0
+                  - type: string
+                  - type: 'null'
+                term_months:
+                  anyOf:
+                  - type: integer
+                    maximum: 480.0
+                    exclusiveMinimum: 0.0
+                  - type: 'null'
+                purpose:
+                  anyOf:
+                  - type: string
+                    maxLength: 64
+                  - type: 'null'
+              type: object
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /borrower/applications/{case_id}/consents:
+    post:
+      tags:
+      - borrower
+      operationId: giveMyConsent
+      summary: Consent
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                keys:
+                  items:
+                    type: string
+                  type: array
+              type: object
+              required:
+              - keys
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /borrower/applications/{case_id}/documents:
+    post:
+      tags:
+      - borrower
+      operationId: uploadMyDocument
+      summary: Upload
+      description: One file at a time. ``replaces`` sets an earlier file of this application aside.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              properties:
+                file:
+                  type: string
+                  contentMediaType: application/octet-stream
+                declared_type:
+                  type: string
+                  default: auto
+                replaces:
+                  anyOf:
+                  - type: string
+                  - type: 'null'
+              type: object
+              required:
+              - file
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /borrower/applications/{case_id}/submit:
+    post:
+      tags:
+      - borrower
+      operationId: submitMyApplication
+      summary: Submit
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /borrower/applications/{case_id}/request-answered:
+    post:
+      tags:
+      - borrower
+      operationId: answerMyRequest
+      summary: Answered
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /borrower/applications/{case_id}/revised-terms:
+    post:
+      tags:
+      - borrower
+      operationId: respondToRevisedTerms
+      summary: Respond
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                accept:
+                  type: boolean
+              type: object
+              required:
+              - accept
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/dashboard:
+    get:
+      tags:
+      - lending
+      operationId: getLendingDashboard
+      summary: Dashboard
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+  /lending/cases:
+    get:
+      tags:
+      - lending
+      operationId: listLendingCases
+      summary: Cases
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: product
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            enum:
+            - mortgage
+            - personal_loan
+            description: '``cases.product``. ``cases.pillar`` stays the workflow.'
+          - type: 'null'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+  /lending/cases/{case_id}:
+    get:
+      tags:
+      - lending
+      operationId: getLendingFile
+      summary: Get File
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /lending/cases/{case_id}/checks:
+    post:
+      tags:
+      - lending
+      operationId: recordVerificationCheck
+      summary: Record Check
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                kind:
+                  type: string
+                  enum:
+                  - employer
+                  - sanctions_aml
+                  - existing_exposure
+                  description: Checks a person records; code cannot make them.
+                result:
+                  type: string
+                  enum:
+                  - clear
+                  - issue_found
+                note:
+                  type: string
+                  maxLength: 2000
+                amount:
+                  anyOf:
+                  - type: number
+                    minimum: 0.0
+                  - type: string
+                  - type: 'null'
+              type: object
+              required:
+              - kind
+              - result
+              - note
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/exceptions:
+    post:
+      tags:
+      - lending
+      operationId: raisePolicyException
+      summary: Raise Exception
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                rule_id:
+                  type: string
+                reason:
+                  type: string
+                  maxLength: 2000
+                compensating_factors:
+                  type: string
+                  maxLength: 2000
+                expires_on:
+                  anyOf:
+                  - type: string
+                    format: date
+                  - type: 'null'
+              type: object
+              required:
+              - rule_id
+              - reason
+              - compensating_factors
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/exceptions/{exception_id}/review:
+    post:
+      tags:
+      - lending
+      operationId: reviewPolicyException
+      summary: Review Exception
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: exception_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                returned:
+                  type: boolean
+                  default: false
+                reason:
+                  anyOf:
+                  - type: string
+                    maxLength: 2000
+                  - type: 'null'
+              type: object
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/information-request:
+    post:
+      tags:
+      - lending
+      operationId: requestInformation
+      summary: Request Information
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                text:
+                  type: string
+                  maxLength: 2000
+              type: object
+              required:
+              - text
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/information-request/cancel:
+    post:
+      tags:
+      - lending
+      operationId: cancelInformationRequest
+      summary: Cancel Request
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/messages:
+    post:
+      tags:
+      - lending
+      operationId: releaseBorrowerMessage
+      summary: Release Message
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                text:
+                  type: string
+                  maxLength: 2000
+              type: object
+              required:
+              - text
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/terms/simulate:
+    post:
+      tags:
+      - lending
+      operationId: simulateTerms
+      summary: Simulate
+      description: The checks on other terms, beside the current ones. Nothing about the file changes.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                amount:
+                  anyOf:
+                  - type: number
+                    exclusiveMinimum: 0.0
+                  - type: string
+                term_months:
+                  type: integer
+                  maximum: 480.0
+                  exclusiveMinimum: 0.0
+              type: object
+              required:
+              - amount
+              - term_months
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/terms/send:
+    post:
+      tags:
+      - lending
+      operationId: sendRevisedTerms
+      summary: Send Terms
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                amount:
+                  anyOf:
+                  - type: number
+                    exclusiveMinimum: 0.0
+                  - type: string
+                term_months:
+                  type: integer
+                  maximum: 480.0
+                  exclusiveMinimum: 0.0
+              type: object
+              required:
+              - amount
+              - term_months
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/terms/withdraw:
+    post:
+      tags:
+      - lending
+      operationId: withdrawRevisedTerms
+      summary: Withdraw Terms
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/memo:
+    post:
+      tags:
+      - lending
+      operationId: draftCreditMemo
+      summary: Draft Memo
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/memo/sign-off:
+    post:
+      tags:
+      - lending
+      operationId: signOffCreditMemo
+      summary: Sign Off
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                returned:
+                  type: boolean
+                  default: false
+                note:
+                  anyOf:
+                  - type: string
+                    maxLength: 2000
+                  - type: 'null'
+              type: object
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/outcome:
+    post:
+      tags:
+      - lending
+      operationId: recordOutcome
+      summary: Record Outcome
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                outcome:
+                  type: string
+                  enum:
+                  - proceed
+                  - do_not_proceed
+                  - refer
+                  description: What a person records about an application. Code never sets or suggests it.
+                reasons:
+                  type: string
+                  maxLength: 4000
+              type: object
+              required:
+              - outcome
+              - reasons
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/reopen:
+    post:
+      tags:
+      - lending
+      operationId: reopenFile
+      summary: Reopen
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                text:
+                  type: string
+                  maxLength: 2000
+              type: object
+              required:
+              - text
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/documents/{document_id}/set-aside:
+    post:
+      tags:
+      - lending
+      operationId: setAsideDocument
+      summary: Set Aside
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                text:
+                  type: string
+                  maxLength: 2000
+              type: object
+              required:
+              - text
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/loan-match/confirm:
+    post:
+      tags:
+      - lending
+      operationId: confirmLoanMatch
+      summary: Confirm which loan a hardship request is about
+      description: Attaches the loan record and starts the loss mitigation pipeline. The borrower
+        is not told whether their details matched.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                loan_number:
+                  type:
+                  - string
+                  - 'null'
+                  maxLength: 32
+      responses:
+        '200':
+          description: The file as it now is
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /chat/messages:
+    post:
+      tags:
+      - chat
+      operationId: askChat
+      summary: Ask a question across all cases
+      description: Read only. Figures and case references in the answer come from look-ups run by
+        code; decision wording is removed.
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - question
+              properties:
+                question:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                conversation_id:
+                  type:
+                  - string
+                  - 'null'
+                  format: uuid
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /chat/conversations:
+    get:
+      tags:
+      - chat
+      operationId: listChatConversations
+      summary: The caller's conversations
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /chat/conversations/{conversation_id}:
+    get:
+      tags:
+      - chat
+      operationId: getChatConversation
+      summary: One of the caller's conversations
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
@@ -3117,8 +4355,8 @@ components:
     # ---------- Auth ----------
     Role:
       type: string
-      enum: [underwriter, loss_mitigation, admin]
-      description: underwriter covers the loan processor or underwriter role.
+      enum: [underwriter, loss_mitigation, admin, borrower]
+      description: underwriter covers the loan processor or underwriter role; borrower uses only the portal.
 
     LoginRequest:
       type: object

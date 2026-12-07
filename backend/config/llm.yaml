@@ -1,6 +1,6 @@
 # LLM provider and model per task. Switch a task's provider here; no code change needed.
 # Read by app/llm/config.py. Every result records the provider and model it used.
-version: '2026-12-03.3'
+version: '2026-12-07.1'
 label: illustrative
 
 default_provider: bedrock
@@ -82,6 +82,18 @@ tasks:
       effort: low
   communications_drafter: # writes the free sections of a case draft; checked in code (9.5)
     max_tokens: 4096
+    options:
+      effort: low
+  pl_memo: # the Writer of the personal loan credit memo; figures are checked in code
+    max_tokens: 4096
+    options:
+      effort: medium
+  pl_memo_critic: # the Critic of the credit memo
+    max_tokens: 2048
+    options:
+      effort: low
+  portfolio_chat: # the staff chat: chooses look-ups, then words the answer
+    max_tokens: 2048
     options:
       effort: low
 
