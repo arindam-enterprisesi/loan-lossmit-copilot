@@ -17,7 +17,7 @@ export default async function ApplyLayout({ children }: { children: React.ReactN
         {user ? (
           <div className="flex items-center gap-3 text-sm text-navy">
             <span>{user.name}</span>
-            <SignOutButton />
+            <SignOutButton className="w-auto" />
           </div>
         ) : null}
       </header>

@@ -219,3 +219,15 @@ def test_our_reader_failing_is_not_the_borrowers_problem() -> None:
     document = Document(status=DocumentStatus.FAILED, doc_type="pay_stub")
     note: Any = intake_checks._note(document, set(), {"pay_stub"})
     assert (note.state, note.message) == ("accepted", "Received. Our team will check it.")
+
+
+def test_a_warning_does_not_name_the_documents_twice() -> None:
+    """The checklist's reason starts with the noun, and the borrower's line already has a label."""
+    alone = "Bank statements: a document is incomplete (a page is missing)"
+    added = "1 of 2 months found; bank statements: a document is incomplete (a page is missing)"
+    assert intake_checks._plain(alone, "bank statements") == (
+        "a document is incomplete (a page is missing)"
+    )
+    assert intake_checks._plain(added, "bank statements") == (
+        "1 of 2 months found; a document is incomplete (a page is missing)"
+    )

@@ -97,6 +97,11 @@ async def _personal_loan_warnings(
     return warnings
 
 
+def _plain(reason: str, noun: str) -> str:
+    """The checklist's reason without the noun it repeats: the label in front already says it."""
+    return reason.removeprefix(f"{noun.capitalize()}: ").replace(f"; {noun}: ", "; ")
+
+
 async def _mortgage_warnings(
     session: AsyncSession,
     case: Case,
@@ -115,11 +120,14 @@ async def _mortgage_warnings(
     name = str(answers.get("full_name") or "").strip() or "Borrower"
     documents = [replace(d, borrower=name) for d in await load_case_documents(session, case.id)]
     outcome = evaluate(checklist, config.checklists, Profile([name], today), documents)
-    asked = {item.id for item in checklist.items if item.doc_type in wanted}
+    nouns = {item.id: item.noun for item in checklist.items if item.doc_type in wanted}
     return [
-        Concern(i.item_id, say["not_enough"].format(label=i.label, reason=i.reason))
+        Concern(
+            i.item_id,
+            say["not_enough"].format(label=i.label, reason=_plain(i.reason, nouns[i.item_id])),
+        )
         for i in outcome.items
-        if i.item_id in asked and i.status == "partial"
+        if i.item_id in nouns and i.status == "partial"
     ]
 
 
