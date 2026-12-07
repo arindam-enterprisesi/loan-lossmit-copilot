@@ -1320,6 +1320,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/borrower/applications/{case_id}/documents/{document_id}/type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say what one of your documents is
+         * @description For a file whose type was not recognised or is wrong. Own application only, and only while files may be added.
+         */
+        put: operations["setMyDocumentType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/borrower/applications/{case_id}/submit": {
         parameters: {
             query?: never;
@@ -1329,7 +1349,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Submit */
+        /**
+         * Submit
+         * @description Refused with 422 while a required document is missing or still being read. A document that looks too old, expired or short needs send_anyway; the accepted warnings go to the audit log.
+         */
         post: operations["submitMyApplication"];
         delete?: never;
         options?: never;
@@ -7386,6 +7409,52 @@ export interface operations {
             422: components["responses"]["ValidationFailed"];
         };
     };
+    setMyDocumentType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    doc_type: components["schemas"]["DocumentType"];
+                };
+            };
+        };
+        responses: {
+            /** @description The application as it now stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description forbidden: not a permission of this role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            /** @description The file is not in a state that allows this */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
     submitMyApplication: {
         parameters: {
             query?: never;
@@ -7395,7 +7464,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @default false */
+                    send_anyway?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

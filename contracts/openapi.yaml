@@ -3011,12 +3011,14 @@ paths:
           description: The file is not in a state that allows this
         '422':
           $ref: '#/components/responses/ValidationFailed'
-  /borrower/applications/{case_id}/submit:
-    post:
+  /borrower/applications/{case_id}/documents/{document_id}/type:
+    put:
       tags:
       - borrower
-      operationId: submitMyApplication
-      summary: Submit
+      operationId: setMyDocumentType
+      summary: Say what one of your documents is
+      description: For a file whose type was not recognised or is wrong. Own application only, and
+        only while files may be added.
       security:
       - bearerAuth: []
       parameters:
@@ -3025,6 +3027,66 @@ paths:
         required: true
         schema:
           type: string
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - doc_type
+              properties:
+                doc_type:
+                  $ref: '#/components/schemas/DocumentType'
+      responses:
+        '200':
+          description: The application as it now stands
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /borrower/applications/{case_id}/submit:
+    post:
+      tags:
+      - borrower
+      operationId: submitMyApplication
+      summary: Submit
+      description: Refused with 422 while a required document is missing or still being read. A
+        document that looks too old, expired or short needs send_anyway; the accepted warnings go
+        to the audit log.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                send_anyway:
+                  type: boolean
+                  default: false
       responses:
         '200':
           description: Successful Response
