@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { chatApi, type ChatMessage } from "@/lib/lending";
 import { cn } from "@/lib/utils";
 import { FIELD, Section, useLoad } from "./parts";
+import { casePath } from "./pb-nav";
 
 const EXAMPLES = [
   "How many cases are waiting on us, by copilot?",
@@ -100,7 +101,7 @@ export function ChatScreen() {
                 {m.citations.length ? (
                   <div className="mt-2 flex flex-wrap gap-2 text-xs">
                     {m.citations.map((c) => (
-                      <Link key={c.id} href={`/files/${c.id}`} className="font-semibold text-teal underline">
+                      <Link key={c.id} href={casePath(c.id, c.case_ref)} className="font-semibold text-teal underline">
                         {c.case_ref}
                       </Link>
                     ))}

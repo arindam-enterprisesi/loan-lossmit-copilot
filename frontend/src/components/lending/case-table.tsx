@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LANE_LABEL, type CaseRow } from "@/lib/lending";
 import { Pill, day } from "./parts";
+import { casePath } from "./pb-nav";
 
 export const productLabel = (row: Pick<CaseRow, "product" | "pillar">) =>
   row.product === "personal_loan" ? "Personal loan" : row.pillar === "loss_mitigation" ? "Loss mitigation" : "Mortgage";
@@ -25,7 +26,7 @@ export function CaseTable({ rows, lanes = false }: { rows: CaseRow[]; lanes?: bo
         {rows.map((row) => (
           <tr key={row.id} className="border-b last:border-0">
             <td className="py-1.5">
-              <Link href={`/files/${row.id}`} className="font-semibold text-teal underline">
+              <Link href={casePath(row.id, row.case_ref)} className="font-semibold text-teal underline">
                 {row.case_ref}
               </Link>
             </td>

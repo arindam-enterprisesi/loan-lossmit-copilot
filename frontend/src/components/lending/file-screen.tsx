@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { formatMoney, humanize } from "@/lib/format";
 import { LANE_LABEL, staffApi, type StaffFile } from "@/lib/lending";
 import { productLabel } from "./case-table";
+import { PB_NAV, casePath, type CaseView } from "./pb-nav";
 import { Pill, Section, day, useLoad } from "./parts";
 import { AssessmentSection } from "./file/assessment";
 import { Checks, Exceptions, RevisedTerms } from "./file/underwriting";
@@ -45,7 +46,7 @@ function Documents({ file, act, busy, reload, onError }: PartProps & { reload: (
         {file.documents.map((d) => (
           <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <span>
-              <Link href={`/files/${file.case.id}/${d.id}`} className="font-semibold text-teal underline">
+              <Link href={`${casePath(file.case.id, file.case.case_ref)}/${d.id}`} className="font-semibold text-teal underline">
                 {d.file_name}
               </Link>
               <span className="text-muted-foreground">
@@ -128,8 +129,9 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** The page of one case, whichever copilot it belongs to. */
-export function FileScreen({ caseId }: { caseId: string }) {
+/** The page of one case, whichever copilot it belongs to. A Personal Banking menu entry shows one
+ * part of it (`view`). */
+export function FileScreen({ caseId, view = "all" }: { caseId: string; view?: CaseView }) {
   const load = useCallback(() => staffApi.file(caseId), [caseId]);
   const { data: file, setData, error, setError, reload } = useLoad<StaffFile>(load);
   const [busy, setBusy] = useState(false);
@@ -154,12 +156,15 @@ export function FileScreen({ caseId }: { caseId: string }) {
   const personal = file.case.product === "personal_loan";
   const hardship = file.case.pillar === "loss_mitigation";
   const parts = { file, act, busy };
+  const shows = (part: CaseView) => view === "all" || view === part;
+  const who = `${file.case.case_ref} · ${file.case.borrower_names.join(", ") || file.case.title}`;
+  const unchecked = !file.assessment && ["affordability", "checks", "revised-terms", "credit-memo"].includes(view);
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title={`${file.case.case_ref} · ${file.case.borrower_names.join(", ") || file.case.title}`}
-        description={`${productLabel(file.case)} · ${file.case.currency}`}
+        title={view === "all" ? who : (PB_NAV.find((n) => n.slug === view)?.label ?? who)}
+        description={view === "all" ? `${productLabel(file.case)} · ${file.case.currency}` : who}
         actions={
           <>
             <Pill>{file.case.status_label}</Pill>
@@ -188,19 +193,28 @@ export function FileScreen({ caseId }: { caseId: string }) {
       ) : null}
 
       {hardship ? <LoanMatch {...parts} /> : null}
-      <Declared file={file} />
-      <Documents {...parts} reload={reload} onError={setError} />
-      {file.assessment ? (
+      {unchecked ? <p className="text-sm text-muted-foreground">This application has not been checked yet.</p> : null}
+      {shows("documents") ? (
         <>
-          <AssessmentSection assessment={file.assessment} />
-          <Checks {...parts} />
-          <Exceptions {...parts} />
-          <RevisedTerms {...parts} onError={setError} />
-          <Memo {...parts} />
+          <Declared file={file} />
+          <Documents {...parts} reload={reload} onError={setError} />
         </>
       ) : null}
-      {file.application ? <Contact {...parts} /> : null}
-      {!hardship ? <Outcomes {...parts} /> : null}
+      {file.assessment ? (
+        <>
+          {shows("affordability") ? <AssessmentSection assessment={file.assessment} /> : null}
+          {shows("checks") ? (
+            <>
+              <Checks {...parts} />
+              <Exceptions {...parts} />
+            </>
+          ) : null}
+          {shows("revised-terms") ? <RevisedTerms {...parts} onError={setError} /> : null}
+          {shows("credit-memo") ? <Memo {...parts} /> : null}
+        </>
+      ) : null}
+      {file.application && shows("messages") ? <Contact {...parts} /> : null}
+      {!hardship && shows("credit-memo") ? <Outcomes {...parts} /> : null}
     </div>
   );
 }

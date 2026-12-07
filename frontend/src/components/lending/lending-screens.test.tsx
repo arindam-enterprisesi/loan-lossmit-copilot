@@ -4,8 +4,15 @@ import { ApplicationScreen } from "@/components/portal/application-screen";
 import type { BorrowerApplication, StaffFile } from "@/lib/lending";
 import { figureText, Rules } from "./file/assessment";
 import { Outcomes } from "./file/records";
+import { casePath } from "./pb-nav";
+import { StaffSidebar } from "./staff-sidebar";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
+const location = { path: "/", query: "" };
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => location.path,
+  useSearchParams: () => new URLSearchParams(location.query),
+}));
 
 const BANNED = /approv|deny|denied|denial|eligib|qualif|\boffer/i;
 
@@ -91,3 +98,26 @@ describe("case page", () => {
     expect(document.body.textContent).not.toMatch(BANNED);
   });
 });
+
+describe("Personal Banking menu", () => {
+  it("has its own entries and keeps the application in view", () => {
+    location.path = "/personal-banking/cases/c9";
+    render(<StaffSidebar user={null} />);
+    expect(screen.getByText("Personal Banking Copilot")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Affordability and policy" })).toHaveAttribute("href", "/personal-banking/affordability?case=c9");
+    expect(screen.getByRole("link", { name: "Cases" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("leaves the general menu elsewhere", () => {
+    location.path = "/assistant";
+    render(<StaffSidebar user={null} />);
+    expect(screen.getByText("Lending Copilot")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Affordability and policy" })).toBeNull();
+  });
+
+  it("opens a personal loan inside Personal Banking and other cases on the general page", () => {
+    expect(casePath("a", "PL-0001")).toBe("/personal-banking/cases/a");
+    expect(casePath("b", "LM-0001")).toBe("/files/b");
+  });
+});
+

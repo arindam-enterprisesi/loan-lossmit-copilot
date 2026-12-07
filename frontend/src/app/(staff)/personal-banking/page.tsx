@@ -1,5 +1,5 @@
-import { QueueScreen } from "@/components/lending/queue-screen";
+import { PersonalBankingDashboard } from "@/components/lending/dashboard-screen";
 
 export default function Page() {
-  return <QueueScreen />;
+  return <PersonalBankingDashboard />;
 }

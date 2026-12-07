@@ -23,7 +23,7 @@ export function QueueScreen() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Personal Banking" description="Personal loan applications (Barbados, BBD). Limits are illustrative." />
+      <PageHeader title="Cases" description="Personal loan applications (Barbados, BBD). Limits are illustrative." />
       {error ? <ErrorNotice message={error} onRetry={reload} /> : null}
       {data && rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">No applications yet. A borrower applies from the sign-in page.</p>
