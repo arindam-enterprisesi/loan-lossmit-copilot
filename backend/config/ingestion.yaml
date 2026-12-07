@@ -1,6 +1,6 @@
 # Settings for document upload and ingestion. Read by app/services/ingestion_config.py.
 # Every setting is versioned and labelled; change the version when you change a value.
-version: "2026-11-23.1"
+version: "2026-12-08.1"
 label: illustrative
 
 # Largest single file the upload endpoint accepts, in MiB (1 MiB = 1,048,576 bytes).
@@ -26,3 +26,12 @@ ocr:
   language: eng
   # Tesseract's LSTM engine (--oem 1) reading the page as one uniform block of text (--psm 6).
   tesseract_config: "--oem 1 --psm 6"
+
+# Table columns, rebuilt from where each word sits. Distances are fractions of the page width.
+tables:
+  # Words closer together than this are one cell.
+  cell_gap: 0.01
+  # A cell belongs to a column when an edge (or its middle) is this close to the column heading's.
+  align_tolerance: 0.03
+  # A line with at least this many cells, none holding a digit, is read as a table heading.
+  min_header_cells: 3

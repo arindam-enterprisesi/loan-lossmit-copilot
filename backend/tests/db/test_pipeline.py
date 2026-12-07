@@ -887,7 +887,7 @@ async def test_daniels_stub_through_the_real_classify_and_extract_tasks(
     assert tuple(run_row) == (
         "fake",
         "fake-model",
-        "extract@2",
+        "extract@3",
     )  # the gateway's, not the rule-based
     assert len(adapter.requests) == 1
 

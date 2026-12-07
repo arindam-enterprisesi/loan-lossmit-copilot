@@ -147,10 +147,14 @@ async def persist_extraction(
 
 
 async def load_doc_lines(session: AsyncSession, document_id: uuid.UUID) -> list[DocLine]:
-    rows = await session.execute(
-        sa.select(Line.line_ref, Line.text).where(Line.document_id == document_id)
+    result = await session.execute(
+        sa.select(Line.line_ref, Line.text, Line.layout_text).where(Line.document_id == document_id)
     )
-    return doc_lines((ref, text) for ref, text in rows.all())
+    rows = result.all()
+    return doc_lines(
+        [(ref, text) for ref, text, _ in rows],
+        {ref: layout for ref, _, layout in rows if layout},
+    )
 
 
 async def load_validation_input(

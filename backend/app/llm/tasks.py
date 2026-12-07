@@ -259,7 +259,7 @@ async def extract(
         *(
             gw.run(
                 "extract",
-                "extract@2",
+                "extract@3",
                 {
                     "doc_type_label": spec.label,
                     "field_list": field_list,

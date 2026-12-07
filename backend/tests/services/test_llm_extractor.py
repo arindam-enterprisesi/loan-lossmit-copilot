@@ -139,7 +139,7 @@ async def test_daniels_pay_stub_is_flattened_into_indexed_fields() -> None:
     assert (outcome.provider, outcome.model, outcome.prompt_id) == (
         "fake",
         "fake-model",
-        "extract@2",
+        "extract@3",
     )
     got = {name: f.value for name, f in outcome.fields.items()}
     assert got["earnings_001_description"] == "Regular"
