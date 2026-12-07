@@ -21,6 +21,7 @@ All data is synthetic, every guideline and limit is illustrative, and a person r
 Upload (PDF, PNG or JPEG)
  → file stored unchanged in S3, recorded against the case
  → pages turned into images; text read from the file, or by OCR
+ → table rows also kept with their columns, worked out from where each word sits (only the value reading uses them)
  → a model names the document type
  → a model pulls out the values, each tied to a line on the page
  → code checks the values (for example, totals add up) and flags problems
@@ -36,7 +37,8 @@ A borrower's application creates the case. Demo cases staff work on are also loa
 3. Borrower fills in: about you, address, employment, income, property, loan amount; and gives consent.
 4. Borrower uploads pay stubs, W-2s, tax returns (1040) and bank statements. The "still needed" list updates by itself.
    A wrong file can be replaced; the old one is kept but not used.
-5. Borrower submits. The case appears in the admin's queue.
+5. Borrower submits, once every required document is there and read. A short file (for example less than 30 days of pay
+   stubs) is named first and can be sent anyway. The case appears in the admin's queue.
 6. The admin adds what the bank supplies: credit report, new housing payment, funds to close.
 7. Borrower sees only the status and messages the admin releases:
    `Draft → Submitted → Checking documents → More information needed → With our team → Outcome recorded`.
@@ -212,7 +214,8 @@ A hardship request cannot be withdrawn in the portal.
    debts (including guarantees and buy-now-pay-later), politically-exposed declaration, amount, term, purpose.
 3. Gives consent, including the credit bureau check.
 4. Uploads national ID or passport, proof of address, job letter, payslips, bank statements.
-5. Submits, then sees status and released messages. `Waiting for your response` means revised terms have been sent,
+5. Submits (not possible while a required document is missing; an old or expired one is named first and can be sent
+   anyway), then sees status and released messages. `Waiting for your response` means revised terms have been sent,
    with the last day to answer (14 days).
 6. May **withdraw** until an outcome is recorded; the status becomes `Withdrawn`. One unfinished personal loan at a time.
 

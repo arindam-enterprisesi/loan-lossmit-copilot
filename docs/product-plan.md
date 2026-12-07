@@ -87,8 +87,19 @@ Borrower portal (/apply): apply for a loan or ask for hardship help, upload docu
 2. Starts an application. A case is created at once in **Draft**, hidden from staff queues, dashboard and chat
    (documents cannot exist without a case). Hardship requests differ: see 4.1a.
 3. Fills the step form, gives consents (including credit bureau check).
-4. Uploads documents. Each is read on upload; the "still needed" list updates automatically.
-5. Submits. The case appears in the staff queue.
+4. Uploads documents. Each is read on upload; the "still needed" list updates automatically, and the page says what is wrong
+   with a file (built 8 Dec, code only, no agent).
+5. Submits. The case appears in the staff queue. Loan applications cannot be sent while a required document is missing or
+   still being read:
+
+| Situation | What the borrower gets |
+|---|---|
+| File cannot be opened or read | "Please send a clearer copy"; it does not count |
+| Type not recognised | Chooses what it is |
+| Too old or expired (personal loan, BB-23 to BB-26), or the mortgage checklist only partly met | A warning; may send anyway for a person to check |
+| Our reader failed | The file counts; the team checks it |
+
+   Hardship requests are not held back: they count as received at the first upload.
 6. Sees status only: `Draft → Submitted → Checking documents → More information needed → With our team → Outcome recorded`,
    plus `Waiting for your response` for revised terms (personal loan), and messages a person has released. See 4.6.
 7. May **withdraw** a submitted loan application. One unfinished application of each kind at a time.
