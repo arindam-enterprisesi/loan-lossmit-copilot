@@ -1,5 +1,5 @@
 import { formatMoney, humanize } from "@/lib/format";
-import type { Assessment, Figure, RuleResult } from "@/lib/lending";
+import type { Assessment, Figure, Passage, RuleResult } from "@/lib/lending";
 import { Pill, Section } from "../parts";
 
 export const RULE_LABEL: Record<RuleResult["status"], [string, string]> = {
@@ -25,6 +25,43 @@ export function figureText(figure: Figure): string {
   return figure.value;
 }
 
+/** A rule's clause, opening to the text behind it. Policy words are marked as a quote: they are
+ * the document's, not the system's. */
+function ClauseText({ clause, passages }: { clause: string; passages?: Passage[] }) {
+  if (!passages?.length) return <>{clause}</>;
+  return (
+    <details>
+      <summary className="cursor-pointer underline">{clause}</summary>
+      {passages.map((p) => (
+        <figure key={p.ref} className="mt-2 max-w-md">
+          <figcaption className="font-medium">
+            {p.quoted ? "Quoted from the " : ""}
+            {p.source}: {p.heading}
+          </figcaption>
+          {p.quoted ? (
+            <blockquote className="mt-1 space-y-1 border-l-2 pl-2">
+              {p.lines.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </blockquote>
+          ) : (
+            <ul className="mt-1 space-y-1">
+              {p.lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+          {p.withheld ? (
+            <p className="mt-1 italic">
+              {p.withheld} line(s) not shown because of their wording. Read {p.ref} in the policy document.
+            </p>
+          ) : null}
+        </figure>
+      ))}
+    </details>
+  );
+}
+
 export function Rules({ rules }: { rules: RuleResult[] }) {
   return (
     <table className="w-full text-sm">
@@ -47,7 +84,9 @@ export function Rules({ rules }: { rules: RuleResult[] }) {
               <Pill tone={RULE_LABEL[r.status][1]}>{RULE_LABEL[r.status][0]}</Pill>
             </td>
             <td className="pr-2">{r.detail}</td>
-            <td className="text-xs text-muted-foreground">{r.clause}</td>
+            <td className="text-xs text-muted-foreground">
+              <ClauseText clause={r.clause} passages={r.passages} />
+            </td>
           </tr>
         ))}
       </tbody>

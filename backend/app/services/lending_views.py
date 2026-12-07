@@ -213,7 +213,7 @@ def _assessment(assessment: pl_underwriting.Assessment) -> dict[str, Any]:
         "lane": result.lane.value,
         "grade": result.grade,
         "figures": [f.to_json() for f in result.figures],
-        "rules": [r.to_json() for r in result.results],
+        "rules": [r.to_view() for r in result.results],
         "comparisons": assessment.facts.comparisons,
         "pending_checks": list(result.pending_checks),
         "second_review_reasons": list(result.second_review_reasons),

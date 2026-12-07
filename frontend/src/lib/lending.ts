@@ -43,6 +43,17 @@ export interface RuleResult {
   status: "within" | "review" | "exception" | "outside" | "prohibited" | "cannot_check";
   detail: string;
   clause: string;
+  passages?: Passage[];
+}
+
+/** The text behind a rule's clause. `quoted` lines are the policy's own words. */
+export interface Passage {
+  ref: string;
+  source: string;
+  heading: string;
+  lines: string[];
+  quoted: boolean;
+  withheld: number;
 }
 
 export interface Terms {

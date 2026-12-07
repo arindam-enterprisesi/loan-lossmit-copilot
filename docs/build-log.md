@@ -59,9 +59,9 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 |---|---|---|---|---|
 | L1 | Credit bureau report for personal loans | `backend/config/synthetic_bureau.yaml`, matched on the made-up ID number (`app/services/bureau.py`). An unknown number has no score. | Replace `bureau.lookup` with the bureau's service. | Open |
 | L2 | The servicer's loan register for hardship matching | `backend/app/db/demo/servicing.py`: two invented loans (8800412288, 8800550031). | Read the servicer's system, or the SAP copy once it carries an investor. | Open |
-| L3 | Barbados borrowers and their documents | `data/synthetic/barbados.py` (three applicants, five documents each). The rule-based reader reads their "Label: value" layout; a real model has not been tried on them. | Read them with `PIPELINE_LLM=auto` and compare. | Open |
+| L3 | Barbados borrowers and their documents | `data/synthetic/barbados.py` (three applicants, five documents each). The rule-based reader reads their "Label: value" layout. On 7 Dec all 15 were also read correctly by the real model (Bedrock). | Replace with real documents: layouts will vary. | Open |
 | L4 | Barbados policy values, rate sheet, retirement age | `backend/config/credit_policy/`, all labelled illustrative; v0.9 is a draft template made with Copilot. | CIBC supplies confirmed values. | Open |
-| L5 | Memo narrative and chat answers | Model tasks `pl_memo`, `pl_memo_critic`, `portfolio_chat`. Tested only with models off or a scripted stand-in. | Run once against Bedrock and read the answers. | Open |
+| L5 | Memo narrative and chat answers | Model tasks `pl_memo`, `pl_memo_critic`, `portfolio_chat`. Automated tests use a scripted stand-in. Tried by hand against Bedrock on 7 Dec: one memo and a few questions, not an evaluation. | Build an evaluation set before relying on the wording. | Open |
 | L6 | Delivery of messages and letters | Shown in the borrower portal only. Nothing is emailed or posted, and this is not a legal notice. | A delivery service, after compliance rules on it. | Open |
 
 ## Outside the team

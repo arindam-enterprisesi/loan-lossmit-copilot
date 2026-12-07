@@ -1,10 +1,12 @@
 # Lending Copilot product plan
 
 > **Build status, 7 Dec 2026.** Phases 1 to 6 are built; sections below were written as the plan.
-> **Not built:** the policy lab (phase 7, needs its own plan); the credit policy's clause text as citable passages
-> (each rule cites its clause number, and the memo agents do not search the policy); `party_contacts` and
-> `users.party_id` (a borrower's username is their email); expiry of revised terms (BB-22 unconfirmed); public-portal
-> hardening. **Not tried on a real model:** the memo narrative, the chat and reading the Barbados documents.
+> **Not built:** the policy lab (phase 7, needs its own plan); `party_contacts` and `users.party_id` (a borrower's
+> username is their email); expiry of revised terms (BB-22 unconfirmed); public-portal hardening.
+> **Policy text:** each check opens to the v0.9 lines or addendum values it cites. Lines using words that CLAUDE.md
+> rule 3 keeps off screens ("approval" and the like) are counted but not shown. The memo cites the clause number; its
+> agents do not read the clause text.
+> **Tried by hand on the real model (7 Dec):** the memo narrative, the chat and reading the Barbados documents.
 > Answers taken on open status questions are in [state-machines.md](state-machines.md).
 
 ## Context

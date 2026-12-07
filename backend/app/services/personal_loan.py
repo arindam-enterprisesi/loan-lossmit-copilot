@@ -16,7 +16,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.db.enums import CheckKind, CheckResult, Lane
-from app.services.credit_policy import PolicyPack
+from app.services.credit_policy import PolicyPack, passages_for
 
 CENT = Decimal("0.01")
 SIX_PLACES = Decimal("0.000001")
@@ -96,6 +96,10 @@ class RuleResult:
 
     def to_json(self) -> dict[str, Any]:
         return {**asdict(self), "parameter_ids": list(self.parameter_ids)}
+
+    def to_view(self) -> dict[str, Any]:
+        """For staff screens: with the text behind the clause. Not stored or sent to a model."""
+        return {**self.to_json(), "passages": passages_for(self.clause)}
 
 
 @dataclass(frozen=True)
@@ -217,7 +221,7 @@ def _applicant_rules(run: _Run) -> None:
         ("R-TERM-MAX", "Longest term", "term_max_months", i.term_months, "months", True),
     ):
         limit, pid = run.need(key)
-        clause = "v0.9 s9.3" if key == "term_max_months" else "BB-03/BB-04"
+        clause = {"term_max_months": "v0.9 s9.3", "term_min_months": "BB-04"}.get(key, "BB-03")
         if value is None or limit is None:
             run.cannot(rule, title, clause, "the requested value or its limit")
             continue
@@ -398,7 +402,7 @@ def _person_checks(run: _Run) -> tuple[str, ...]:
     recorded = dict(run.inputs.checks)
     if recorded.get(CheckKind.SANCTIONS_AML) == CheckResult.ISSUE_FOUND:
         run.add("R-SANCTIONS", "Sanctions and AML screening", PROHIBITED,
-                "A person recorded an issue.", "v0.9 s7")  # fmt: skip
+                "A person recorded an issue.", "v0.9 s19")  # fmt: skip
     if recorded.get(CheckKind.EMPLOYER) == CheckResult.ISSUE_FOUND:
         run.add("R-EMPLOYER", "Employer verification", EXCEPTION,
                 "A person recorded an issue.", "v0.9 s7")  # fmt: skip

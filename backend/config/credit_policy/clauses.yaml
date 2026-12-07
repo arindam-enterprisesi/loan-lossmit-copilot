@@ -1,0 +1,40 @@
+# Word-for-word lines from the CIBC Caribbean Retail Credit Policy v0.9 (a draft template made
+# with Copilot, docs/), shown beside the rule that cites them. Shown as quotes, never sent to a
+# model or copied into a report. A line with decision wording is not shown (CLAUDE.md rule 3).
+# tests/services/test_policy_clauses.py checks
+# every line against the PDF.
+version: "2026-12-07.1"
+label: illustrative
+source: "Credit policy v0.9 (draft template)"
+clauses:
+  - ref: "v0.9 s6.2"
+    heading: "6.2 Prohibited or restricted cases (restricted: requires enhanced review)"
+    lines:
+      - "Politically exposed persons, high-risk occupations/jurisdictions or complex source of wealth, subject to AML approvals."
+      - "Non-residents, temporary workers, probationary employees, commission-heavy income or recently self-employed applicants."
+      - "Debt consolidation, repeated refinancing, cash-out mortgages or loans extending beyond expected retirement."
+  - ref: "v0.9 s7"
+    heading: "7. Application, verification and fraud controls"
+    lines:
+      - "Recent payslips and direct employer or payroll verification; use bank statements to corroborate net recurring income."
+  - ref: "v0.9 s8"
+    heading: "8. Affordability and debt-service assessment"
+    lines:
+      - "Total monthly debt obligations, including the proposed payment, divided by verified gross monthly income. Standard cap: 40%; up to 45% only by documented exception."
+      - "Verified net income less debt service, housing costs, taxes, insurance and reasonable living expenses. Must remain positive and above country/household minimum."
+      - "For variable-rate or resettable loans, test payment at the higher of contractual rate +300 bps or the approved country stress rate."
+      - "Haircut variable income by at least 20%; apply larger haircuts for tourism, seasonal, commission, remittance or concentrated employer income."
+  - ref: "v0.9 s9.3"
+    heading: "9.3 Unsecured personal loans and overdrafts"
+    lines:
+      - "Aggregate unsecured retail exposure normally no more than six times verified net monthly income and within affordability limits."
+      - "Target <=35%; hard regional cap 40% absent approved exception."
+      - "Seven years for personal loans; shorter where purpose, customer age or risk warrants."
+  - ref: "v0.9 s19"
+    heading: "19. AML/CFT/CPF, sanctions and financial crime"
+    lines:
+      - "All applicants, co-borrowers, guarantors, beneficial owners of collateral providers and relevant payees must pass applicable AML/CFT/CPF, sanctions and fraud controls."
+  - ref: "v0.9 App A"
+    heading: "Appendix A - Proposed underwriting matrix (low risk, standard risk, elevated or exception)"
+    lines:
+      - "TDSR <=30% >30% to 40% >40% to 45%; senior approval; above 45% prohibited absent Board-approved programme and local permission."

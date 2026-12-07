@@ -240,7 +240,7 @@ async def simulate(
             else body.term_months,
             "lane": result.lane.value,
             "figures": [f.to_json() for f in result.figures],
-            "rules": [r.to_json() for r in result.results],
+            "rules": [r.to_view() for r in result.results],
         }
 
     return {"current": side(current), "proposed": side(other), "blockers": blockers}

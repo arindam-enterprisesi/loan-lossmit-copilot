@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApplicationScreen } from "@/components/portal/application-screen";
 import type { BorrowerApplication, StaffFile } from "@/lib/lending";
-import { figureText } from "./file/assessment";
+import { figureText, Rules } from "./file/assessment";
 import { Outcomes } from "./file/records";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
@@ -62,6 +62,19 @@ describe("case page", () => {
     expect(figureText({ name: "r", value: "0.05", unit: "ratio", working: "" })).toBe("5.00%");
     expect(figureText({ name: "r", value: "1.2", unit: "ratio", working: "" })).toBe("120.00%");
     expect(figureText({ name: "m", value: "15000.00", unit: "bbd", working: "" })).toBe("15,000.00");
+  });
+
+  it("shows the policy text behind a clause, marked as a quote", () => {
+    const passages = [
+      { ref: "v0.9 s9.3", source: "Credit policy v0.9", heading: "9.3 Personal loans", lines: ["Seven years."], quoted: true, withheld: 1 },
+      { ref: "BB-04", source: "Barbados addendum", heading: "BB-04", lines: ["term min months: 12"], quoted: false, withheld: 0 },
+    ];
+    render(<Rules rules={[{ rule_id: "R-TERM-MAX", title: "Longest term", status: "within", detail: "", clause: "v0.9 s9.3, BB-04", passages }]} />);
+    expect(screen.getByText("Seven years.").closest("blockquote")).not.toBeNull();
+    expect(screen.getByText("term min months: 12").closest("blockquote")).toBeNull();
+    expect(screen.getByText(/Quoted from the/)).toBeInTheDocument();
+    expect(screen.getByText(/1 line\(s\) not shown/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(BANNED);
   });
 
   it("will not record an outcome that is blocked, and says why", () => {
