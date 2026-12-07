@@ -46,6 +46,8 @@ function Control({ q, value, onChange, disabled }: { q: Question; value: unknown
   );
 }
 
+const REFRESH_MS = 4000;
+
 /** One application: the form, the documents, the status and anything the team has sent. */
 export function ApplicationScreen({ caseId }: { caseId: string }) {
   const load = useCallback(() => portalApi.get(caseId), [caseId]);
@@ -57,6 +59,15 @@ export function ApplicationScreen({ caseId }: { caseId: string }) {
   const [busy, setBusy] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [filled, setFilled] = useState(false);
+  const [sendAnyway, setSendAnyway] = useState(false);
+  const reading = data?.documents.some((d) => d.state === "reading") ?? false;
+
+  // While a file is being read, look again by itself so nobody has to press refresh.
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setInterval(reload, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [reading, reload]);
 
   useEffect(() => {
     portalApi.options().then(setOptions).catch(() => {});
@@ -88,6 +99,8 @@ export function ApplicationScreen({ caseId }: { caseId: string }) {
   const draft = data.status === "draft";
   const canUpload = draft || data.status === "more_information_needed" || (data.kind === "hardship" && data.status !== "outcome_recorded");
   const debts = (answers.debts as Debt[] | undefined) ?? [];
+  // What a file can be said to be: the kinds this application asks for.
+  const kinds = data.still_needed.flatMap((n) => n.types);
   const setDebts = (next: Debt[]) => setAnswers((a) => ({ ...a, debts: next }));
 
   const save = () =>
@@ -102,7 +115,7 @@ export function ApplicationScreen({ caseId }: { caseId: string }) {
     run(async () => {
       await save();
       if (agreed.length) await portalApi.consent(caseId, agreed);
-      return portalApi.submit(caseId);
+      return portalApi.submit(caseId, sendAnyway);
     });
 
   const upload = (file: File | undefined, replaces?: string) => {
@@ -278,6 +291,25 @@ export function ApplicationScreen({ caseId }: { caseId: string }) {
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>
                   {d.file_name} <span className="text-muted-foreground">· {d.type ? humanize(d.type) : "Not yet known"} · {d.status_label}</span>
+                  {d.message && d.state !== "accepted" ? (
+                    <span className={d.state === "unreadable" || d.state === "type_needed" ? "block text-xs font-semibold text-navy" : "block text-xs text-muted-foreground"}>
+                      {d.message}
+                    </span>
+                  ) : null}
+                  {canUpload && (d.state === "type_needed" || d.state === "not_needed") ? (
+                    <select
+                      aria-label={`What is ${d.file_name}?`}
+                      className="mt-1 block rounded-md border px-2 py-0.5 text-xs"
+                      disabled={busy}
+                      value=""
+                      onChange={(e) => e.target.value && run(() => portalApi.setType(caseId, d.id, e.target.value))}
+                    >
+                      <option value="">Choose what it is…</option>
+                      {kinds.map((k) => (
+                        <option key={k} value={k}>{humanize(k)}</option>
+                      ))}
+                    </select>
+                  ) : null}
                 </span>
                 {canUpload ? (
                   <label className="cursor-pointer text-xs font-semibold text-teal underline">
@@ -327,7 +359,21 @@ export function ApplicationScreen({ caseId }: { caseId: string }) {
           {data.missing_to_submit.length ? (
             <p className="text-xs text-muted-foreground">Still needed (as last saved): {data.missing_to_submit.join(", ")}.</p>
           ) : null}
-          <Button disabled={busy} onClick={submit}>
+          {data.warnings.length ? (
+            <div className="space-y-2 rounded-lg border border-gold/50 bg-gold/10 p-3 text-sm text-navy">
+              <p className="font-semibold">Please check these before you send</p>
+              <ul className="list-disc pl-5">
+                {data.warnings.map((w) => (
+                  <li key={w.key}>{w.message}</li>
+                ))}
+              </ul>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={sendAnyway} onChange={(e) => setSendAnyway(e.target.checked)} />
+                Send anyway; the team will check.
+              </label>
+            </div>
+          ) : null}
+          <Button disabled={busy || (data.warnings.length > 0 && !sendAnyway)} onClick={submit}>
             Submit
           </Button>
         </Section>

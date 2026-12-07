@@ -149,6 +149,13 @@ async def borrower_view(
             "Our team still reviews your application.",
         }
     info = _case(case)
+    may_add = case.status in (CaseStatus.DRAFT, CaseStatus.MORE_INFORMATION_NEEDED)
+    intake = await portal.intake_of(session, case) if may_add else None
+    needed = _still_needed(case, documents)
+    if intake is not None and intake.files:
+        # Only a file that can be used counts: not one still being read or unreadable.
+        absent = {spec.key for spec in intake.missing}
+        needed = [{**n, "provided": n["key"] not in absent} for n in needed]
     return {
         "id": info["id"],
         "case_ref": case.case_ref,
@@ -168,12 +175,19 @@ async def borrower_view(
                 "file_name": d.file_name,
                 "type": d.doc_type or d.declared_type,
                 "status_label": BORROWER_DOCUMENT_STATUS[d.status],
+                "state": note.state
+                if (note := (intake.files if intake else {}).get(d.id))
+                else None,
+                "message": note.message if note else None,
             }
             for d in documents
             # Bank-supplied files are never shown to the borrower.
             if d.set_aside_at is None and d.supplied_by == "borrower"
         ],
-        "still_needed": _still_needed(case, documents),
+        "still_needed": needed,
+        "warnings": [
+            {"key": w.key, "message": w.message} for w in (intake.warnings if intake else ())
+        ],
         "missing_to_submit": (
             await portal.missing_to_submit(session, case, application)
             if case.status == CaseStatus.DRAFT

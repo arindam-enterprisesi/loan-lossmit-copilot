@@ -84,7 +84,16 @@ export interface BorrowerApplication {
   purpose: string | null;
   answers: Answers;
   consents_given: string[];
-  documents: { id: string; file_name: string; type: string | null; status_label: string }[];
+  documents: {
+    id: string;
+    file_name: string;
+    type: string | null;
+    status_label: string;
+    state: "reading" | "unreadable" | "type_needed" | "accepted" | "not_needed" | null;
+    message: string | null;
+  }[];
+  /** Too old, expired or not enough: they can be sent anyway, for a person to check. */
+  warnings: { key: string; message: string }[];
   still_needed: { key: string; label: string; types: string[]; provided: boolean }[];
   missing_to_submit: string[];
   request: string | null;
@@ -108,7 +117,10 @@ export const portalApi = {
     if (replaces) body.append("replaces", replaces);
     return send<BorrowerApplication>("POST", `/borrower/applications/${id}/documents`, body);
   },
-  submit: (id: string) => send<BorrowerApplication>("POST", `/borrower/applications/${id}/submit`),
+  submit: (id: string, sendAnyway = false) =>
+    send<BorrowerApplication>("POST", `/borrower/applications/${id}/submit`, { send_anyway: sendAnyway }),
+  setType: (id: string, documentId: string, docType: string) =>
+    send<BorrowerApplication>("PUT", `/borrower/applications/${id}/documents/${documentId}/type`, { doc_type: docType }),
   requestAnswered: (id: string) => send<BorrowerApplication>("POST", `/borrower/applications/${id}/request-answered`),
   withdraw: (id: string) => send<BorrowerApplication>("POST", `/borrower/applications/${id}/withdraw`),
   respond: (id: string, accept: boolean) =>

@@ -323,6 +323,12 @@ ENDPOINTS: tuple[Endpoint, ...] = (
     ep(
         "POST", "/api/v1/borrower/applications/{case_id}/documents", roles=BORROWERS, special=PORTAL
     ),
+    ep(
+        "PUT",
+        "/api/v1/borrower/applications/{case_id}/documents/{document_id}/type",
+        roles=BORROWERS,
+        special=PORTAL,
+    ),
     ep("POST", "/api/v1/borrower/applications/{case_id}/submit", roles=BORROWERS, special=PORTAL),
     ep(
         "POST",

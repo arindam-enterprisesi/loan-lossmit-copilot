@@ -20,6 +20,7 @@ from app.db.enums import DocumentType, Permission, SuppliedBy
 from app.db.session import get_session
 from app.services import documents as document_service
 from app.services import lending_views, portal
+from app.services import review as review_service
 from app.services.auth_config import get_auth_config
 from app.services.ingestion_config import IngestionConfig, get_ingestion_config
 from app.services.portal_config import get_portal_config
@@ -60,6 +61,14 @@ class Answers(BaseModel):
 
 class Consents(BaseModel):
     keys: list[str]
+
+
+class Submit(BaseModel):
+    send_anyway: bool = False
+
+
+class DocumentTypeChoice(BaseModel):
+    doc_type: DocumentType
 
 
 class Response(BaseModel):
@@ -205,6 +214,32 @@ async def upload(
         raise ApiError(503, exc.kind, exc.message) from None
 
 
+@router.put(
+    "/applications/{case_id}/documents/{document_id}/type", operation_id="setMyDocumentType"
+)
+async def set_type(
+    case_id: CaseIdPath,
+    document_id: str,
+    body: DocumentTypeChoice,
+    user: User,
+    session: Session,
+    queue: Queue,
+) -> dict[str, Any]:
+    """The borrower says what one of their own files is, when we could not tell."""
+    try:
+        case, _ = await portal.owned(session, user, case_id)
+        portal.may_upload(case)
+        document = await portal.own_document(session, case, _uuid(document_id))
+        await review_service.set_document_type(
+            session, queue, user, document, body.doc_type.value, "Chosen by the borrower"
+        )
+        return await _view(session, user, case_id)
+    except portal.PortalError as exc:
+        raise _fail(exc) from None
+    except document_service.UploadFailedError as exc:
+        raise ApiError(503, exc.kind, exc.message) from None
+
+
 def _uuid(value: str) -> Any:
     from uuid import UUID
 
@@ -215,10 +250,14 @@ def _uuid(value: str) -> Any:
 
 
 @router.post("/applications/{case_id}/submit", operation_id="submitMyApplication")
-async def submit(case_id: CaseIdPath, user: User, session: Session) -> dict[str, Any]:
+async def submit(
+    case_id: CaseIdPath, user: User, session: Session, body: Submit | None = None
+) -> dict[str, Any]:
     try:
         case, application = await portal.owned(session, user, case_id)
-        await portal.submit(session, user, case, application)
+        await portal.submit(
+            session, user, case, application, send_anyway=bool(body and body.send_anyway)
+        )
         await session.commit()
         return await _view(session, user, case_id)
     except portal.PortalError as exc:

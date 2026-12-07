@@ -38,6 +38,7 @@ class PortalConfig(_Strict):
     version: str
     label: Literal["illustrative", "authoritative"]
     income_difference_review: Decimal
+    intake_messages: dict[str, str]
     consents: list[Consent]
     products: dict[str, ProductSpec]
 

@@ -250,7 +250,7 @@ DATED = {
 }
 
 
-def _newest(documents: list[ReadDocument], names: tuple[str, ...]) -> date | None:
+def newest_date(documents: list[ReadDocument], names: tuple[str, ...]) -> date | None:
     """The latest of the dates the documents carry, each taken from the first field that has one."""
     found: list[date] = []
     for document in documents:
@@ -264,7 +264,7 @@ def _newest(documents: list[ReadDocument], names: tuple[str, ...]) -> date | Non
 
 def _by_date(documents: list[ReadDocument], names: tuple[str, ...]) -> list[ReadDocument]:
     """Oldest first by the date each carries, so the last is the newest, not the last upload."""
-    return sorted(documents, key=lambda d: _newest([d], names) or date.min)
+    return sorted(documents, key=lambda d: newest_date([d], names) or date.min)
 
 
 def _recent(slips: list[ReadDocument], reference: date) -> list[ReadDocument]:
@@ -275,7 +275,7 @@ def _recent(slips: list[ReadDocument], reference: date) -> list[ReadDocument]:
     recent = [
         s
         for s in slips
-        if (dated := _newest([s], DATED["pay_stub"])) and (reference - dated).days <= int(limit)
+        if (dated := newest_date([s], DATED["pay_stub"])) and (reference - dated).days <= int(limit)
     ]
     return recent or slips
 
@@ -482,14 +482,14 @@ async def gather(session: AsyncSession, case: Case) -> FileFacts:
         settled_balance=sum((debts[i]["balance"] for i in paid_off), ZERO),
         settled_unsecured=unsecured - max(declared_left[1], bureau_left[1], bank_exposure),
         document_dates=tuple(
-            (kind, None if (dated := _newest(read[kind], names)) is None else dated.isoformat())
+            (kind, None if (dated := newest_date(read[kind], names)) is None else dated.isoformat())
             for kind, names in DATED.items()
             if read.get(kind)
         ),
-        id_expires_on=_newest(identity, ("expiry_date",)),
+        id_expires_on=newest_date(identity, ("expiry_date",)),
         passport_undated=bool(read.get("passport"))
         and not read.get("national_id")
-        and _newest(read["passport"], ("expiry_date",)) is None,
+        and newest_date(read["passport"], ("expiry_date",)) is None,
     )
 
     first = identity[-1] if identity else None

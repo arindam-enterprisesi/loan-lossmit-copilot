@@ -34,7 +34,8 @@ const application: BorrowerApplication = {
   purpose: "vehicle",
   answers: {},
   consents_given: ["data_processing", "credit_bureau"],
-  documents: [{ id: "d1", file_name: "payslip.pdf", type: "pay_stub", status_label: "Received" }],
+  documents: [{ id: "d1", file_name: "payslip.pdf", type: "pay_stub", status_label: "Received", state: "accepted", message: "Received." }],
+  warnings: [],
   still_needed: [{ key: "payslips", label: "Recent payslips", types: ["pay_stub"], provided: true }],
   missing_to_submit: [],
   request: null,
@@ -82,6 +83,39 @@ describe("borrower application", () => {
     expect(document.body.textContent).not.toMatch(BANNED);
     fireEvent.click(screen.getByRole("button", { name: "Yes, withdraw it" }));
     await waitFor(() => expect(sent()).toBe(true));
+  });
+
+  it("names an old document, waits for a tick before sending, and lets a file be named", async () => {
+    const draft: BorrowerApplication = {
+      ...application,
+      status: "draft",
+      status_label: "Draft",
+      revised_terms: null,
+      documents: [{ id: "d2", file_name: "scan.pdf", type: null, status_label: "Received", state: "type_needed", message: "We could not tell what this is. Please choose what it is." }],
+      warnings: [{ key: "payslip_max_age_days", message: "Your newest payslip is dated 1 May 2026. Please send one from the last 45 days." }],
+    };
+    const fetch = vi.fn(
+      async (url: string) => new Response(JSON.stringify(url.endsWith("/options") ? { products: {}, consents: [] } : draft), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<ApplicationScreen caseId="c1" />);
+    expect(await screen.findByText(/dated 1 May 2026/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+    expect(document.body.textContent).not.toMatch(BANNED);
+
+    fireEvent.change(screen.getByLabelText("What is scan.pdf?"), { target: { value: "pay_stub" } });
+    await waitFor(() => {
+      const sent = fetch.mock.calls.find(([url]) => url.endsWith("/documents/d2/type"));
+      expect(sent).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByLabelText("Send anyway; the team will check."));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => {
+      const sent = fetch.mock.calls.find(([url]) => url.endsWith("/submit")) as [string, RequestInit] | undefined;
+      expect(sent?.[1]?.body).toBe(JSON.stringify({ send_anyway: true }));
+    });
   });
 
   it("says why a second application of the same kind cannot be started", async () => {

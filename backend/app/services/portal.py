@@ -27,6 +27,7 @@ from app.db.enums import (
     ProposalStatus,
     RequestStatus,
     Role,
+    SuppliedBy,
 )
 from app.db.models import (
     Application,
@@ -42,7 +43,14 @@ from app.db.models import (
     ServicingAccount,
     User,
 )
-from app.services import audit, case_participants, case_status, pl_inputs, pl_underwriting
+from app.services import (
+    audit,
+    case_participants,
+    case_status,
+    intake_checks,
+    pl_inputs,
+    pl_underwriting,
+)
 from app.services.analysis_config import get_analysis_config
 from app.services.cases import next_case_ref
 from app.services.completeness_runs import run_completeness
@@ -350,6 +358,22 @@ async def record_hardship_received(session: AsyncSession, user: CurrentUser, cas
         await session.flush()
 
 
+async def own_document(session: AsyncSession, case: Case, document_id: uuid.UUID) -> Document:
+    """A file the borrower sent themselves; one the bank added is not theirs to change."""
+    document = await session.scalar(
+        sa.select(Document).where(
+            Document.id == document_id,
+            Document.case_id == case.id,
+            Document.supplied_by == SuppliedBy.BORROWER,
+        )
+    )
+    if document is None:
+        raise PortalError("not_found", "Document not found", 404)
+    if document.status in (DocumentStatus.UPLOADED, DocumentStatus.PROCESSING):
+        raise PortalError("still_reading", "This file is still being read. Try again shortly.")
+    return document
+
+
 async def set_aside(
     session: AsyncSession,
     user: CurrentUser,
@@ -402,9 +426,29 @@ async def missing_to_submit(
         for c in get_portal_config().consents
         if c.key not in given
     ]
-    if not await pl_inputs.documents_in_use(session, case.id):
-        missing.append("at least one document")
+    if kind == "hardship":
+        if not await pl_inputs.documents_in_use(session, case.id):
+            missing.append("at least one document")
+        return missing
+    intake = await intake_of(session, case)
+    missing += [spec.label for spec in intake.missing]
+    if intake.reading:
+        missing.append("a file is still being read")
     return missing
+
+
+async def intake_of(session: AsyncSession, case: Case) -> intake_checks.Intake:
+    """What the borrower's files look like today (app.services.intake_checks)."""
+    _, answers = await pl_inputs.latest_answers(session, case.id)
+    return await intake_checks.assess(
+        session,
+        case,
+        kind_of(case),
+        await pl_inputs.documents_in_use(session, case.id),
+        answers,
+        mortgage_checklist=MORTGAGE_CHECKLIST,
+        today=datetime.now(UTC).date(),
+    )
 
 
 async def _after_checks_status(session: AsyncSession, case: Case) -> CaseStatus:
@@ -422,12 +466,35 @@ async def _run_checks(session: AsyncSession, case: Case) -> None:
 
 
 async def submit(
-    session: AsyncSession, user: CurrentUser, case: Case, application: Application
+    session: AsyncSession,
+    user: CurrentUser,
+    case: Case,
+    application: Application,
+    *,
+    send_anyway: bool = False,
 ) -> None:
     _editable(case)
     missing = await missing_to_submit(session, case, application)
     if missing:
         raise PortalError("incomplete", f"Still needed: {', '.join(missing)}.", 422)
+    warnings = (await intake_of(session, case)).warnings
+    if warnings and not send_anyway:
+        raise PortalError(
+            "check_documents",
+            " ".join(w.message for w in warnings) + ' Tick "Send anyway" to send it as it is.',
+            422,
+        )
+    if warnings:
+        await audit.record(
+            session,
+            actor_id=uuid.UUID(user.id),
+            role="borrower",
+            action="application.sent_with_warnings",
+            entity_type="case",
+            entity_id=case.id,
+            case_id=case.id,
+            after={"warnings": [w.key for w in warnings]},
+        )
     _, answers = await pl_inputs.latest_answers(session, case.id)
     names = [str(answers["full_name"]).strip()[:200]]
     case.borrower_names = names
