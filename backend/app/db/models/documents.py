@@ -128,6 +128,8 @@ class Line(Base):
     page_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("pages.id", ondelete="CASCADE"))
     line_ref: Mapped[str] = mapped_column(sa.Text)
     text: Mapped[str] = mapped_column(sa.Text)
+    # The same row with " | " between table columns; NULL outside tables. Only extraction reads it.
+    layout_text: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     # Fractions of page width and height (0 to 1): {"x0": .., "y0": .., "x1": .., "y1": ..}
     bbox: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # NULL for text-layer lines that have no OCR confidence.
