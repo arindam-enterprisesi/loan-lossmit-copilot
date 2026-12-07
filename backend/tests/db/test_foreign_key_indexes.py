@@ -20,6 +20,15 @@ ACTOR_COLUMNS = {
     "signed_by",
     "overridden_by",
     "verified_by",
+    "accepted_by",
+    "actor_id",
+    "closed_by",
+    "raised_by",
+    "recorded_by",
+    "released_by",
+    "sent_by",
+    "set_aside_by",
+    "uploaded_by",
     "by",  # draft_actions: who reviewed or recorded a release
 }
 

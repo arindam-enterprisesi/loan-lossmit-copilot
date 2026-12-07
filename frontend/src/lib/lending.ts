@@ -90,7 +90,8 @@ export interface BorrowerApplication {
   request: string | null;
   messages: Letter[];
   letters: Letter[];
-  revised_terms: { requested: Terms; revised: Terms; note: string } | null;
+  revised_terms: { requested: Terms; revised: Terms; note: string; answer_by: string | null } | null;
+  can_withdraw: boolean;
 }
 
 export const portalApi = {
@@ -109,6 +110,7 @@ export const portalApi = {
   },
   submit: (id: string) => send<BorrowerApplication>("POST", `/borrower/applications/${id}/submit`),
   requestAnswered: (id: string) => send<BorrowerApplication>("POST", `/borrower/applications/${id}/request-answered`),
+  withdraw: (id: string) => send<BorrowerApplication>("POST", `/borrower/applications/${id}/withdraw`),
   respond: (id: string, accept: boolean) =>
     send<BorrowerApplication>("POST", `/borrower/applications/${id}/revised-terms`, { accept }),
 };
@@ -170,6 +172,13 @@ export interface Assessment {
   documents_pending: number;
 }
 
+/** A person's note on one thing on the file. */
+export interface Noted {
+  note: string;
+  by: string | null;
+  at: string;
+}
+
 export interface MemoCondition {
   id: string;
   text: string;
@@ -179,6 +188,7 @@ export interface MemoCondition {
   priority: string;
   source: "agent" | "user";
   by: string | null;
+  met: Noted | null;
 }
 
 export interface StaffFile {
@@ -195,6 +205,12 @@ export interface StaffFile {
   }[];
   still_needed: { key: string; label: string; provided: boolean }[];
   assessment: Assessment | null;
+  /** Differences and "for review" results a person notes before Proceed. */
+  points: { key: string; title: string; subject: string; looked_at: Noted | null }[];
+  /** Existing debts, listed only when the loan is for paying off debts. */
+  debts: { key: string; label: string; monthly_payment: string; balance: string; paid_off: boolean; note: string | null }[];
+  /** Staff corrections of what the borrower typed. */
+  corrections: { by: string | null; at: string; reason: string; changes: { field: string; before: unknown; after: unknown }[] }[];
   checks: { kind: string; result: string; note: string; amount: string | null; by: string; at: string }[];
   exceptions: {
     id: string;

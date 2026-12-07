@@ -17,7 +17,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_open_file,
+    require_permission,
+)
 from app.api.errors import ApiError
 from app.api.schemas.income import (
     ComponentReviewIn,
@@ -60,6 +66,7 @@ async def run_income_analysis(
 ) -> IncomeRunAccepted:
     """Queue an analysis of the case's documents. Poll the job, then read ``/latest``."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         run, job = await income_runs.start_run(session, queue, user, case_id)
     except UploadFailedError as exc:
@@ -94,6 +101,7 @@ async def review_income_component(
 ) -> IncomeAnalysisOut:
     """Include or exclude a component, with a reason. The candidate is recalculated at once."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         wanted = uuid.UUID(component_id)
     except ValueError:

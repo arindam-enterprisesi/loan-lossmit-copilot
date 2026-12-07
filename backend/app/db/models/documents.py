@@ -74,7 +74,7 @@ class Document(Base):
     set_aside_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     set_aside_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     replaced_by: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), index=True, nullable=True
     )
     tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { humanize } from "@/lib/format";
 import type { MemoCondition, StaffFile } from "@/lib/lending";
-import { Pill, Section, day } from "../parts";
+import { Pill, Section, closed, day } from "../parts";
 import type { PartProps } from "../file-screen";
 
 const STAGE: Record<string, string> = {
@@ -35,7 +35,9 @@ function Heading({ children }: { children: React.ReactNode }) {
   return <h3 className="text-sm font-bold text-navy">{children}</h3>;
 }
 
-function Condition({ condition, open, act, busy }: Pick<PartProps, "act" | "busy"> & { condition: MemoCondition; open: boolean }) {
+function Condition({ condition, open, locked, act, busy }: Pick<PartProps, "act" | "busy"> & { condition: MemoCondition; open: boolean; locked: boolean }) {
+  const [met, setMet] = useState("");
+  const accepted = condition.decision === "accepted" || condition.decision === "edited";
   const [text, setText] = useState(condition.edited_text ?? condition.text);
   const [reason, setReason] = useState("");
   const decide = (decision: "accepted" | "edited" | "rejected") =>
@@ -71,6 +73,21 @@ function Condition({ condition, open, act, busy }: Pick<PartProps, "act" | "busy
           </Button>
         </div>
       ) : null}
+      {condition.met ? (
+        <div className="text-xs">
+          <Pill tone="good">Met</Pill> {condition.met.note}
+          <span className="text-muted-foreground">
+            {" "}· {condition.met.by}, {day(condition.met.at)}
+          </span>
+        </div>
+      ) : accepted && !locked ? (
+        <div className="flex flex-wrap items-center gap-1">
+          <input aria-label={`How it was met: ${condition.edited_text ?? condition.text}`} placeholder="How was it met?" className={`${INPUT} w-96`} value={met} onChange={(e) => setMet(e.target.value)} />
+          <Button size="sm" variant="outline" disabled={busy || !met.trim()} onClick={() => act(`memo/conditions/${condition.id}/met`, { text: met })}>
+            Mark as met
+          </Button>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -82,7 +99,7 @@ export function Copilot({ file, act, busy }: PartProps) {
   const report = file.report;
   const job = file.agents_job;
   const running = copilotRunning(file);
-  const locked = file.case.status === "outcome_recorded";
+  const locked = closed(file.case.status);
   const open = !locked && report?.status === "draft";
   const narrative = report?.sections.narrative;
   const references = report?.sections.policy_references ?? [];
@@ -140,10 +157,11 @@ export function Copilot({ file, act, busy }: PartProps) {
 
           <div>
             <Heading>Conditions</Heading>
+            <p className="text-xs text-muted-foreground">Before Proceed: accept or reject each one, and mark each accepted one as met.</p>
             {report.conditions.length ? (
               <ul className="divide-y text-sm">
                 {report.conditions.map((c) => (
-                  <Condition key={c.id} condition={c} open={Boolean(open)} act={act} busy={busy} />
+                  <Condition key={c.id} condition={c} open={Boolean(open)} locked={locked} act={act} busy={busy} />
                 ))}
               </ul>
             ) : (

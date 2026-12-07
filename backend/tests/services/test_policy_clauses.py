@@ -1,13 +1,16 @@
 """The text behind each clause a personal loan rule cites."""
 
 import re
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import pypdfium2
+import pytest
 
 from app.db.enums import CheckKind, CheckResult
+from app.services import credit_policy
 from app.services.credit_policy import get_pack, load_clauses, passages_for
 from app.services.personal_loan import Inputs, evaluate
 
@@ -89,7 +92,13 @@ def test_lines_with_decision_wording_are_counted_but_not_shown() -> None:
     assert not [line for line in shown if re.search(r"approv|eligib|qualif|\boffer", line, re.I)]
 
 
-def test_an_unconfirmed_value_says_so() -> None:
+def test_an_unconfirmed_value_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    pack = get_pack()
+    parameters = tuple(
+        p.model_copy(update={"status": "unconfirmed"}) if p.id == "BB-22" else p
+        for p in pack.parameters
+    )
+    monkeypatch.setattr(credit_policy, "get_pack", lambda: replace(pack, parameters=parameters))
     (only,) = passages_for("BB-22")
     assert "unconfirmed" in only["lines"][0]
 

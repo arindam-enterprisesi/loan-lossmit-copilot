@@ -17,7 +17,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_open_file,
+    require_permission,
+)
 from app.api.errors import ApiError
 from app.api.schemas.credit import CreditAnalysisOut, CreditRunAccepted, analysis_from_view
 from app.api.schemas.jobs import JobOut
@@ -55,6 +61,7 @@ async def run_credit_analysis(
 ) -> CreditRunAccepted:
     """Queue an analysis of the case's credit report. Poll the job, then read ``/latest``."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         run, job = await credit_runs.start_run(session, queue, user, case_id)
     except UploadFailedError as exc:

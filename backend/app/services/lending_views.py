@@ -30,11 +30,13 @@ from app.db.models import (
     AgentRun,
     Application,
     ApplicationOutcome,
+    ApplicationVersion,
     Case,
     Document,
     Draft,
     DraftAction,
     DraftVersion,
+    FileNote,
     Flag,
     InformationRequest,
     Job,
@@ -116,6 +118,7 @@ def _still_needed(case: Case, documents: list[Document]) -> list[dict[str, Any]]
 async def borrower_view(
     session: AsyncSession, case: Case, application: Application
 ) -> dict[str, Any]:
+    await pl_underwriting.expire_terms(session, case)
     documents = await _all_documents(session, case.id)
     _, answers = await pl_inputs.latest_answers(session, case.id)
     request = await session.scalar(
@@ -128,7 +131,9 @@ async def borrower_view(
     sent = next((p for p in proposals if p.status == ProposalStatus.SENT), None)
     terms = None
     if sent is not None:
+        last = pl_underwriting.terms_expire_on(sent)
         terms = {
+            "answer_by": last.isoformat() if last else None,
             "requested": {
                 "amount": _money(application.amount),
                 "term_months": application.term_months,
@@ -180,6 +185,9 @@ async def borrower_view(
             for m in await portal.messages_of(session, case.id)
         ],
         "revised_terms": terms,
+        "can_withdraw": info["kind"] != "hardship"
+        and case.status
+        not in (CaseStatus.DRAFT, CaseStatus.OUTCOME_RECORDED, CaseStatus.WITHDRAWN),
         "letters": await _released_letters(session, case.id),
     }
 
@@ -204,6 +212,45 @@ async def _released_letters(session: AsyncSession, case_id: uuid.UUID) -> list[d
 async def _names(session: AsyncSession) -> dict[uuid.UUID, str]:
     rows = await session.execute(sa.select(User.id, User.name))
     return {i: n for i, n in rows.all()}
+
+
+def _noted(note: FileNote | None, names: dict[uuid.UUID, str]) -> dict[str, Any] | None:
+    if note is None:
+        return None
+    return {
+        "note": note.note,
+        "by": names.get(note.recorded_by),
+        "at": note.created_at.isoformat(),
+    }
+
+
+async def _corrections(
+    session: AsyncSession, case_id: uuid.UUID, names: dict[uuid.UUID, str]
+) -> list[dict[str, Any]]:
+    """What staff changed in the borrower's answers: before, after, who and why."""
+    versions = await session.scalars(
+        sa.select(ApplicationVersion)
+        .where(ApplicationVersion.case_id == case_id)
+        .order_by(ApplicationVersion.version)
+    )
+    found: list[dict[str, Any]] = []
+    previous: dict[str, Any] = {}
+    for row in versions:
+        if row.reason is not None:
+            found.append(
+                {
+                    "by": names.get(row.created_by),
+                    "at": row.created_at.isoformat(),
+                    "reason": row.reason,
+                    "changes": [
+                        {"field": key, "before": previous.get(key), "after": value}
+                        for key, value in row.answers.items()
+                        if previous.get(key) != value
+                    ],
+                }
+            )
+        previous = row.answers
+    return found
 
 
 def _assessment(assessment: pl_underwriting.Assessment) -> dict[str, Any]:
@@ -252,7 +299,9 @@ async def _agents_job(session: AsyncSession, case_id: uuid.UUID) -> dict[str, An
 
 
 async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> dict[str, Any]:
+    await pl_underwriting.expire_terms(session, case)
     names = await _names(session)
+    notes = await pl_inputs.notes_of(session, case.id)
     documents = await _all_documents(session, case.id)
     application = await session.scalar(sa.select(Application).where(Application.case_id == case.id))
     _, answers = await pl_inputs.latest_answers(session, case.id)
@@ -279,6 +328,7 @@ async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> di
                     "priority": c.priority.value,
                     "source": c.source.value,
                     "by": names.get(c.decided_by) if c.decided_by else None,
+                    "met": _noted(notes.get(("condition_met", pl_underwriting.met_key(c))), names),
                 }
                 for c in await pl_memo.conditions_of(session, report)
             ],
@@ -297,7 +347,7 @@ async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> di
     can_record = case.pillar == Pillar.UNDERWRITING
     blockers = (
         {o.value: await pl_underwriting.outcome_blockers(session, user, case, o) for o in Outcome}
-        if can_record and case.status != CaseStatus.OUTCOME_RECORDED
+        if can_record and case.status not in (CaseStatus.OUTCOME_RECORDED, CaseStatus.WITHDRAWN)
         else {}
     )
     match = await session.scalar(
@@ -345,6 +395,31 @@ async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> di
         ],
         "still_needed": _still_needed(case, documents) if application else [],
         "assessment": _assessment(assessment) if assessment else None,
+        "points": []
+        if assessment is None
+        else [
+            {
+                "key": p.key,
+                "title": p.title,
+                "subject": p.subject,
+                "looked_at": _noted(p.note, names),
+            }
+            for p in pl_underwriting.points_of(assessment, notes)
+        ],
+        "debts": []
+        if assessment is None or application is None or application.purpose != "debt_consolidation"
+        else [
+            {
+                "key": d["key"],
+                "label": d["label"],
+                "monthly_payment": _money(d["monthly_payment"]),
+                "balance": _money(d["balance"]),
+                "paid_off": d["paid_off"],
+                "note": d["note"],
+            }
+            for d in assessment.facts.debts
+        ],
+        "corrections": await _corrections(session, case.id, names) if application else [],
         "checks": [
             {
                 "kind": c.kind.value,

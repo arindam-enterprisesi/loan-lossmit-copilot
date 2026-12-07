@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -76,8 +77,14 @@ def _pdf(title: str, lines: list[str]) -> bytes:
     return build_pdf([page], title=title)
 
 
-def documents(a: Applicant) -> dict[str, bytes]:
-    """File name -> PDF bytes for one applicant."""
+def documents(a: Applicant, as_of: date | None = None) -> dict[str, bytes]:
+    """File name -> PDF bytes for one applicant. Dated shortly before ``as_of`` (today), so the
+    documents stay recent whenever the demo is run."""
+    today = as_of or date.today()
+    paid = today - timedelta(days=7)
+    from_day = paid - timedelta(days=29)
+    rent_day, spend_day = paid - timedelta(days=2), paid - timedelta(days=1)
+    credit_day = paid - timedelta(days=3)
     deductions = a.gross - a.net
     opening = Decimal("2100.00")
     rent = Decimal(a.housing)
@@ -103,14 +110,14 @@ def documents(a: Applicant) -> dict[str, bytes]:
                 "Issued by: Island Light and Power",
                 f"Name: {a.name}",
                 f"Address: {a.address}",
-                "Date: 15/11/2026",
+                f"Date: {today - timedelta(days=22):%d/%m/%Y}",
             ],
         ),
         "job_letter.pdf": _pdf(
             "Job letter",
             [
                 "EMPLOYMENT CONFIRMATION LETTER",
-                "Letter date: 20/11/2026",
+                f"Letter date: {today - timedelta(days=17):%d/%m/%Y}",
                 f"Employer: {a.employer}",
                 f"Employee: {a.name}",
                 f"Position: {a.position}",
@@ -125,8 +132,8 @@ def documents(a: Applicant) -> dict[str, bytes]:
                 a.employer,
                 "EARNINGS STATEMENT",
                 f"Employee: {a.name}",
-                "Pay period: 01/11/2026 to 30/11/2026",
-                "Pay date: 30/11/2026",
+                f"Pay period: {from_day:%d/%m/%Y} to {paid:%d/%m/%Y}",
+                f"Pay date: {paid:%d/%m/%Y}",
                 "Pay frequency: Monthly",
                 "EARNINGS current year-to-date",
                 f"Regular {a.gross:,.2f} {a.gross * 11:,.2f}",
@@ -142,11 +149,11 @@ def documents(a: Applicant) -> dict[str, bytes]:
                 "STATEMENT OF ACCOUNT",
                 f"Account holder: {a.name}",
                 "Account ending 4821",
-                "Statement period: 2026-11-01 to 2026-11-30",
+                f"Statement period: {from_day} to {paid}",
                 f"Opening balance {opening:,.2f}",
-                f"2026-11-28 PAYROLL {a.employer.upper()} {a.net:,.2f} {after_pay:,.2f}",
-                f"2026-11-29 RENT -{rent:,.2f} {after_rent:,.2f}",
-                f"2026-11-30 GROCERIES AND UTILITIES -{spend:,.2f} {closing:,.2f}",
+                f"{credit_day} PAYROLL {a.employer.upper()} {a.net:,.2f} {after_pay:,.2f}",
+                f"{rent_day} RENT -{rent:,.2f} {after_rent:,.2f}",
+                f"{spend_day} GROCERIES AND UTILITIES -{spend:,.2f} {closing:,.2f}",
                 f"Total deposits and credits {a.net:,.2f}",
                 f"Total withdrawals and debits {rent + spend:,.2f}",
                 f"Closing balance {closing:,.2f}",

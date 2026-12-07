@@ -41,11 +41,13 @@ WHAT_IF_FIGURES = (
     "debt_service_ratio",
     "residual_income",
     "unsecured_exposure",
+    "debt_payments_counted",
 )
 CHECK_NAMES = {
     "employer": "employer",
     "sanctions_aml": "sanctions and AML",
     "existing_exposure": "existing exposure",
+    "other_income": "other income",
 }
 
 

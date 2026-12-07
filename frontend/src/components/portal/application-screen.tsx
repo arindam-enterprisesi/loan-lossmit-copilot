@@ -7,22 +7,13 @@ import { Button } from "@/components/ui/button";
 import { FIELD, Labelled, Pill, Section, day, useLoad } from "@/components/lending/parts";
 import { formatMoney, humanize } from "@/lib/format";
 import { portalApi, type Answers, type BorrowerApplication, type PortalOptions } from "@/lib/lending";
-import { PURPOSES, QUESTIONS, type Question } from "./questions";
+import { DEBT_KINDS, PURPOSES, QUESTIONS, type Question } from "./questions";
 
 interface Debt {
   kind: string;
   balance: string;
   monthly_payment: string;
 }
-
-const DEBT_KINDS: [string, string][] = [
-  ["credit_card", "Credit card"],
-  ["personal_loan", "Personal loan"],
-  ["vehicle_loan", "Vehicle loan"],
-  ["mortgage", "Mortgage"],
-  ["buy_now_pay_later", "Buy now, pay later"],
-  ["guarantee", "Loan I guarantee for someone"],
-];
 
 function Control({ q, value, onChange, disabled }: { q: Question; value: unknown; onChange: (v: unknown) => void; disabled: boolean }) {
   const text = value === null || value === undefined ? "" : String(value);
@@ -64,6 +55,7 @@ export function ApplicationScreen({ caseId }: { caseId: string }) {
   const [terms, setTerms] = useState({ amount: "", term_months: "", purpose: "" });
   const [agreed, setAgreed] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [filled, setFilled] = useState(false);
 
   useEffect(() => {
@@ -179,6 +171,9 @@ export function ApplicationScreen({ caseId }: { caseId: string }) {
               </tr>
             </tbody>
           </table>
+          {data.revised_terms.answer_by ? (
+            <p className="text-sm">Please answer by {data.revised_terms.answer_by}. After that day these terms lapse.</p>
+          ) : null}
           <div className="flex gap-2">
             <Button size="sm" disabled={busy} onClick={() => run(() => portalApi.respond(caseId, true))}>
               Accept these terms
@@ -335,6 +330,33 @@ export function ApplicationScreen({ caseId }: { caseId: string }) {
           <Button disabled={busy} onClick={submit}>
             Submit
           </Button>
+        </Section>
+      ) : null}
+
+      {data.can_withdraw ? (
+        <Section title="Withdraw this application" note="Use this if you no longer want the loan.">
+          {withdrawing ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>Withdraw {data.case_ref}? This cannot be undone. You can start a new application afterwards.</span>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={async () => {
+                  await run(() => portalApi.withdraw(caseId));
+                  setWithdrawing(false);
+                }}
+              >
+                Yes, withdraw it
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setWithdrawing(false)}>
+                Keep it
+              </Button>
+            </div>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => setWithdrawing(true)}>
+              Withdraw application
+            </Button>
+          )}
         </Section>
       ) : null}
     </div>

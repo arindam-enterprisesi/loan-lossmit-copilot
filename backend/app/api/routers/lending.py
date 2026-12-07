@@ -6,14 +6,20 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import jobs as agent_jobs
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_permission,
+)
 from app.api.errors import ApiError
 from app.db.enums import CheckKind, CheckResult, ConditionDecision, Outcome, Permission, Product
 from app.db.models import Case
@@ -65,6 +71,58 @@ class Terms(BaseModel):
 class SignOffIn(BaseModel):
     returned: bool = False
     note: str | None = Field(default=None, max_length=2000)
+
+
+class PointIn(BaseModel):
+    key: str = Field(max_length=120)
+    note: str = Field(max_length=2000)
+
+
+class DebtIn(BaseModel):
+    key: str = Field(max_length=120)
+    paid_off: bool
+    note: str = Field(max_length=2000)
+
+
+Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+
+
+class DeclaredDebt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(max_length=40)
+    monthly_payment: Money
+    balance: Money
+
+
+class AnswerChanges(BaseModel):
+    """The answers staff may correct. The amount and term asked for are not among them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    date_of_birth: date | None = None
+    national_id_number: str | None = Field(default=None, min_length=1, max_length=40)
+    address: str | None = Field(default=None, min_length=1, max_length=300)
+    resident: bool | None = None
+    employer_name: str | None = Field(default=None, min_length=1, max_length=200)
+    employment_type: (
+        Literal["permanent", "temporary", "probation", "self_employed", "retired"] | None
+    ) = None
+    employment_start_date: date | None = None
+    household_size: int | None = Field(default=None, ge=1, le=30)
+    monthly_gross_income: Money | None = None
+    monthly_net_income: Money | None = None
+    monthly_other_income: Money | None = None
+    housing_cost: Money | None = None
+    living_costs: Money | None = None
+    debts: list[DeclaredDebt] | None = Field(default=None, max_length=30)
+    politically_exposed: bool | None = None
+
+
+class CorrectionIn(BaseModel):
+    changes: AnswerChanges
+    reason: str = Field(max_length=2000)
 
 
 class ConditionIn(BaseModel):
@@ -334,6 +392,66 @@ async def decide_condition(
     )
 
 
+@router.post("/cases/{case_id}/memo/conditions/{condition_id}/met", operation_id="markConditionMet")
+async def condition_met(
+    case_id: CaseIdPath,
+    condition_id: uuid.UUID,
+    body: Text,
+    user: Reviewer,
+    session: Session,
+) -> dict[str, Any]:
+    case = await _personal(session, user, case_id)
+    return await _act(
+        session,
+        user,
+        case,
+        lambda: pl_underwriting.mark_condition_met(session, user, case, condition_id, body.text),
+    )
+
+
+@router.post("/cases/{case_id}/points", operation_id="noteReviewPoint")
+async def look_at(
+    case_id: CaseIdPath, body: PointIn, user: Reviewer, session: Session
+) -> dict[str, Any]:
+    """Note that a mismatch or a "for review" result was looked at."""
+    case = await _personal(session, user, case_id)
+    return await _act(
+        session,
+        user,
+        case,
+        lambda: pl_underwriting.look_at(session, user, case, body.key, body.note),
+    )
+
+
+@router.post("/cases/{case_id}/debts", operation_id="markDebtPaidOff")
+async def paid_off(
+    case_id: CaseIdPath, body: DebtIn, user: Reviewer, session: Session
+) -> dict[str, Any]:
+    case = await _personal(session, user, case_id)
+    return await _act(
+        session,
+        user,
+        case,
+        lambda: pl_underwriting.mark_paid_off(
+            session, user, case, body.key, body.paid_off, body.note
+        ),
+    )
+
+
+@router.post("/cases/{case_id}/answers", operation_id="correctAnswers")
+async def correct_answers(
+    case_id: CaseIdPath, body: CorrectionIn, user: Reviewer, session: Session
+) -> dict[str, Any]:
+    case = await _personal(session, user, case_id)
+    changes = body.changes.model_dump(mode="json", exclude_unset=True, exclude_none=True)
+    return await _act(
+        session,
+        user,
+        case,
+        lambda: pl_underwriting.correct_answers(session, user, case, changes, body.reason),
+    )
+
+
 @router.post("/cases/{case_id}/memo/sign-off", operation_id="signOffCreditMemo")
 async def sign_off(
     case_id: CaseIdPath, body: SignOffIn, user: Reviewer, session: Session
@@ -381,7 +499,8 @@ async def set_aside(
     case = await _case(session, user, case_id)
 
     async def action() -> None:
-        pl_underwriting.require_unlocked(case)
+        # Locked files, and a hardship case waiting for its second review, refuse this.
+        await require_may_change(session, case.id, user)
         if not body.text.strip():
             raise portal.PortalError("reason_required", "Say why it is set aside.", 422)
         await portal.set_aside(session, user, case, document_id, body.text)
@@ -399,6 +518,7 @@ async def confirm_loan_match(
 ) -> dict[str, Any]:
     """Attach the loan to a hardship case and start the loss mitigation pipeline."""
     case = await _case(session, user, case_id)
+    await require_may_change(session, case.id, user)
     try:
         await loan_match.confirm(session, user, case, body.loan_number)
     except portal.PortalError as exc:

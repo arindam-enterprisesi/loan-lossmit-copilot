@@ -11,6 +11,7 @@ import pytest
 from app.db.enums import CheckKind, CheckResult, Lane
 from app.services.credit_policy import get_pack
 from app.services.personal_loan import (
+    REQUIRED_CHECKS,
     Inputs,
     debt_service_ratio,
     evaluate,
@@ -57,7 +58,8 @@ def test_barbados_worked_example() -> None:
     assert result.lane == Lane.NO_EXCEPTIONS_FOUND
     # Above BBD 20,000 of unsecured exposure: a second person reviews it.
     assert result.second_review_reasons == ("above_credit_officer_authority",)
-    assert set(result.pending_checks) == {k.value for k in CheckKind}
+    # Proof of other income is only asked for when other income is claimed.
+    assert set(result.pending_checks) == {k.value for k in REQUIRED_CHECKS}
 
 
 def test_instalment_without_interest() -> None:
@@ -89,9 +91,14 @@ def test_an_unconfirmed_value_is_not_used() -> None:
         p.model_copy(update={"status": "unconfirmed"}) if p.key == "residual_income_min" else p
         for p in pack.parameters
     )
-    result = evaluate(replace(pack, parameters=parameters), EXAMPLE)
+    changed = replace(pack, parameters=parameters)
+    result = evaluate(changed, EXAMPLE)
     assert next(r for r in result.results if r.rule_id == "R-RESIDUAL").status == "cannot_check"
-    assert pack.parameter("revised_terms_days", date(2026, 12, 7)) is None
+    assert changed.parameter("residual_income_min", date(2026, 12, 7)) is None
+
+
+def test_revised_terms_stay_open_for_fourteen_days() -> None:
+    assert get_pack().value("revised_terms_days", date(2026, 12, 7)) == D("14")  # BB-22
 
 
 def test_a_recorded_sanctions_issue_is_prohibited() -> None:

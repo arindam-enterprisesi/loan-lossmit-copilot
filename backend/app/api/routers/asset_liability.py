@@ -19,7 +19,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_open_file,
+    require_permission,
+)
 from app.api.errors import ApiError
 from app.api.schemas.assets import (
     AssetAnalysisOut,
@@ -72,6 +78,7 @@ async def put_loan_scenario(
 ) -> LoanScenarioOut:
     """Enter the sample loan by hand, or replace it (the old values go in the audit event)."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         row = await loan_scenarios.put_scenario(
             session, user, case_id, loan_scenarios.ScenarioValues(**body.model_dump())
@@ -105,6 +112,7 @@ async def run_asset_liability(
 ) -> AssetRunAccepted:
     """Queue an analysis of the case's statements. Poll the job, then read ``/latest``."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         run, job = await asset_runs.start_run(session, queue, user, case_id)
     except UploadFailedError as exc:
@@ -142,6 +150,7 @@ async def review_transaction(
 ) -> AssetAnalysisOut:
     """Give a line another category, or mark a deposit as sourced, with a reason."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     wanted = _id(transaction_id, "Transaction")
     try:
         if body.category is not None:
@@ -172,6 +181,7 @@ async def review_obligation(
 ) -> AssetAnalysisOut:
     """Include a debt in the DTI or leave it out, with a reason. The ratios recalculate at once."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     wanted = _id(obligation_id, "Obligation")
     try:
         view = await asset_runs.set_obligation_counted(

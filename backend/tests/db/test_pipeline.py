@@ -843,7 +843,7 @@ async def test_a_gateway_error_from_the_real_classify_task_is_flagged(
     rendered: Rendered,
 ) -> None:
     adapter = FakeAdapter(
-        [classify_reply(doc_type="passport"), classify_reply(doc_type="passport")]
+        [classify_reply(doc_type="boat_title"), classify_reply(doc_type="boat_title")]
     )
     classifier = LlmClassifier(gateway=Gateway({"fake": adapter}, fake_config()))
     body = await upload_files(docs_client, rendered, [STUB])
@@ -887,7 +887,7 @@ async def test_daniels_stub_through_the_real_classify_and_extract_tasks(
     assert tuple(run_row) == (
         "fake",
         "fake-model",
-        "extract@1",
+        "extract@2",
     )  # the gateway's, not the rule-based
     assert len(adapter.requests) == 1
 

@@ -31,6 +31,8 @@ WITHIN, REVIEW, EXCEPTION = "within", "review", "exception"
 OUTSIDE, PROHIBITED, CANNOT_CHECK = "outside", "prohibited", "cannot_check"
 NEEDS_EXCEPTION = (EXCEPTION, OUTSIDE)
 GRADES = ("low", "standard", "elevated")
+# Recorded on every file. Other income is recorded only when the borrower declares some.
+REQUIRED_CHECKS = (CheckKind.EMPLOYER, CheckKind.SANCTIONS_AML, CheckKind.EXISTING_EXPOSURE)
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,14 @@ class Inputs:
     rate_type: str = "fixed"
     missing: tuple[str, ...] = ()  # required documents or answers that are absent
     checks: tuple[tuple[str, str], ...] = ()  # (CheckKind, CheckResult) a person recorded
+    # (kind of document, date on the newest one or None if it could not be read), per kind read
+    document_dates: tuple[tuple[str, str | None], ...] = ()
+    id_expires_on: date | None = None
+    passport_undated: bool = False
+    # Existing debts a person marked as paid off by this loan (debt consolidation only).
+    settled_payments: Decimal = ZERO
+    settled_balance: Decimal = ZERO
+    settled_unsecured: Decimal = ZERO
 
     def to_json(self) -> dict[str, Any]:
         def plain(value: Any) -> Any:
@@ -282,13 +292,28 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
             net = run.figure("net_income_used", i.net_income + extra, "bbd",
                              f"{money(i.net_income)} + {money(extra)}")  # fmt: skip
 
+    # Debts this loan pays off stop being owed, but only if the loan is large enough to do it.
+    debts, unsecured = i.debt_payments, i.unsecured_balance
+    if i.settled_balance or i.settled_payments:
+        if i.amount is not None and i.settled_balance > i.amount:
+            run.add("R-SETTLE", "Debts paid off by this loan", REVIEW,
+                    f"The debts marked add up to BBD {money(i.settled_balance)}, more than the "
+                    "loan, so they are all still counted.", "v0.9 s9.3")  # fmt: skip
+        else:
+            unsecured = max(unsecured - i.settled_unsecured, ZERO)
+            if debts is not None:
+                debts = run.figure(
+                    "debt_payments_counted", max(debts - i.settled_payments, ZERO), "bbd",
+                    f"{money(debts)} - {money(i.settled_payments)} on debts this loan pays off",
+                )  # fmt: skip
+
     title = "Total debt service ratio"
-    if instalment is None or gross is None or gross <= 0 or i.debt_payments is None:
+    if instalment is None or gross is None or gross <= 0 or debts is None:
         run.cannot("R-DSR", title, "v0.9 s8", "instalment, verified gross income or debts")
     else:
         ratio = run.figure(
-            "debt_service_ratio", debt_service_ratio(i.debt_payments, instalment, gross),
-            "ratio", f"({money(i.debt_payments)} + {money(instalment)}) / {money(gross)}",
+            "debt_service_ratio", debt_service_ratio(debts, instalment, gross),
+            "ratio", f"({money(debts)} + {money(instalment)}) / {money(gross)}",
         )  # fmt: skip
         _dsr_status(run, "R-DSR", title, ratio)
         if i.rate_type == "variable" and rate is not None and i.amount and i.term_months:
@@ -300,9 +325,9 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
                 stressed = max(rate + add_on, country)
                 payment = monthly_instalment(i.amount, stressed, i.term_months)
                 value = run.figure(
-                    "stressed_ratio", debt_service_ratio(i.debt_payments, payment, gross),
+                    "stressed_ratio", debt_service_ratio(debts, payment, gross),
                     "ratio",
-                    f"({money(i.debt_payments)} + {money(payment)} at {stressed}%) / "
+                    f"({money(debts)} + {money(payment)} at {stressed}%) / "
                     f"{money(gross)}",
                 )  # fmt: skip
                 _dsr_status(run, "R-STRESS", "Debt service ratio at the stress rate", value)
@@ -310,7 +335,7 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
     per_member, m_id = run.need("living_cost_per_member")
     minimum, r_id = run.need("residual_income_min")
     title = "Money left each month"
-    if (instalment is None or net is None or i.debt_payments is None or i.housing_cost is None
+    if (instalment is None or net is None or debts is None or i.housing_cost is None
             or i.household_size is None or per_member is None or minimum is None):  # fmt: skip
         run.cannot("R-RESIDUAL", title, "v0.9 s8, BB-07, BB-08",
                    "net income, costs, household size or the benchmarks")  # fmt: skip
@@ -323,8 +348,8 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
         )  # fmt: skip
         left = run.figure(
             "residual_income",
-            net - i.debt_payments - instalment - i.housing_cost - living, "bbd",
-            f"{money(net)} - {money(i.debt_payments)} - {money(instalment)} - "
+            net - debts - instalment - i.housing_cost - living, "bbd",
+            f"{money(net)} - {money(debts)} - {money(instalment)} - "
             f"{money(i.housing_cost)} - {money(living)}",
         )  # fmt: skip
         run.add("R-RESIDUAL", title, WITHIN if left >= minimum else OUTSIDE,
@@ -336,8 +361,8 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
     if i.amount is None or multiple is None or i.net_income is None:
         run.cannot("R-EXPOSURE", title, "v0.9 s9.3", "verified net income or the multiple")
     else:
-        exposure = run.figure("unsecured_exposure", i.unsecured_balance + i.amount, "bbd",
-                              f"{money(i.unsecured_balance)} + {money(i.amount)}")  # fmt: skip
+        exposure = run.figure("unsecured_exposure", unsecured + i.amount, "bbd",
+                              f"{money(unsecured)} + {money(i.amount)}")  # fmt: skip
         monthly = net if net is not None else i.net_income
         ceiling = monthly * multiple
         run.add("R-EXPOSURE", title, WITHIN if exposure <= ceiling else EXCEPTION,
@@ -398,6 +423,49 @@ def _enhanced_review(run: _Run) -> None:
         run.add(rule, "Enhanced review", REVIEW, detail, "v0.9 s6.2")
 
 
+DOCUMENT_AGE = (  # kind, rule, title, parameter, what the borrower is asked for
+    ("pay_stub", "R-DOC-PAYSLIP", "Payslip is recent", "payslip_max_age_days", "payslip"),
+    ("proof_of_address", "R-DOC-ADDRESS", "Proof of address is recent",
+     "address_max_age_days", "proof of address"),
+    ("job_letter", "R-DOC-LETTER", "Job letter is recent",
+     "job_letter_max_age_days", "job letter"),
+    ("bank_statement", "R-DOC-STATEMENT", "Bank statement is recent",
+     "statement_max_age_days", "bank statement"),
+)  # fmt: skip
+
+
+def _documents_in_date(run: _Run) -> None:
+    """An old or expired document is as good as none: the rule it feeds cannot be checked. Ages
+    are counted to the day the application was submitted."""
+    i = run.inputs
+    dates = dict(i.document_dates)
+    for kind, rule, title, key, name in DOCUMENT_AGE:
+        if kind not in dates:
+            continue  # not read at all: already listed as missing
+        limit, pid = run.need(key)
+        if limit is None:
+            run.cannot(rule, title, "BB-23", "the age limit")
+            continue
+        dated = dates[kind]
+        if dated is None:
+            run.cannot(rule, title, pid, f"the date on the {name}")
+            continue
+        age = (i.reference_date - date.fromisoformat(dated)).days
+        when = "after the application was made" if age < 0 else f"{age} days before the application"
+        run.add(rule, title, WITHIN if age <= limit else CANNOT_CHECK,
+                f"The newest {name} is dated {dated}, {when}; the limit is {limit} days.",
+                pid, str(age), str(limit), (pid,))  # fmt: skip
+    if i.id_expires_on is not None:
+        expired = i.id_expires_on < i.reference_date
+        run.add("R-ID-EXPIRY", "Identity document is in date",
+                CANNOT_CHECK if expired else WITHIN,
+                f"It {'expired' if expired else 'expires'} on {i.id_expires_on}.",
+                "completeness")  # fmt: skip
+    elif i.passport_undated:
+        run.add("R-ID-EXPIRY", "Identity document is in date", CANNOT_CHECK,
+                "The expiry date on the passport could not be read.", "completeness")  # fmt: skip
+
+
 def _person_checks(run: _Run) -> tuple[str, ...]:
     recorded = dict(run.inputs.checks)
     if recorded.get(CheckKind.SANCTIONS_AML) == CheckResult.ISSUE_FOUND:
@@ -406,7 +474,10 @@ def _person_checks(run: _Run) -> tuple[str, ...]:
     if recorded.get(CheckKind.EMPLOYER) == CheckResult.ISSUE_FOUND:
         run.add("R-EMPLOYER", "Employer verification", EXCEPTION,
                 "A person recorded an issue.", "v0.9 s7")  # fmt: skip
-    return tuple(k.value for k in CheckKind if k not in recorded)
+    if recorded.get(CheckKind.EXISTING_EXPOSURE) == CheckResult.ISSUE_FOUND:
+        run.add("R-EXISTING", "Existing borrowing with the bank", EXCEPTION,
+                "A person recorded an issue.", "v0.9 s7")  # fmt: skip
+    return tuple(k.value for k in REQUIRED_CHECKS if k not in recorded)
 
 
 def evaluate(pack: PolicyPack, inputs: Inputs) -> Evaluation:
@@ -422,6 +493,7 @@ def evaluate(pack: PolicyPack, inputs: Inputs) -> Evaluation:
     instalment, total = _affordability(run, rate)
     _history_rules(run)
     _enhanced_review(run)
+    _documents_in_date(run)
     pending = _person_checks(run)
     for item in inputs.missing:
         run.add("R-MISSING", "Information missing", CANNOT_CHECK, item, "completeness")

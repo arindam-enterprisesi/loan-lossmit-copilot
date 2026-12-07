@@ -7,9 +7,10 @@ action is audited. Functions flush; the caller commits.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -20,8 +21,10 @@ from app.db.enums import (
     CaseStatus,
     CheckKind,
     CheckResult,
+    ConditionDecision,
     EvaluationMode,
     ExceptionStatus,
+    FileNoteKind,
     Market,
     Outcome,
     Product,
@@ -35,23 +38,27 @@ from app.db.enums import (
 from app.db.models import (
     Application,
     ApplicationOutcome,
+    ApplicationVersion,
     BorrowerMessage,
     Case,
+    FileNote,
     InformationRequest,
     LoanTermProposal,
     PolicyEvaluation,
     PolicyException,
     Report,
+    ReviewCondition,
     SignOff,
     VerificationCheck,
 )
 from app.llm.checks import decision_words
 from app.services import audit, case_status, pl_inputs
 from app.services.credit_policy import get_pack
-from app.services.personal_loan import CANNOT_CHECK, WITHIN, Evaluation, Inputs, evaluate
+from app.services.personal_loan import CANNOT_CHECK, REVIEW, WITHIN, Evaluation, Inputs, evaluate
 from app.services.security import CurrentUser
 
 TERMS = ("amount", "term_months")
+ZERO = Decimal(0)
 
 
 class UnderwritingError(Exception):
@@ -100,6 +107,8 @@ async def _log(
 
 
 def require_unlocked(case: Case) -> None:
+    if case.status == CaseStatus.WITHDRAWN:
+        raise UnderwritingError("file_locked", "The borrower withdrew this application.")
     if case.status == CaseStatus.OUTCOME_RECORDED:
         raise UnderwritingError(
             "file_locked", "An outcome is recorded. Reopen the file to change it."
@@ -140,6 +149,7 @@ def _row(
     result: Evaluation,
     sources: dict[str, Any],
     actor: uuid.UUID | None,
+    extra: dict[str, Any] | None = None,
 ) -> PolicyEvaluation:
     pack = get_pack()
     return PolicyEvaluation(
@@ -147,7 +157,7 @@ def _row(
         mode=mode,
         pack_version=pack.version,
         pack_hash=pack.content_hash,
-        inputs={**inputs.to_json(), "sources": sources},
+        inputs={**inputs.to_json(), "sources": sources, **(extra or {})},
         results=[r.to_json() for r in result.results],
         figures=[f.to_json() for f in result.figures],
         lane=result.lane,
@@ -161,14 +171,23 @@ async def refresh(session: AsyncSession, case: Case) -> Assessment:
     facts = await pl_inputs.gather(session, case)
     result = evaluate(get_pack(), facts.inputs)
     previous = await latest_evaluation(session, case.id)
-    wanted = {**facts.inputs.to_json(), "sources": facts.sources}
+    compared = [[c["key"], c["declared"], c["documented"], c["status"]] for c in facts.comparisons]
+    wanted = {**facts.inputs.to_json(), "sources": facts.sources, "compared": compared}
     if (
         previous is not None
         and previous.inputs == wanted
         and previous.pack_hash == get_pack().content_hash
     ):
         return Assessment(previous, facts, result)
-    row = _row(case.id, EvaluationMode.LIVE, facts.inputs, result, facts.sources, None)
+    row = _row(
+        case.id,
+        EvaluationMode.LIVE,
+        facts.inputs,
+        result,
+        facts.sources,
+        None,
+        {"compared": compared},
+    )
     session.add(row)
     if previous is not None and _beyond_terms(previous.inputs) != _beyond_terms(wanted):
         await session.execute(
@@ -184,7 +203,11 @@ async def refresh(session: AsyncSession, case: Case) -> Assessment:
 
 
 def _beyond_terms(inputs: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in inputs.items() if k not in (*TERMS, "sources", "reference_date")}
+    return {
+        k: v
+        for k, v in inputs.items()
+        if k not in (*TERMS, "sources", "compared", "reference_date")
+    }
 
 
 # --- what a person records ------------------------------------------------------------------
@@ -318,6 +341,243 @@ async def _unreviewed_rules(
         if e.status == ExceptionStatus.REVIEWED and (e.expires_on is None or e.expires_on >= today)
     }
     return [r.rule_id for r in evaluation.needing_exception if r.rule_id not in reviewed]
+
+
+# --- what must be looked at before Proceed ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Point:
+    """A mismatch or a "for review" result: someone notes that they looked at it."""
+
+    key: str
+    title: str
+    subject: str  # what it says now
+    mark: str  # the wording and value; a note about earlier ones does not count
+    note: FileNote | None
+
+
+def points_of(assessment: Assessment, notes: dict[tuple[str, str], FileNote]) -> list[Point]:
+    found: list[tuple[str, str, str, str | None]] = [
+        (
+            f"compare:{c['key']}",
+            f"{c['label']}: does not match",
+            f"declared {c['declared']}, documented {c['documented']}",
+            None,
+        )
+        for c in assessment.facts.comparisons
+        if c["status"] == "differs"
+    ]
+    found += [
+        (
+            f"rule:{r.rule_id}",
+            r.detail if r.title == "Enhanced review" else r.title,
+            r.detail,
+            r.value,
+        )
+        for r in assessment.evaluation.results
+        if r.status == REVIEW
+    ]
+    points = []
+    for key, title, subject, value in found:
+        mark = subject if value is None else f"{subject} [{value}]"
+        note = notes.get((FileNoteKind.LOOKED_AT.value, key))
+        current = note is not None and note.subject == mark
+        points.append(Point(key, title.rstrip("."), subject, mark, note if current else None))
+    return points
+
+
+async def _note(
+    session: AsyncSession,
+    user: CurrentUser,
+    case: Case,
+    kind: FileNoteKind,
+    key: str,
+    subject: str,
+    note: str,
+    **amounts: Any,
+) -> FileNote:
+    row = FileNote(
+        case_id=case.id,
+        kind=kind,
+        item_key=key,
+        subject=subject,
+        note=check_wording(note),
+        recorded_by=_actor(user),
+        currency_code="BBD",
+        **amounts,
+    )
+    session.add(row)
+    await session.flush()
+    await _log(
+        session, user, case.id, f"note.{kind.value}", "file_note", row.id, {"item": key}, row.note
+    )
+    return row
+
+
+async def look_at(
+    session: AsyncSession, user: CurrentUser, case: Case, key: str, note: str
+) -> FileNote:
+    require_unlocked(case)
+    assessment = await refresh(session, case)
+    point = next((p for p in points_of(assessment, {}) if p.key == key), None)
+    if point is None:
+        raise UnderwritingError("not_found", "There is nothing like that to look at.", 404)
+    return await _note(session, user, case, FileNoteKind.LOOKED_AT, key, point.mark, note)
+
+
+async def _conditions(session: AsyncSession, report: Report) -> list[ReviewCondition]:
+    rows = await session.scalars(
+        sa.select(ReviewCondition)
+        .where(ReviewCondition.report_id == report.id)
+        .order_by(ReviewCondition.position)
+    )
+    return list(rows)
+
+
+def met_key(condition: ReviewCondition) -> str:
+    """A mark that a condition is met belongs to its wording: edit it and it is open again,
+    carry it to the next memo unchanged and it stays met."""
+    words = condition.edited_text or condition.text
+    return f"condition:{hashlib.sha256(words.encode()).hexdigest()}"
+
+
+async def mark_condition_met(
+    session: AsyncSession, user: CurrentUser, case: Case, condition_id: uuid.UUID, note: str
+) -> FileNote:
+    require_unlocked(case)
+    report = await latest_report(session, case)
+    condition = await session.get(ReviewCondition, condition_id)
+    if report is None or condition is None or condition.report_id != report.id:
+        raise UnderwritingError("not_found", "Condition not found on the current memo.", 404)
+    if condition.decision not in (ConditionDecision.ACCEPTED, ConditionDecision.EDITED):
+        raise UnderwritingError("not_accepted", "Only an accepted condition can be met.")
+    return await _note(
+        session,
+        user,
+        case,
+        FileNoteKind.CONDITION_MET,
+        met_key(condition),
+        condition.edited_text or condition.text,
+        note,
+    )
+
+
+async def mark_paid_off(
+    session: AsyncSession,
+    user: CurrentUser,
+    case: Case,
+    key: str,
+    paid_off: bool,
+    note: str,
+) -> FileNote:
+    """Say that this loan pays off an existing debt (or no longer does). The sums then rerun."""
+    require_unlocked(case)
+    application = await _application(session, case.id)
+    if application.purpose != "debt_consolidation":
+        raise UnderwritingError("not_consolidation", "This loan is not for paying off debts.")
+    facts = await pl_inputs.gather(session, case)
+    debt = next((d for d in facts.debts if d["key"] == key), None)
+    if debt is None:
+        raise UnderwritingError("not_found", "That debt is not on the file.", 404)
+    if paid_off:
+        marked = sum((d["balance"] for d in facts.debts if d["paid_off"] and d["key"] != key), ZERO)
+        amount = facts.inputs.amount or ZERO
+        if marked + debt["balance"] > amount:
+            raise UnderwritingError(
+                "more_than_loan", "The debts marked would add up to more than the loan.", 422
+            )
+    row = await _note(
+        session,
+        user,
+        case,
+        FileNoteKind.PAID_OFF,
+        key,
+        debt["label"],
+        note,
+        applies=paid_off,
+        monthly_payment=debt["monthly_payment"],
+        balance=debt["balance"],
+    )
+    await refresh(session, case)
+    return row
+
+
+async def correct_answers(
+    session: AsyncSession,
+    user: CurrentUser,
+    case: Case,
+    changes: dict[str, Any],
+    reason: str,
+) -> int:
+    """Staff correct what the borrower typed. A new version is added with who and why; the
+    borrower's own version is kept. The amount and term asked for are never changed here."""
+    require_unlocked(case)
+    if case.status == CaseStatus.DRAFT:
+        raise UnderwritingError("still_draft", "The borrower is still filling this in.")
+    why = check_wording(reason)
+    version, previous = await pl_inputs.latest_answers(session, case.id)
+    changed = {k: v for k, v in changes.items() if previous.get(k) != v}
+    if not changed:
+        raise UnderwritingError("nothing_changed", "Nothing is different.", 422)
+    row = ApplicationVersion(
+        case_id=case.id,
+        version=version + 1,
+        answers={**previous, **changed},
+        created_by=_actor(user),
+        reason=why,
+    )
+    session.add(row)
+    if "full_name" in changed:
+        case.borrower_names = [str(changed["full_name"])[:200]]
+    await session.flush()
+    await _log(
+        session,
+        user,
+        case.id,
+        "application.corrected",
+        "application_version",
+        row.id,
+        {"fields": sorted(changed), "version": version + 1},
+        why,
+    )
+    await refresh(session, case)
+    return version + 1
+
+
+# --- revised terms that nobody answered -------------------------------------------------------
+
+
+def terms_expire_on(sent: LoanTermProposal) -> date | None:
+    """The last day revised terms can be answered, if the policy sets one (BB-22)."""
+    days = get_pack().value("revised_terms_days", datetime.now(UTC).date())
+    return None if days is None else (sent.created_at + timedelta(days=int(days))).date()
+
+
+async def expire_terms(session: AsyncSession, case: Case) -> None:
+    """Close revised terms that ran out. Called wherever they are about to be shown or used."""
+    sent = await session.scalar(
+        sa.select(LoanTermProposal).where(
+            LoanTermProposal.case_id == case.id, LoanTermProposal.status == ProposalStatus.SENT
+        )
+    )
+    if sent is None:
+        return
+    last = terms_expire_on(sent)
+    if last is None or datetime.now(UTC).date() <= last:
+        return
+    sent.status = ProposalStatus.EXPIRED
+    sent.responded_at = datetime.now(UTC)
+    if case.status == CaseStatus.WAITING_FOR_RESPONSE:
+        await case_status.move(
+            session,
+            case,
+            CaseStatus.WITH_OUR_TEAM,
+            actor_id=None,
+            role="system",
+            reason="revised terms expired",
+        )
+    await session.flush()
 
 
 # --- talking to the borrower ----------------------------------------------------------------
@@ -565,6 +825,12 @@ async def sign_off_memo(
     if any(s.signed_by == _actor(user) for s in records):
         raise UnderwritingError("already_signed", "You have already recorded your review.")
     stage = SignOffStage.SECOND if records else SignOffStage.FIRST
+    if not returned and any(
+        c.decision == ConditionDecision.PENDING for c in await _conditions(session, report)
+    ):
+        raise UnderwritingError(
+            "conditions_pending", "Accept or reject every suggested condition first."
+        )
     if returned and stage != SignOffStage.SECOND:
         raise UnderwritingError("nothing_to_return", "Only the second person can return it.")
     row = SignOff(
@@ -620,6 +886,7 @@ async def outcome_blockers(
 ) -> list[str]:
     """Everything that stops this person recording this outcome now."""
     blockers: list[str] = []
+    await expire_terms(session, case)
     if case.status not in (CaseStatus.WITH_OUR_TEAM, CaseStatus.OPEN):
         blockers.append("Cancel the open request or revised terms first.")
     assessment = await refresh(session, case) if case.product == Product.PERSONAL_LOAN else None
@@ -641,6 +908,20 @@ async def outcome_blockers(
             blockers.append("Record every employer, screening and exposure check.")
         if await _unreviewed_rules(session, case.id, result):
             blockers.append("An exception still needs a second person's review.")
+        notes = await pl_inputs.notes_of(session, case.id)
+        unseen = [p.title for p in points_of(assessment, notes) if p.note is None]
+        if unseen:
+            blockers.append(f"Note that you have looked at: {'; '.join(unseen)}.")
+        if report is not None:
+            conditions = await _conditions(session, report)
+            if any(c.decision == ConditionDecision.PENDING for c in conditions):
+                blockers.append("Accept or reject every suggested condition.")
+            if any(
+                c.decision in (ConditionDecision.ACCEPTED, ConditionDecision.EDITED)
+                and (FileNoteKind.CONDITION_MET.value, met_key(c)) not in notes
+                for c in conditions
+            ):
+                blockers.append("Mark each accepted condition as met.")
         _, _, accepted = await pl_inputs.current_terms(
             session, case.id, await _application(session, case.id)
         )

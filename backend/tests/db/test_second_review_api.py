@@ -70,6 +70,7 @@ LOCKED = {
     ("POST", "/drafts"),
     ("PATCH", "/drafts/{draft_id}/sections/{section_id}"),
     ("POST", "/drafts/{draft_id}/sections/{section_id}/regenerate"),
+    ("POST", "/api/v1/lending/cases/{case_id}/loan-match/confirm"),
 }
 ALLOWED = {
     # reviews of what is there
@@ -373,6 +374,13 @@ async def test_while_a_second_review_is_outstanding_only_the_first_reviewer_may_
                     json=endpoint.body,
                 )
             assert code(response) == IN_PROGRESS, (state, short(endpoint), response.text)
+        # An underwriting route an administrator could also use on this case.
+        aside = await docs_client.post(
+            f"/api/v1/lending/cases/{ANGELA}/documents/{documents[0]['id']}/set-aside",
+            headers=auth_headers(Role.ADMIN),
+            json={"text": "Wrong file."},
+        )
+        assert code(aside) == IN_PROGRESS, (state, aside.text)
         if state == "awaiting_second":
             assert (await send_back(docs_client, other())).status_code == 200
     assert fake_queue.calls == []

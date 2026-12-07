@@ -89,13 +89,20 @@ def case_not_found() -> ApiError:
     return ApiError(404, "not_found", "Case not found")
 
 
+async def require_open_file(session: AsyncSession, case_id: uuid.UUID) -> None:
+    """409 once an outcome is recorded or the borrower has withdrawn."""
+    status = await session.scalar(sa.select(Case.status).where(Case.id == case_id))
+    if status == CaseStatus.WITHDRAWN:
+        raise ApiError(409, "file_locked", "The borrower withdrew this application.")
+    if status == CaseStatus.OUTCOME_RECORDED:
+        raise ApiError(409, "file_locked", "An outcome is recorded. Reopen the file to change it.")
+
+
 async def require_may_change(session: AsyncSession, case_id: uuid.UUID, user: CurrentUser) -> None:
     """409 while a second review is outstanding, for anyone but the first reviewer. Called by
     every action that can change the rule results, the report or a draft, once the caller is
     known to see the case and to hold a role that may act."""
-    status = await session.scalar(sa.select(Case.status).where(Case.id == case_id))
-    if status == CaseStatus.OUTCOME_RECORDED:
-        raise ApiError(409, "file_locked", "An outcome is recorded. Reopen the file to change it.")
+    await require_open_file(session, case_id)
     try:
         await second_review.require_may_change(session, case_id, user)
     except second_review.SecondReviewInProgressError as exc:

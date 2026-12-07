@@ -29,7 +29,7 @@ Upload (PDF, PNG or JPEG)
 
 ## 1. Mortgage onboarding [Built]
 
-Today no screen creates a case: demo cases are loaded into the database and staff upload the documents.
+A borrower's application creates the case. Demo cases staff work on are also loaded into the database.
 
 1. Borrower opens `/apply`, chooses **Mortgage** and creates an account.
 2. A draft case (`LP-`) is created. Staff do not see drafts.
@@ -41,6 +41,7 @@ Today no screen creates a case: demo cases are loaded into the database and staf
 7. Borrower sees only the status and messages the admin releases:
    `Draft → Submitted → Checking documents → More information needed → With our team → Outcome recorded`.
    A file the admin refers on stays `With our team`.
+8. The borrower may **withdraw** after submitting, until an outcome is recorded. One unfinished mortgage application at a time.
 
 First version: salaried borrowers only.
 
@@ -202,6 +203,8 @@ foreclosure referral before 120 days delinquent. Illustrative, from the paraphra
 4. The pipeline above starts by itself and pauses for confirmation.
 5. The borrower sees missing items and released letters, never the report or loan figures.
 
+A hardship request cannot be withdrawn in the portal.
+
 ## 4. Personal loan onboarding (Barbados, BBD) [Built]
 
 1. Borrower opens `/apply`, chooses **Personal loan** and creates an account (a draft `PL-` case).
@@ -209,7 +212,9 @@ foreclosure referral before 120 days delinquent. Illustrative, from the paraphra
    debts (including guarantees and buy-now-pay-later), politically-exposed declaration, amount, term, purpose.
 3. Gives consent, including the credit bureau check.
 4. Uploads national ID or passport, proof of address, job letter, payslips, bank statements.
-5. Submits, then sees status and released messages. `Waiting for your response` means revised terms have been sent.
+5. Submits, then sees status and released messages. `Waiting for your response` means revised terms have been sent,
+   with the last day to answer (14 days).
+6. May **withdraw** until an outcome is recorded; the status becomes `Withdrawn`. One unfinished personal loan at a time.
 
 ## 5. Personal loan underwriting [Built]
 
@@ -219,15 +224,19 @@ foreclosure referral before 120 days delinquent. Illustrative, from the paraphra
 BORROWER SUBMITS
 AUTOMATIC  fill case → completeness → read values → attach bureau report (synthetic)
            → compare declared with documented → risk grade → rate → instalment
-           → affordability and policy checks → lane
-ADMIN      review flags → record employer and sanctions/AML checks → request anything missing
-           → run the underwriting copilot (one click) → exceptions → revised terms if needed
-           → sign off the memo → record Proceed / Do not proceed / Refer
+           → affordability and policy checks (including how old each document is) → lane
+ADMIN      review documents (correct a value or an answer, with a reason)
+           → record employer, sanctions/AML and existing borrowing checks (and proof of other income)
+           → consolidation loan: mark the debts it pays off
+           → note every mismatch and "for review" result → request anything missing
+           → exceptions → revised terms if needed → run the underwriting copilot (one click)
+           → decide each condition → sign off the memo → mark accepted conditions met
+           → record Proceed / Do not proceed / Refer
 ```
 
 | Lane | When |
 |---|---|
-| Information missing | A required document or value is absent |
+| Information missing | A required document or value is absent, a document is too old (payslip 45 days, address 90, job letter 90, statement 60) or the ID has expired |
 | Outside policy | Debt ratio over 45%, money left under BBD 300, or score below 600 |
 | Exceptions to review | Debt ratio over 35%, unsecured debt over 6 × take-home, no credit history, short time in job |
 | No exceptions found | All checks within limits |
@@ -236,20 +245,21 @@ The first lane that applies wins, reading from the top. If the automatic checks 
 retry.
 
 `Proceed` is blocked on prohibited results. Other failed rules need an exception reviewed by a second admin, who can return it
-with a reason. `Proceed` or `Do not proceed` locks the file; reopening it needs a reason and keeps the old outcome.
+with a reason. `Proceed` also needs every mismatch and "for review" result noted, and every accepted condition marked met.
+`Proceed` or `Do not proceed` locks the file; reopening it needs a reason and keeps the old outcome.
 
 ### 5.2 Documents and agents
 
 | Document | Used for |
 |---|---|
-| National ID or passport | Identity, age |
-| Proof of address | Address match |
-| Job letter | Employer, job type, start date |
-| Payslips | Verified gross and take-home income |
-| Bank statements | Income received, existing payments |
+| National ID or passport | Name, date of birth, expiry |
+| Proof of address | Address match, date |
+| Job letter | Employer, name, start date, date |
+| Payslips | Verified gross and take-home income, name, date |
+| Bank statements | Take-home pay seen paid in, name, date (outgoing payments are not used) |
 | Bureau report (bank supplies) | Score, existing debts, arrears |
 
-As in mortgage, agents will not open documents. They will get the dossier (calculations, policy results, flags, recorded
+As in mortgage, agents do not open documents. They get the dossier (calculations, policy results, flags, recorded
 checks) and cite clauses from the credit policy v0.9, the Barbados addendum and the rate sheet, never the mortgage library.
 ```
 "Run the underwriting copilot"
@@ -260,7 +270,8 @@ SUPERVISOR  chooses which findings need research and who does it
 CODE        one follow-up round for gaps; merges the research
 WRITER → CRITIC (at most one redraft) → CODE checks
 DRAFT MEMO  findings · policy references · other terms tried · suggested conditions
-ADMIN       accepts, edits or rejects each condition, adds their own, signs off, records the outcome
+ADMIN       accepts, edits or rejects each condition, adds their own, signs off, marks conditions met,
+            records the outcome
 ```
 
 It never picks terms or says whether the loan should go ahead.
@@ -272,7 +283,8 @@ Requested terms (never changed)
  → Admin tries other amounts or terms: instalment, debt ratio, money left, total unsecured,
    total cost and every policy check are recalculated, side by side with the request
  → Admin sends revised terms (only if they pass the mandatory checks)
- → Borrower sees "Waiting for your response", then accepts or does not accept in the portal
+ → Borrower sees "Waiting for your response", then accepts or does not accept in the portal within 14 days
+   (unanswered, the terms expire and the file comes back)
  → If accepted: checks run again, a new credit memo version is drafted
  → Admin records the outcome. Accepting is not the outcome.
 ```

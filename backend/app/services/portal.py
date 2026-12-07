@@ -165,6 +165,22 @@ async def start(session: AsyncSession, user: CurrentUser, kind: str) -> Case:
         raise PortalError("unknown_product", "Choose what you want to apply for.", 422)
     product = Product.PERSONAL_LOAN if kind == "personal_loan" else Product.MORTGAGE
     pillar = Pillar.LOSS_MITIGATION if kind == "hardship" else Pillar.UNDERWRITING
+    # A hardship case has no closing step, so the one-open rule is for applications only.
+    unfinished = next(
+        (
+            case
+            for case, _ in await applications_of(session, user)
+            if kind != "hardship"
+            and kind_of(case) == kind
+            and case.status not in (CaseStatus.OUTCOME_RECORDED, CaseStatus.WITHDRAWN)
+        ),
+        None,
+    )
+    if unfinished is not None:
+        raise PortalError(
+            "already_open",
+            f"You already have one of these open ({unfinished.case_ref}). Continue that one.",
+        )
     label = get_portal_config().products[kind].label
     case = Case(
         title=f"{user.name} — {label}"[:200],
@@ -307,7 +323,7 @@ async def give_consent(
 def may_upload(case: Case) -> None:
     allowed = {CaseStatus.DRAFT, CaseStatus.MORE_INFORMATION_NEEDED}
     if kind_of(case) == "hardship":
-        allowed = set(CaseStatus) - {CaseStatus.OUTCOME_RECORDED}
+        allowed = set(CaseStatus) - {CaseStatus.OUTCOME_RECORDED, CaseStatus.WITHDRAWN}
     if case.status not in allowed:
         raise PortalError("not_now", "Documents cannot be added at this stage.")
 
@@ -456,6 +472,7 @@ async def respond_to_terms(
     session: AsyncSession, user: CurrentUser, case: Case, *, accept: bool
 ) -> LoanTermProposal:
     """The borrower's answer to revised terms. It is not an outcome."""
+    await pl_underwriting.expire_terms(session, case)
     row = await session.scalar(
         sa.select(LoanTermProposal).where(
             LoanTermProposal.case_id == case.id, LoanTermProposal.status == ProposalStatus.SENT
@@ -479,6 +496,32 @@ async def respond_to_terms(
     await session.flush()
     await _run_checks(session, case)  # on the accepted terms, so a new memo is needed
     return row
+
+
+async def withdraw(session: AsyncSession, user: CurrentUser, case: Case) -> None:
+    """The borrower stops their own loan application. The file is kept and closed to changes."""
+    if kind_of(case) == "hardship":
+        raise PortalError("not_here", "To stop a request for help, please contact us.")
+    if case.status in (CaseStatus.DRAFT, CaseStatus.OUTCOME_RECORDED, CaseStatus.WITHDRAWN):
+        raise PortalError("not_now", "This application cannot be withdrawn at this stage.")
+    actor = uuid.UUID(user.id)
+    now = datetime.now(UTC)
+    request = await session.scalar(
+        sa.select(InformationRequest).where(
+            InformationRequest.case_id == case.id,
+            InformationRequest.status == RequestStatus.OPEN,
+        )
+    )
+    if request is not None:
+        request.status, request.closed_by, request.closed_at = RequestStatus.CANCELLED, actor, now
+    sent = await session.scalar(
+        sa.select(LoanTermProposal).where(
+            LoanTermProposal.case_id == case.id, LoanTermProposal.status == ProposalStatus.SENT
+        )
+    )
+    if sent is not None:
+        sent.status, sent.responded_at = ProposalStatus.WITHDRAWN, now
+    await case_status.move(session, case, CaseStatus.WITHDRAWN, actor_id=actor, role="borrower")
 
 
 async def messages_of(session: AsyncSession, case_id: uuid.UUID) -> list[BorrowerMessage]:
@@ -506,7 +549,7 @@ async def documents_processed(
                 case = await session.get(Case, case_id)
                 if case is None or case.source != CaseSource.BORROWER:
                     continue
-                if case.status == CaseStatus.DRAFT:
+                if case.status in (CaseStatus.DRAFT, CaseStatus.WITHDRAWN):
                     continue
                 if case.status == CaseStatus.CHECKING_DOCUMENTS:
                     await case_status.move(

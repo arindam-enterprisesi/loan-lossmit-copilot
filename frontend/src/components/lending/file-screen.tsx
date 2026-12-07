@@ -5,13 +5,15 @@ import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorNotice } from "@/components/shared/error-notice";
 import { Button } from "@/components/ui/button";
-import { formatMoney, humanize } from "@/lib/format";
+import { humanize } from "@/lib/format";
 import { LANE_LABEL, staffApi, type StaffFile } from "@/lib/lending";
 import { productLabel } from "./case-table";
 import { PB_NAV, casePath, type CaseView } from "./pb-nav";
-import { Pill, Section, day, useLoad } from "./parts";
+import { Pill, Section, closed, useLoad } from "./parts";
 import { AssessmentSection } from "./file/assessment";
 import { Checks, Exceptions, RevisedTerms } from "./file/underwriting";
+import { Declared } from "./file/declared";
+import { DebtsPaidOff, Points } from "./file/review";
 import { Copilot, copilotRunning } from "./file/copilot";
 import { Contact, LoanMatch, Outcomes } from "./file/records";
 
@@ -26,7 +28,7 @@ export interface PartProps {
 
 function Documents({ file, act, busy, reload, onError }: PartProps & { reload: () => void; onError: (m: string) => void }) {
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const locked = file.case.status === "outcome_recorded";
+  const locked = closed(file.case.status);
   const upload = async (picked: File | undefined) => {
     if (!picked) return;
     try {
@@ -88,45 +90,6 @@ function Documents({ file, act, busy, reload, onError }: PartProps & { reload: (
         </label>
       )}
     </Section>
-  );
-}
-
-function Declared({ file }: { file: StaffFile }) {
-  const application = file.application;
-  if (!application) return null;
-  return (
-    <Section title="What the borrower told us" note={application.submitted_at ? `Submitted ${day(application.submitted_at)}` : "Not submitted yet"}>
-      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-        {application.amount ? (
-          <Row label={`Amount (${file.case.currency})`} value={formatMoney(application.amount)} />
-        ) : null}
-        {application.term_months ? <Row label="Months" value={String(application.term_months)} /> : null}
-        {application.purpose ? <Row label="Purpose" value={humanize(application.purpose)} /> : null}
-        {Object.entries(application.answers).map(([key, value]) => (
-          <Row key={key} label={humanize(key)} value={show(value)} />
-        ))}
-      </dl>
-    </Section>
-  );
-}
-
-function show(value: unknown): string {
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (Array.isArray(value)) {
-    if (!value.length) return "None";
-    return value
-      .map((item) => Object.entries(item as Record<string, unknown>).map(([k, v]) => `${humanize(k)} ${String(v)}`).join(", "))
-      .join("; ");
-  }
-  return value === null || value === "" ? "—" : String(value);
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3 border-b py-0.5">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right">{value}</dd>
-    </div>
   );
 }
 
@@ -205,13 +168,18 @@ export function FileScreen({ caseId, view = "all" }: { caseId: string; view?: Ca
       {unchecked ? <p className="text-sm text-muted-foreground">This application has not been checked yet.</p> : null}
       {shows("documents") ? (
         <>
-          <Declared file={file} />
+          <Declared {...parts} />
           <Documents {...parts} reload={reload} onError={setError} />
         </>
       ) : null}
       {file.assessment ? (
         <>
-          {shows("affordability") ? <AssessmentSection assessment={file.assessment} /> : null}
+          {shows("affordability") ? (
+            <>
+              <DebtsPaidOff {...parts} />
+              <AssessmentSection assessment={file.assessment} />
+            </>
+          ) : null}
           {shows("checks") ? (
             <>
               <Checks {...parts} />
@@ -220,6 +188,7 @@ export function FileScreen({ caseId, view = "all" }: { caseId: string; view?: Ca
           ) : null}
           {shows("revised-terms") ? <RevisedTerms {...parts} onError={setError} /> : null}
           {shows("underwriting-copilot") ? <Copilot {...parts} /> : null}
+          {shows("checks") || shows("underwriting-copilot") ? <Points {...parts} /> : null}
         </>
       ) : null}
       {file.application && shows("messages") ? <Contact {...parts} /> : null}

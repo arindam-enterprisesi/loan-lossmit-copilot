@@ -86,6 +86,25 @@ D1_TABLES = {
     # Compliance clock (migration 0038).
     "timing_items",
     "timing_actions",
+    # Lending copilot (migration 0042): the portal, personal loans, hardship matching, chat.
+    "applications",
+    "application_versions",
+    "application_consents",
+    "information_requests",
+    "borrower_messages",
+    "case_status_history",
+    "verification_checks",
+    "policy_evaluations",
+    "policy_exceptions",
+    "loan_term_proposals",
+    "application_outcomes",
+    "servicing_accounts",
+    "loan_match_requests",
+    "chat_conversations",
+    "chat_messages",
+    "chat_tool_calls",
+    # Review notes (migration 0043).
+    "file_notes",
 }
 # Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
 SAP_TABLES: set[str] = {
@@ -128,7 +147,7 @@ SAP_TABLES: set[str] = {
 }
 # loan_scenarios is keyed by its case, as docs/database-schema.md says, so it has no `id` column.
 NO_ID_COLUMN = {"loan_scenarios", "lender_view_calculations", "analysis_run_config_versions"}
-SEQUENCES = {"case_ref_lp_seq", "case_ref_lm_seq"}
+SEQUENCES = {"case_ref_lp_seq", "case_ref_lm_seq", "case_ref_pl_seq"}
 
 
 async def test_only_the_expected_tables_exist(conn: AsyncConnection) -> None:

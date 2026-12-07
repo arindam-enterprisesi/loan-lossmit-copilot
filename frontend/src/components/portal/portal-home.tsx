@@ -31,7 +31,7 @@ export function PortalHome() {
 
   return (
     <div className="space-y-5">
-      {error ? <ErrorNotice message={error} onRetry={reload} /> : null}
+      {error ? <ErrorNotice message={error} onRetry={data === null ? reload : undefined} /> : null}
       <Section title="Your applications">
         {data === null ? (
           <p className="text-sm text-muted-foreground">Loading…</p>

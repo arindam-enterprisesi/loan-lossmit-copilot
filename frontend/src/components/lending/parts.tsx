@@ -38,6 +38,9 @@ export function Labelled({ label, children, className }: { label: string; childr
 
 export const day = (iso: string) => iso.slice(0, 10);
 
+/** A finished file takes no more changes from staff. */
+export const closed = (status: string) => status === "outcome_recorded" || status === "withdrawn";
+
 /** Loads something once, and again on `reload`. The screens show their own errors. */
 export function useLoad<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);

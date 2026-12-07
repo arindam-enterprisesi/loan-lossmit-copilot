@@ -256,6 +256,17 @@ async def test_revised_terms_are_answered_by_the_borrower_and_decide_nothing(
 
     mine = await _ok(await docs_client.get(f"{BORROWER}/applications/{case_id}", headers=me))
     assert mine["revised_terms"]["revised"]["amount"] == "5000.00"
+    assert mine["revised_terms"]["answer_by"]
+
+    # Unanswered for longer than BB-22 allows, they close; the same terms can be sent again.
+    await session.execute(
+        sa.text("UPDATE loan_term_proposals SET created_at = now() - interval '15 days'")
+    )
+    await session.commit()
+    late = await _ok(await docs_client.get(f"{BORROWER}/applications/{case_id}", headers=me))
+    assert late["revised_terms"] is None and late["status_label"] == "With our team"
+    sent = await _ok(await docs_client.post(f"{file_url}/terms/send", headers=first, json=smaller))
+    assert [p["status"] for p in sent["proposals"]] == ["expired", "sent"]
     answered = await _ok(
         await docs_client.post(
             f"{BORROWER}/applications/{case_id}/revised-terms",

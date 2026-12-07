@@ -27,7 +27,8 @@ OPEN = {
     "extraction_runs.doc_type": "administrator-managed document types; the API validates them",
     "document_source_links.document_type": "administrator-managed document types",
     # Free-form until the product defines them (comments in the models).
-    "cases.status": "the Feature Design lists no case statuses, so none are invented",
+    "case_status_history.from_status": "history keeps what the case held; case_status.py rules it",
+    "case_status_history.to_status": "history keeps what the case held; case_status.py rules it",
     "flags.feature": "later features add their own name",
     "jobs.kind": "one per job function, and agent jobs are named '<kind>_agents'",
     # The graph library's serializer names how it encoded each saved value; the set is its own.

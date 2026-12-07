@@ -2,7 +2,9 @@
 
 > **Build status, 7 Dec 2026.** Phases 1 to 6 are built; sections below were written as the plan.
 > **Not built:** the policy lab (phase 7, needs its own plan); `party_contacts` and `users.party_id` (a borrower's
-> username is their email); expiry of revised terms (BB-22 unconfirmed); public-portal hardening.
+> username is their email); emails or texts to borrowers; public-portal hardening.
+> **Added later on 7 Dec:** document age limits, more comparisons, notes before `Proceed`, conditions marked met,
+> debts paid off, staff corrections, expiry of revised terms, withdrawal and one open application (see 4.2).
 > **Policy text:** each check opens to the v0.9 lines or addendum values it cites. Lines using words that CLAUDE.md
 > rule 3 keeps off screens ("approval" and the like) are counted but not shown.
 > **Underwriting copilot:** its own page in Personal Banking, built like the mortgage one: code lists the findings, a
@@ -46,6 +48,10 @@ across both, a chatbot that knows all cases, and later credit policy optimisatio
 | Sign-off | The credit memo or underwriting report is signed off before any outcome is recorded |
 | After an outcome | `Proceed` or `Do not proceed` locks the file; reopening needs a reason and keeps the old outcome |
 | Refer | The borrower stays on `With our team` (all statuses: see 4.6) |
+| Before `Proceed` | Every mismatch and "for review" result noted; every condition decided and accepted ones met |
+| Document age | Payslip 45 days, proof of address 90, job letter 90, bank statement 60 (illustrative) |
+| Debts paid off | An admin marks which existing debts a consolidation loan pays off |
+| Revised terms | Open for 14 days (BB-22) |
 
 ## 2. Product shape
 
@@ -85,6 +91,7 @@ Borrower portal (/apply): apply for a loan or ask for hardship help, upload docu
 5. Submits. The case appears in the staff queue.
 6. Sees status only: `Draft → Submitted → Checking documents → More information needed → With our team → Outcome recorded`,
    plus `Waiting for your response` for revised terms (personal loan), and messages a person has released. See 4.6.
+7. May **withdraw** a submitted loan application. One unfinished application of each kind at a time.
 
 The borrower never sees flags, scores, AI text, policy results or bank-supplied documents.
 
@@ -136,9 +143,11 @@ rules*. That looking is called underwriting. In this product the computer gather
 | Debt service ratio | The share of gross pay that goes on loan payments. Pay 1,000 a month with gross pay of 4,000 and it is 25% |
 | Money left each month | Take-home pay minus loan payments, rent and living costs |
 | Unsecured borrowing | Loans with nothing the bank can take if they are not repaid (no house or car behind them) |
+| Debt consolidation | Borrowing in order to pay off other debts |
 | Credit report, credit score | A record of past borrowing, and one number that summarises it (300 to 850; higher is better) |
 | Credit policy | The bank's written rules about who it lends to and how much |
 | Exception | Writing down why a rule should be set aside for this one file. A second admin must review it |
+| Condition | Something that has to be done before the loan can go ahead, such as "Provide card statements" |
 | Credit memo | A short written summary of the file, for the person deciding |
 | Sign-off | "I have read this memo." It is **not** a decision |
 | Outcome | The decision a person records: `Proceed`, `Do not proceed` or `Refer` (pass to a colleague) |
@@ -148,14 +157,18 @@ rules*. That looking is called underwriting. In this product the computer gather
 ```
 BORROWER   1 Create account → 2 Answer questions → 3 Give consent → 4 Upload documents → 5 Submit
 SYSTEM     6 Read documents → 7 Gather the facts → 8 Compare → 9 Do the sums → 10 Test the rules → 11 Sort
-ADMIN      12 Open the file → 13 Do three checks → 14 Ask for anything missing → 15 Exceptions
-           → 16 Revised terms (if needed) → 17 Run the copilot → 18 Sign off → 19 Record the outcome
+ADMIN      12 Open the file → 13 Do the checks → 14 Mark debts paid off → 15 Look at flagged points
+           → 16 Ask for anything missing → 17 Exceptions → 18 Revised terms (if needed)
+           → 19 Run the copilot → 20 Sign off → 21 Record the outcome
 ```
+
+The borrower can **withdraw** at any point after submitting, until an outcome is recorded.
 
 #### Part A. The borrower applies (portal at `/apply`)
 
 **1. Create an account.** Email and a password of 8 characters or more. Choosing *Personal loan* creates a file such as
-`PL-0002`. While it is a draft, staff cannot see it.
+`PL-0002`. While it is a draft, staff cannot see it. A borrower can have only **one unfinished application of each kind**:
+to start another, they continue, finish or withdraw the first. (Hardship requests are not limited this way.)
 
 **2. Answer the questions.**
 
@@ -175,16 +188,16 @@ ADMIN      12 Open the file → 13 Do three checks → 14 Ask for anything missi
 
 **4. Upload documents** (PDF, PNG or JPEG). A wrong file can be replaced; the old one is kept but ignored.
 
-| Document | What it is | What the system reads from it |
-|---|---|---|
-| National ID or passport | Proof of identity | Name, date of birth |
-| Proof of address | A recent bill or letter | Address |
-| Job letter | The employer confirming the job | Employer, start date |
-| Payslips | Salary slips | Gross pay, take-home pay, overtime, bonus |
-| Bank statements | The account history | Nothing is used from them yet (see Known gaps) |
+| Document | What it is | What the system reads from it | How old it may be on the day of submitting |
+|---|---|---|---|
+| National ID or passport | Proof of identity | Name, date of birth, expiry date | Must not have expired |
+| Proof of address | A recent bill or letter | Address, date | 90 days |
+| Job letter | The employer confirming the job | Employer, name, start date, date | 90 days |
+| Payslips | Salary slips | Name, gross pay, take-home pay, overtime, bonus, date | Newest one 45 days |
+| Bank statements | The account history | Name, money paid in, date | Newest one 60 days |
 
 **5. Submit.** The portal refuses until every required answer and both consents are there, with at least one document.
-After this the borrower can no longer change their answers.
+After this the borrower can no longer change their answers (an admin can correct them, step 12).
 
 #### Part B. The system prepares the file (no clicks)
 
@@ -197,14 +210,23 @@ value is tied to the line it came from.
 |---|---|
 | Gross and take-home pay | The payslips (average), not what the borrower typed |
 | Overtime and bonus | The payslips; only 80% is counted |
-| Other income | What the borrower typed; only 70% is counted |
+| Other income | **Nothing** until an admin records proof (step 13); then 70% of the proven amount |
 | Monthly debt payments | The higher of what they typed and what the credit report shows |
 | Unsecured balances | The highest of typed, credit report, and what an admin records as held with the bank |
 | Living costs | The higher of what they typed and BBD 642.52 per person |
 | Credit score, late payments | A made-up credit report for the demo, found by ID number |
 
-**8. Compare** what the borrower said with what the documents show: name, date of birth, address, employer, income and
-debts. Each is marked *matches*, *differs* or *not available*. Income within 10% counts as a match.
+**8. Compare** what the borrower said with what the documents show. Each line is marked *matches*, *differs* or
+*not available*.
+
+| Compared | Counts as a match when |
+|---|---|
+| Name against the ID, the payslips, the job letter and the bank statements | Nearly all the words are the same |
+| Date of birth against the ID | Exactly the same |
+| Address, employer | Nearly all the words are the same |
+| Income typed against income on the payslips | Within 10% |
+| Debts typed against the credit report | The report shows no more than was typed |
+| Take-home pay on a payslip against money paid into the account | A payment within 10% of it is there |
 
 **9. Do the sums.** Code only, never the AI, and every figure shows how it was worked out. Real example from the demo
 applicant Shanelle, who asks for BBD 15,000 over 48 months to pay off other debts:
@@ -218,15 +240,17 @@ applicant Shanelle, who asks for BBD 15,000 over 48 months to pay off other debt
 | Money left each month? | 3,300 take-home − 1,110 − 371.50 − 700 rent − 642.52 living | 475.98 |
 | Total unsecured borrowing? | 13,700 already owed + 15,000 new | 28,700.00 |
 
+These first sums still count the debts she wants to pay off. Step 14 fixes that.
+
 **10. Test the rules.** Each rule comes out as one of these:
 
 | Result | Meaning | What the admin must do before `Proceed` |
 |---|---|---|
 | Within | Fine | Nothing |
-| For review | Allowed, but look closer | Nothing is enforced today (see Known gaps) |
+| For review | Allowed, but look closer | Write a note that you looked at it (step 15) |
 | Needs an exception / Outside | A limit is broken | Write an exception; a second admin reviews it |
 | Prohibited | Never allowed | Nothing helps: `Proceed` cannot be recorded |
-| Cannot check | Something needed is missing | Get the missing item |
+| Cannot check | Something needed is missing, too old or expired | Get the missing or newer item |
 
 | Rule, in plain words | Limit (all illustrative) | If broken |
 |---|---|---|
@@ -241,7 +265,8 @@ applicant Shanelle, who asks for BBD 15,000 over 48 months to pay off other debt
 | Paid late in the past? | 60 days late or more | For review |
 | New in the job? | Under 12 months | For review |
 | Special cases | Public office, non-resident, temporary or probation job, self-employed, retired, paying off other debts, loan running past age 67 | For review |
-| Screening or employer check found a problem | Recorded by an admin | Screening: prohibited. Employer: exception |
+| Documents recent? | The ages in step 4; an expired ID | Cannot check |
+| Screening, employer or existing borrowing check found a problem | Recorded by an admin | Screening: prohibited. Employer or existing borrowing: exception |
 
 **11. Sort the file** into one queue group. The first that fits wins:
 `Information missing` → `Outside policy` → `Exceptions to review` → `No exceptions found`.
@@ -250,31 +275,49 @@ over 35%, and a loan to pay off debts.
 
 #### Part C. The admin reviews (Personal Banking menu)
 
-**12. Open the file** (*Cases*). *Documents* shows each file and what was read; a misread value can be corrected (the
-original is kept) and a wrong file set aside. *Affordability and policy* shows the sums and rules. The checks rerun by
+**12. Open the file** (*Cases*). *Documents* shows each file and what was read; a misread value can be corrected and a
+wrong file set aside. If the borrower typed something wrong, the admin can **correct their answers**, giving a reason.
+The original is always kept, with who changed it, when and why. The amount and number of months asked for are never
+edited (that is what revised terms are for). *Affordability and policy* shows the sums and rules. The checks rerun by
 themselves whenever something changes.
 
-**13. Do three checks the computer cannot** (*Checks and exceptions*). For each, record *clear* or *issue found* and
+**13. Do the checks the computer cannot** (*Checks and exceptions*). For each, record *clear* or *issue found* and
 what you relied on.
 
-| Check | The question |
-|---|---|
-| Employer | Does this employer exist, and does this person work there? |
-| Sanctions and anti-money-laundering | Is this person on a list of people banks must not deal with? |
-| Existing borrowing | Do they already owe our bank anything? (enter the amount) |
+| Check | The question | Needed |
+|---|---|---|
+| Employer | Does this employer exist, and does this person work there? | Always |
+| Sanctions and anti-money-laundering | Is this person on a list of people banks must not deal with? | Always |
+| Existing borrowing | Do they already owe our bank anything? (enter the amount) | Always |
+| Other income | Is the extra income real? (enter the proven amount) | Only to count it |
 
-**14. Ask for anything missing** (*Messages*). The file becomes `More information needed`. The borrower uploads and
+**14. Mark the debts the loan pays off** (*Affordability and policy*; only for a debt consolidation loan). The admin ticks each existing debt the new
+money will clear, with a note. The sums then leave those debts out. The ticked debts cannot add up to more than the loan.
+
+For Shanelle, ticking her BBD 9,500 loan (900 a month):
+
+| Figure | Before | After |
+|---|---|---|
+| Monthly debt payments counted | 1,110.00 | 210.00 |
+| Debt service ratio | 35.27% | 13.85% |
+| Money left each month | 475.98 | 1,375.98 |
+| Total unsecured borrowing | 28,700.00 | 19,200.00 (within 19,800) |
+
+**15. Look at every flagged point** (*Checks and exceptions*, also shown on *Underwriting copilot*). Each *differs* from step 8 and each *for review* from step 10 is listed. The admin
+writes a short note on each one. If what it says later changes, the note no longer counts.
+
+**16. Ask for anything missing** (*Messages*). The file becomes `More information needed`. The borrower uploads and
 presses that they have sent it, and the file comes back.
 
-**15. Exceptions** (*Checks and exceptions*). For each broken rule that allows one: why, what makes up for it, and
+**17. Exceptions** (*Checks and exceptions*). For each broken rule that allows one: why, what makes up for it, and
 optionally until when. **A different admin** then reviews it, or returns it with a reason.
 
-**16. Revised terms**, if the loan does not fit (*Revised terms*; details in 4.2a). Try a smaller amount or another term
-and see every sum and rule again side by side. Sending is blocked unless the three checks are recorded, nothing is
-prohibited or cannot be checked, enough money is left each month, and any exception has been reviewed. The borrower
-accepts or not. **Accepting is not the outcome.**
+**18. Revised terms**, if the loan does not fit (*Revised terms*; details in 4.2a). Try a smaller amount or another term
+and see every sum and rule again side by side. Sending is blocked unless the three required checks are recorded, nothing
+is prohibited or cannot be checked, enough money is left each month, and any exception has been reviewed. The borrower
+has **14 days** to accept or not; after that the terms expire and the file comes back. **Accepting is not the outcome.**
 
-**17. Run the underwriting copilot** (*Underwriting copilot*, about 40 seconds). A team of AI helpers writes the memo:
+**19. Run the underwriting copilot** (*Underwriting copilot*, about 40 seconds). A team of AI helpers writes the memo:
 
 | Helper | Job |
 |---|---|
@@ -284,17 +327,19 @@ accepts or not. **Accepting is not the outcome.**
 | Writer | Writes the memo and suggests conditions ("Provide ...") |
 | Critic | Checks the memo against the facts; code then removes unsupported figures and decision words |
 
-The admin accepts, edits or rejects each suggested condition and can add their own. If the file changes afterwards,
-the memo is marked out of date and must be run again.
+The admin accepts, edits or rejects each suggested condition and can add their own. When a condition has been done,
+the admin **marks it met** with a note. If anything on the file changes afterwards (a sum, a rule, or even a corrected
+name), the memo is marked out of date and must be run again. Conditions already accepted carry over to the new memo,
+and those marked met stay met unless their wording changes.
 
-**18. Sign off the memo.** If total unsecured borrowing is above BBD 20,000 (Shanelle's is 28,700), a **second admin**
-must sign too, or return it with a note.
+**20. Sign off the memo.** Every suggested condition must be accepted or rejected first. If total unsecured borrowing is
+above BBD 20,000, a **second admin** must sign too, or return it with a note.
 
-**19. Record the outcome**, with reasons.
+**21. Record the outcome**, with reasons.
 
 | Outcome | When it can be recorded | What happens |
 |---|---|---|
-| `Proceed` | Memo signed off and current; three checks recorded; exceptions reviewed; nothing prohibited or cannot-check | File locks |
+| `Proceed` | Memo signed off and current; three checks recorded; exceptions reviewed; every flagged point noted; every accepted condition met; nothing prohibited or cannot-check | File locks |
 | `Do not proceed` | Memo signed off and current | File locks |
 | `Refer` | Memo signed off and current | A different admin records the next outcome |
 
@@ -309,24 +354,28 @@ and paying out the money are not built.
 | Just submitted, documents being read | `Submitted`, `Checking documents` |
 | Under review, including a referred file | `With our team` |
 | The admin asked for something | `More information needed` |
-| Revised terms sent | `Waiting for your response` |
+| Revised terms sent (with the last day to answer) | `Waiting for your response` |
+| The borrower withdrew | `Withdrawn` (final; they may start a new application) |
 | Finished | `Outcome recorded` (the admin sends any explanation as a message) |
 
-The borrower never sees scores, rules, ratios, the memo or anything the AI wrote.
+The borrower never sees scores, rules, ratios, the memo or anything the AI wrote. Answers an admin corrected show with
+their new values.
 
 #### Known gaps (7 Dec)
 
-1. A mismatch (name, date of birth, income ...) is shown but does not stop `Proceed`.
-2. Bank statements are collected but never used.
-3. "Other income" counts with no document behind it.
-4. Documents are not checked for age, ID expiry, or whose name is on the payslip.
-5. "For review" results can be left unlooked at.
-6. Suggested conditions can be left pending and `Proceed` still recorded.
-7. "Issue found" on the existing borrowing check changes nothing.
-8. Nobody can correct the borrower's answers after submission.
-9. A loan to pay off debts is added on top of those debts; the sums never take off the debts it would repay.
+1. No emails or text messages: the borrower learns of anything new only by opening the portal.
+2. Salaried applicants only; anyone else is only flagged for review.
+3. Fees and stamp duty are left out of the instalment and totals: no amounts have been supplied.
+4. The credit report is made up. Employer, screening and other income checks happen outside the system; only the
+   admin's note is kept, with no document attached to it.
+5. Payments going out on bank statements are not compared with the declared debts.
+6. Document age is counted to the day of submitting, so a document does not go stale while the file waits.
+7. Revised terms are closed as expired when someone next opens or answers the file, not by a timer.
+8. No loan agreement, payout or booking.
+9. No policy lab (testing a rule change on past applications).
+10. The portal is not hardened for public use (no rate limit, lockout, email check or file scanning).
 
-Mortgage underwriting keeps its current screens and sign-off, and gains the outcome recording of step 19.
+Mortgage underwriting keeps its current screens and sign-off, and gains the outcome recording of step 21.
 
 ### 4.2a Revised terms (your requirements, 7 Dec)
 
@@ -345,6 +394,7 @@ Design:
 - **Sending is blocked** unless: person-recorded checks are done; nothing is prohibited or `Cannot check`; residual income is
   at or above the minimum; any exception, and any file above Credit Officer authority, has had a second Admin's review.
 - One open set at a time; the admin can withdraw it. While it is open the borrower sees `Waiting for your response`.
+  Unanswered after 14 days (BB-22) it expires and the file returns to `With our team`.
 - The borrower sees requested against revised: amount, term, rate, instalment, total repayable, and a line saying acceptance
   does not mean the loan will go ahead. No ratios or check results.
 - Accepted: checks rerun on current data, a new memo version is drafted, the admin records the outcome. `Proceed` can use
@@ -461,7 +511,7 @@ Checklists, case references and guideline sources also become product-aware.
 | Table | Holds |
 |---|---|
 | `applications` | Case, borrower login, product, amount, term, purpose, rate type, currency (the status lives on `cases`) |
-| `application_versions` | Declared answers (employment, income, debts, expenses); never overwritten, citable as evidence |
+| `application_versions` | Declared answers (employment, income, debts, expenses); never overwritten, citable as evidence; a staff correction is a new version with its reason |
 | `application_consents` | Consent wording accepted, and when |
 | `party_contacts` | Email and phone |
 | `information_requests` | What the borrower still has to send |
@@ -472,6 +522,7 @@ Checklists, case references and guideline sources also become product-aware.
 | `policy_exceptions` | Clause, amount, reason, compensating factors, authority, expiry, second reviewer, reviewed or returned and why |
 | `application_outcomes` | Outcome, reasons, evaluation and memo version, final amount, term, rate, loan reference, accepted revised terms if any; append-only |
 | `loan_term_proposals` | Revised amount, term, rate, instalment, total cost, its evaluation, status, sent by and when, borrower's response; append-only. Scenarios tried are `policy_evaluations` with mode `what_if` |
+| `file_notes` | What a person noted before an outcome: point looked at, condition met, debt paid off; add only |
 | `chat_conversations`, `chat_messages`, `chat_tool_calls` | History, citations, what was looked up |
 | `servicing_accounts` | Synthetic servicer register, linked to `loans`: investor, balance, payment parts, arrears, months delinquent, as-of date |
 | `loan_match_requests` | Details the borrower gave, candidate loan, who confirmed the match and when |
@@ -598,7 +649,7 @@ None of these blocks planning.
 
 1. Fees and stamp duty amounts, and the exact booking entity, if you can get them.
 2. Compliance to confirm that a hardship request counts as received at the first upload.
-3. How long revised terms stay open. Suggested 14 days (BB-22), inactive until you confirm it.
+3. Settled 7 Dec: revised terms stay open 14 days (BB-22).
 4. The open status questions in `docs/state-machines.md`.
 
 ## Verification (once building)
@@ -663,7 +714,11 @@ None of these blocks planning.
 | BB-19 | Credit Officer authority | Total unsecured exposure up to BBD 20,000, no exceptions | Proposed (levels from §12) | Confirmed 7 Dec |
 | BB-20 | Senior Credit Officer authority | Up to BBD 50,000, or any exception | Proposed | Confirmed 7 Dec |
 | BB-21 | Regional Committee | Above BBD 50,000 | Proposed | Confirmed 7 Dec |
-| BB-22 | Revised terms stay open | 14 days | Proposed | **Unconfirmed** (inactive: no expiry) |
+| BB-22 | Revised terms stay open | 14 days | Proposed | Confirmed 7 Dec |
+| BB-23 | Newest payslip, oldest age accepted | 45 days before the application is submitted | Proposed | Confirmed 7 Dec |
+| BB-24 | Proof of address, oldest age accepted | 90 days | Proposed | Confirmed 7 Dec |
+| BB-25 | Job letter, oldest age accepted | 90 days | Proposed | Confirmed 7 Dec |
+| BB-26 | Newest bank statement, oldest age accepted | 60 days | Proposed | Confirmed 7 Dec |
 
 With only an Admin role, the authority level is recorded rather than enforced: anything above Credit Officer needs a second Admin.
 
@@ -671,7 +726,7 @@ With only an Admin role, the authority level is recorded rather than enforced: a
 
 | Lane | When |
 |---|---|
-| Information missing | A required input or confirmed value is absent |
+| Information missing | A required input or confirmed value is absent, a document is older than BB-23 to BB-26 allow or its date cannot be read, or the identity document has expired |
 | Outside policy | A prohibited rule is hit (including a debt service ratio over 45%), residual income is below the minimum (§10: failed affordability), or the score is below 600 |
 | Exceptions to review | Exception (including exposure over 6 × net income, which §9.3 words as "normally"), debt ratio above target, elevated risk, thin file, alert or enhanced-review case |
 | No exceptions found | Everything within |

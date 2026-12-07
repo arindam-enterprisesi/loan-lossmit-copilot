@@ -644,3 +644,17 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   a remote script into `sh`), sampling.
 - **Skills:** `langchain-skills` (the replacement for the deprecated `langsmith-skills`) is installed
   as a Claude Code plugin at user scope; its `langchain-agent-tracing` skill was the guide.
+
+### 2026-12-07: personal loan review gaps (age limits, notes before Proceed, corrections, withdrawal)
+
+- **Changed:** document age limits and ID expiry (BB-23 to BB-26), name and salary-in-account comparisons, other income
+  only with recorded proof, notes on mismatches and "for review" results, conditions marked met, debts a consolidation
+  loan pays off, staff corrections of answers, expiry of revised terms (BB-22), borrower withdrawal, one unfinished
+  application of each kind. New table `file_notes` and column `application_versions.reason` (migration `0043`).
+- **Still stand-ins:** the credit report is the synthetic bureau; employer, screening, existing borrowing and other
+  income are checked outside the system and recorded as a typed note (no document attached); the age limits and 14 days
+  are illustrative figures we chose.
+- **Demo data:** `data/synthetic/barbados.py` now dates the demo documents relative to the day they are generated, so
+  they stay within the age limits. Documents already uploaded to a database keep their old dates and will age out for
+  applications submitted later.
+- **For Amogh:** `frontend/` is edited for the new actions.

@@ -249,6 +249,9 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
     assert {a["agent"] for a in report["agents"]} >= {"supervisor", "writer", "critic"}
     (condition,) = report["conditions"]
 
+    # Nothing is signed off while a suggestion is still waiting.
+    early = await docs_client.post(f"{url}/memo/sign-off", headers=admin, json={})
+    assert early.json()["code"] == "conditions_pending"
     item = f"{url}/memo/conditions/{condition['id']}"
     bare = await docs_client.post(item, headers=admin, json={"decision": "rejected"})
     assert bare.status_code == 422
@@ -278,6 +281,40 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
     await _ok(await docs_client.post(f"{url}/memo/sign-off", headers=admin, json={}))
     late = await docs_client.post(item, headers=admin, json={"decision": "accepted"})
     assert late.json()["code"] == "memo_signed"
+
+    # An accepted condition holds Proceed back until someone marks it met.
+    file = await _ok(await docs_client.get(url, headers=admin))
+    assert "Mark each accepted condition as met." in file["outcome_blockers"]["proceed"]
+    for item_row in file["report"]["conditions"]:
+        file = await _ok(
+            await docs_client.post(
+                f"{url}/memo/conditions/{item_row['id']}/met",
+                headers=admin,
+                json={"text": "Statements received."},
+            )
+        )
+    assert all(c["met"] for c in file["report"]["conditions"])
+    assert "Mark each accepted condition as met." not in file["outcome_blockers"]["proceed"]
+
+    # Running the copilot again keeps the accepted conditions, and what was marked met.
+    fake_queue.calls.clear()
+    await _ok(await docs_client.post(f"{url}/memo", headers=admin))
+    ((_, args, _),) = fake_queue.calls
+    await run_agents_job(
+        session_factory,
+        uuid.UUID(args[0]),
+        user_id("admin"),
+        "personal_loan",
+        None,
+        gateway=Gateway({"fake": PlModel()}, fake_config()),
+    )
+    again = await _ok(await docs_client.get(url, headers=admin))
+    kept = [c for c in again["report"]["conditions"] if c["decision"] != "pending"]
+    assert [c["edited_text"] or c["text"] for c in kept] == [
+        "Provide card statements.",
+        "Confirm the account to credit.",
+    ]
+    assert all(c["met"] for c in kept)
 
 
 def test_a_sentence_in_which_the_model_counted_is_dropped() -> None:

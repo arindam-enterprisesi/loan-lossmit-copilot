@@ -1,7 +1,7 @@
 # Barbados personal loan addendum (docs/credit-policy/bb-addendum-draft.md). ILLUSTRATIVE:
 # not an official CIBC or Barbados regulatory requirement. "confirmed" means "use it in the demo".
 # An unconfirmed or null value is not used: the checks that need it show "Cannot check".
-version: "2026-12-07.1"
+version: "2026-12-07.2"
 label: illustrative
 parameters:
   - id: BB-02
@@ -203,4 +203,42 @@ parameters:
     unit: days
     basis: proposed
     source: "BB-22"
-    status: unconfirmed
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-23
+    key: payslip_max_age_days
+    value: "45"
+    unit: days
+    basis: proposed
+    source: "BB-23: age of the newest payslip when the application is submitted"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-24
+    key: address_max_age_days
+    value: "90"
+    unit: days
+    basis: proposed
+    source: "BB-24: age of the proof of address when the application is submitted"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-25
+    key: job_letter_max_age_days
+    value: "90"
+    unit: days
+    basis: proposed
+    source: "BB-25: age of the job letter when the application is submitted"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-26
+    key: statement_max_age_days
+    value: "60"
+    unit: days
+    basis: proposed
+    source: "BB-26: age of the newest bank statement when the application is submitted"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07

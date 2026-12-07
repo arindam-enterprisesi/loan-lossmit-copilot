@@ -61,6 +61,15 @@ export const QUESTIONS: Record<Kind, Question[]> = {
   ],
 };
 
+export const DEBT_KINDS: [string, string][] = [
+  ["credit_card", "Credit card"],
+  ["personal_loan", "Personal loan"],
+  ["vehicle_loan", "Vehicle loan"],
+  ["mortgage", "Mortgage"],
+  ["buy_now_pay_later", "Buy now, pay later"],
+  ["guarantee", "Loan I guarantee for someone"],
+];
+
 export const PURPOSES: Record<Exclude<Kind, "hardship">, [string, string][]> = {
   personal_loan: [
     ["home_improvement", "Home improvement"],

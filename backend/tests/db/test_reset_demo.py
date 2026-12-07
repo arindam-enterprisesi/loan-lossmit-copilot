@@ -122,6 +122,7 @@ def test_a_reset_leaves_users_cases_profiles_and_the_loan_record_and_no_results(
     after = state(fresh_db_url)
     assert [(u.username, u.role) for u in after["users"]] == [
         ("admin", "admin"),
+        ("admin2", "admin"),
         ("lm_reviewer", "loss_mitigation"),
         ("lm_specialist", "loss_mitigation"),
         ("underwriter", "underwriter"),
@@ -152,7 +153,7 @@ def test_a_reset_leaves_users_cases_profiles_and_the_loan_record_and_no_results(
     assert tuple(after["report_parts"][0]) == (0, 0, 0, 0, 0, 0)
     head = ScriptDirectory.from_config(alembic_config(fresh_db_url)).get_current_head()
     assert after["revision"][0][0] == head  # at the newest migration
-    assert (summary.users, summary.cases, summary.documents) == (4, 2, 0)
+    assert (summary.users, summary.cases, summary.documents) == (5, 2, 0)
 
 
 def test_a_second_reset_gives_the_same_state(fresh_db_url: str, s3_storage: Storage) -> None:

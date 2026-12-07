@@ -67,6 +67,18 @@ async def write_memo(
             Report.case_id == case.id, Report.kind == ReportKind.CREDIT_MEMO
         )
     )
+    earlier = await session.scalar(
+        sa.select(Report).where(
+            Report.case_id == case.id,
+            Report.kind == ReportKind.CREDIT_MEMO,
+            Report.version == previous,
+        )
+    )
+    carried = [
+        c
+        for c in (await conditions_of(session, earlier) if earlier else [])
+        if c.decision in (ConditionDecision.ACCEPTED, ConditionDecision.EDITED)
+    ]
     pack = get_pack()
     result = assessment.evaluation
     inputs = assessment.facts.inputs
@@ -117,7 +129,24 @@ async def write_memo(
                 evidence=list(finding.evidence),
             )
         )
-    for position, condition in enumerate(conditions, start=1):
+    for position, kept in enumerate(carried, start=1):
+        session.add(
+            ReviewCondition(
+                report_id=report.id,
+                position=position,
+                text=kept.text,
+                priority=kept.priority,
+                source=kept.source,
+                decision=kept.decision,
+                edited_text=kept.edited_text,
+                reason=kept.reason,
+                decided_by=kept.decided_by,
+                decided_at=kept.decided_at,
+            )
+        )
+    known = {words for c in carried for words in (c.text, c.edited_text)}
+    fresh = [c for c in conditions if c.text not in known]
+    for position, condition in enumerate(fresh, start=len(carried) + 1):
         session.add(
             ReviewCondition(
                 report_id=report.id,

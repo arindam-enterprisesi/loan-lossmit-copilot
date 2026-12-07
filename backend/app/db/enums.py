@@ -566,6 +566,7 @@ class CaseStatus(StrEnum):
     MORE_INFORMATION_NEEDED = "more_information_needed"
     WAITING_FOR_RESPONSE = "waiting_for_response"
     OUTCOME_RECORDED = "outcome_recorded"
+    WITHDRAWN = "withdrawn"  # by the borrower; the file is closed to changes
 
 
 class SuppliedBy(StrEnum):
@@ -586,6 +587,15 @@ class CheckKind(StrEnum):
     EMPLOYER = "employer"
     SANCTIONS_AML = "sanctions_aml"
     EXISTING_EXPOSURE = "existing_exposure"
+    OTHER_INCOME = "other_income"  # only where the borrower declares some
+
+
+class FileNoteKind(StrEnum):
+    """What a person noted on a file before an outcome."""
+
+    LOOKED_AT = "looked_at"  # a mismatch or a "for review" result
+    CONDITION_MET = "condition_met"
+    PAID_OFF = "paid_off"  # an existing debt this loan pays off
 
 
 class CheckResult(StrEnum):
@@ -628,6 +638,7 @@ class ProposalStatus(StrEnum):
     ACCEPTED = "accepted"
     NOT_ACCEPTED = "not_accepted"
     WITHDRAWN = "withdrawn"
+    EXPIRED = "expired"  # unanswered for longer than BB-22 allows
 
 
 class MatchStatus(StrEnum):

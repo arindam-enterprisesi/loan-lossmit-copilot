@@ -46,7 +46,11 @@
 | BB-19 | Credit Officer authority | Total unsecured exposure up to BBD 20,000, no exceptions | Proposed (levels from §12) | Confirmed 7 Dec |
 | BB-20 | Senior Credit Officer authority | Up to BBD 50,000, or any exception | Proposed | Confirmed 7 Dec |
 | BB-21 | Regional Committee | Above BBD 50,000 | Proposed | Confirmed 7 Dec |
-| BB-22 | Revised terms stay open | 14 days | Proposed | **Unconfirmed** (inactive: no expiry) |
+| BB-22 | Revised terms stay open | 14 days | Proposed | Confirmed 7 Dec |
+| BB-23 | Newest payslip, oldest age accepted | 45 days before the application is submitted | Proposed | Confirmed 7 Dec |
+| BB-24 | Proof of address, oldest age accepted | 90 days | Proposed | Confirmed 7 Dec |
+| BB-25 | Job letter, oldest age accepted | 90 days | Proposed | Confirmed 7 Dec |
+| BB-26 | Newest bank statement, oldest age accepted | 60 days | Proposed | Confirmed 7 Dec |
 
 With only an Admin role, the authority level is recorded rather than enforced: anything above Credit Officer needs a second Admin.
 
@@ -54,7 +58,7 @@ With only an Admin role, the authority level is recorded rather than enforced: a
 
 | Lane | When |
 |---|---|
-| Information missing | A required input or confirmed value is absent |
+| Information missing | A required input or confirmed value is absent, a document is older than BB-23 to BB-26 allow or its date cannot be read, or the identity document has expired |
 | Outside policy | A prohibited rule is hit (including a debt service ratio over 45%), residual income is below the minimum (§10: failed affordability), or the score is below 600 |
 | Exceptions to review | Exception (including exposure over 6 × net income, which §9.3 words as "normally"), debt ratio above target, elevated risk, thin file, alert or enhanced-review case |
 | No exceptions found | Everything within |

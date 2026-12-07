@@ -492,6 +492,12 @@ paths:
           type: string
           title: Case Id
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '202':
           description: Successful Response
           content:
@@ -567,6 +573,12 @@ paths:
             schema:
               $ref: '#/components/schemas/ObligationReviewIn'
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Successful Response
           content:
@@ -610,6 +622,12 @@ paths:
             schema:
               $ref: '#/components/schemas/TransactionReviewIn'
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Successful Response
           content:
@@ -761,6 +779,12 @@ paths:
           type: string
           title: Case Id
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '202':
           description: Successful Response
           content:
@@ -1048,6 +1072,12 @@ paths:
           type: string
           title: Case Id
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '202':
           description: Successful Response
           content:
@@ -1122,6 +1152,12 @@ paths:
             schema:
               $ref: '#/components/schemas/ComponentReviewIn'
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Successful Response
           content:
@@ -1632,6 +1668,12 @@ paths:
             schema:
               $ref: '#/components/schemas/LoanScenarioIn'
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Successful Response
           content:
@@ -1695,6 +1737,12 @@ paths:
           type: string
           title: Case Id
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '202':
           description: Successful Response
           content:
@@ -1765,6 +1813,12 @@ paths:
           type: string
           title: Case Id
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '202':
           description: Successful Response
           content:
@@ -1802,6 +1856,12 @@ paths:
             schema:
               $ref: '#/components/schemas/ConditionAddIn'
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '201':
           description: Successful Response
           content:
@@ -1845,6 +1905,12 @@ paths:
             schema:
               $ref: '#/components/schemas/ConditionDecisionIn'
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Successful Response
           content:
@@ -1882,6 +1948,12 @@ paths:
             schema:
               $ref: '#/components/schemas/SignOffIn'
       responses:
+        '409':
+          description: 'file_locked: an outcome is recorded or the borrower withdrew'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '201':
           description: Successful Response
           content:
@@ -3001,6 +3073,37 @@ paths:
           description: The file is not in a state that allows this
         '422':
           $ref: '#/components/responses/ValidationFailed'
+  /borrower/applications/{case_id}/withdraw:
+    post:
+      tags:
+      - borrower
+      operationId: withdrawMyApplication
+      summary: Withdraw My Application
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
   /borrower/applications/{case_id}/revised-terms:
     post:
       tags:
@@ -3553,6 +3656,192 @@ paths:
         required: true
         schema:
           type: string
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/memo/conditions/{condition_id}/met:
+    post:
+      tags:
+      - lending
+      operationId: markConditionMet
+      summary: Mark Condition Met
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: condition_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/points:
+    post:
+      tags:
+      - lending
+      operationId: noteReviewPoint
+      summary: Note Review Point
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, note]
+              properties:
+                key:
+                  type: string
+                  maxLength: 2000
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/debts:
+    post:
+      tags:
+      - lending
+      operationId: markDebtPaidOff
+      summary: Mark Debt Paid Off
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, paid_off, note]
+              properties:
+                key:
+                  type: string
+                  maxLength: 2000
+                paid_off:
+                  type: boolean
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/answers:
+    post:
+      tags:
+      - lending
+      operationId: correctAnswers
+      summary: Correct Answers
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changes, reason]
+              properties:
+                changes:
+                  type: object
+                  description: >-
+                    Declared answers to correct. Not the amount or term asked for.
+                reason:
+                  type: string
+                  maxLength: 2000
       responses:
         '200':
           description: Successful Response

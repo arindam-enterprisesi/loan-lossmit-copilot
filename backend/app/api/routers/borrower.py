@@ -101,12 +101,11 @@ async def options() -> dict[str, Any]:
 @router.get("/applications", operation_id="listMyApplications")
 async def my_applications(user: User, session: Session) -> dict[str, Any]:
     rows = await portal.applications_of(session, user)
-    return {
-        "items": [
-            await lending_views.borrower_view(session, case, application)
-            for case, application in rows
-        ]
-    }
+    items = [
+        await lending_views.borrower_view(session, case, application) for case, application in rows
+    ]
+    await session.commit()  # revised terms that ran out are closed when they are looked at
+    return {"items": items}
 
 
 @router.post("/applications", status_code=201, operation_id="startApplication")
@@ -127,9 +126,11 @@ async def _view(session: AsyncSession, user: CurrentUser, case_id: Any) -> dict[
 @router.get("/applications/{case_id}", operation_id="getMyApplication")
 async def get_application(case_id: CaseIdPath, user: User, session: Session) -> dict[str, Any]:
     try:
-        return await _view(session, user, case_id)
+        view = await _view(session, user, case_id)
     except portal.PortalError as exc:
         raise _fail(exc) from None
+    await session.commit()
+    return view
 
 
 @router.put("/applications/{case_id}/answers", operation_id="saveMyAnswers")
@@ -229,6 +230,17 @@ async def answered(case_id: CaseIdPath, user: User, session: Session) -> dict[st
     try:
         case, _ = await portal.owned(session, user, case_id)
         await portal.answer_request(session, user, case)
+        await session.commit()
+        return await _view(session, user, case_id)
+    except portal.PortalError as exc:
+        raise _fail(exc) from None
+
+
+@router.post("/applications/{case_id}/withdraw", operation_id="withdrawMyApplication")
+async def withdraw(case_id: CaseIdPath, user: User, session: Session) -> dict[str, Any]:
+    try:
+        case, _ = await portal.owned(session, user, case_id)
+        await portal.withdraw(session, user, case)
         await session.commit()
         return await _view(session, user, case_id)
     except portal.PortalError as exc:

@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { humanize } from "@/lib/format";
-import { FIELD, Labelled, Pill, Section, day } from "../parts";
+import { FIELD, Labelled, Pill, Section, closed, day } from "../parts";
 import type { PartProps } from "../file-screen";
 
 export function Contact({ file, act, busy }: PartProps) {
   const [request, setRequest] = useState("");
   const [message, setMessage] = useState("");
-  const locked = file.case.status === "outcome_recorded";
+  const locked = closed(file.case.status);
   return (
     <Section title="Contact with the borrower" note="They see only what you write here.">
       {file.request ? (
@@ -68,7 +68,9 @@ export function Outcomes({ file, act, busy }: PartProps) {
           <Pill>{humanize(o.outcome)}</Pill> {o.reasons} <span className="text-xs text-muted-foreground">· {o.by}, {day(o.at)}</span>
         </p>
       ))}
-      {locked ? (
+      {file.case.status === "withdrawn" ? (
+        <p className="text-sm">The borrower withdrew this application. Nothing more is recorded on it.</p>
+      ) : locked ? (
         <div className="flex gap-2">
           <input aria-label="Why the file is reopened" placeholder="Why reopen it?" className={FIELD} value={reopen} onChange={(e) => setReopen(e.target.value)} />
           <Button size="sm" variant="outline" disabled={busy || !reopen.trim()} onClick={async () => (await act("reopen", { text: reopen })) && setReopen("")}>

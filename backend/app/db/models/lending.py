@@ -21,6 +21,7 @@ from app.db.enums import (
     CheckResult,
     EvaluationMode,
     ExceptionStatus,
+    FileNoteKind,
     Lane,
     MatchStatus,
     Outcome,
@@ -87,6 +88,8 @@ class ApplicationVersion(Base):
     case_id: Mapped[uuid.UUID] = _case_fk()
     version: Mapped[int] = mapped_column(sa.Integer)
     answers: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Why staff corrected the answers. Empty for the borrower's own saves.
+    reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     created_by: Mapped[uuid.UUID] = _user_fk()
     tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
@@ -221,7 +224,7 @@ class LoanTermProposal(Base):
     total_repayable: Mapped[Decimal] = mapped_column(MONEY)
     currency_code: Mapped[str] = currency_code_column()
     evaluation_id: Mapped[uuid.UUID] = mapped_column(
-        sa.ForeignKey("policy_evaluations.id", ondelete="CASCADE")
+        sa.ForeignKey("policy_evaluations.id", ondelete="CASCADE"), index=True
     )
     status: Mapped[ProposalStatus] = mapped_column(
         enum_type(ProposalStatus, "status"), default=ProposalStatus.SENT
@@ -243,12 +246,14 @@ class ApplicationOutcome(Base):
     case_id: Mapped[uuid.UUID] = _case_fk()
     outcome: Mapped[Outcome] = mapped_column(enum_type(Outcome, "outcome"))
     reasons: Mapped[str] = mapped_column(sa.Text)
-    report_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("reports.id", ondelete="CASCADE"))
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("reports.id", ondelete="CASCADE"), index=True
+    )
     evaluation_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("policy_evaluations.id", ondelete="CASCADE"), nullable=True
+        sa.ForeignKey("policy_evaluations.id", ondelete="CASCADE"), index=True, nullable=True
     )
     proposal_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("loan_term_proposals.id", ondelete="CASCADE"), nullable=True
+        sa.ForeignKey("loan_term_proposals.id", ondelete="CASCADE"), index=True, nullable=True
     )
     amount: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     term_months: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
@@ -290,7 +295,7 @@ class LoanMatchRequest(Base):
     date_of_birth: Mapped[date] = mapped_column(sa.Date)
     postal_code: Mapped[str] = mapped_column(sa.String(16))
     account_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("servicing_accounts.id"), nullable=True
+        sa.ForeignKey("servicing_accounts.id"), index=True, nullable=True
     )
     status: Mapped[MatchStatus] = mapped_column(
         enum_type(MatchStatus, "status"), default=MatchStatus.PENDING
@@ -299,3 +304,27 @@ class LoanMatchRequest(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
     tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
+
+
+class FileNote(Base):
+    """Something a person noted on a file: that they looked at a point, that a condition is met,
+    or that a debt is paid off by the loan. Only added; the newest about a thing counts."""
+
+    __tablename__ = "file_notes"
+    __table_args__ = (currency_check(),)
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = _case_fk()
+    kind: Mapped[FileNoteKind] = mapped_column(enum_type(FileNoteKind, "kind"))
+    item_key: Mapped[str] = mapped_column(sa.String(120))
+    subject: Mapped[str] = mapped_column(sa.Text)  # what was looked at, as it was then
+    note: Mapped[str] = mapped_column(sa.Text)
+    applies: Mapped[bool] = mapped_column(default=True, server_default=sa.true())
+    monthly_payment: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    balance: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
+    recorded_by: Mapped[uuid.UUID] = _user_fk()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMPTZ, server_default=sa.func.clock_timestamp(), nullable=False
+    )

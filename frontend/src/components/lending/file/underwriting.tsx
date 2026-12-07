@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatMoney, humanize } from "@/lib/format";
 import { LANE_LABEL, staffApi, type Comparison } from "@/lib/lending";
-import { FIELD, Labelled, Pill, Section, day } from "../parts";
+import { FIELD, Labelled, Pill, Section, closed, day } from "../parts";
 import type { PartProps } from "../file-screen";
 import { figureText, RULE_LABEL } from "./assessment";
 
@@ -12,15 +12,20 @@ const CHECKS: [string, string][] = [
   ["employer", "Employer confirmed"],
   ["sanctions_aml", "Sanctions and AML screening"],
   ["existing_exposure", "Existing borrowing with the bank"],
+  ["other_income", "Proof of other income"],
 ];
 
 export function Checks({ file, act, busy }: PartProps) {
   const [form, setForm] = useState({ kind: "employer", result: "clear", note: "", amount: "" });
-  const locked = file.case.status === "outcome_recorded";
+  const locked = closed(file.case.status);
+  const otherIncome = form.kind === "other_income";
+  // Other income is only listed when the borrower declared some, or it was already recorded.
+  const declared = Number(file.application?.answers.monthly_other_income ?? 0) > 0;
+  const rows = CHECKS.filter(([kind]) => kind !== "other_income" || declared || file.checks.some((c) => c.kind === kind));
   return (
     <Section title="Checks a person records" note="The system does not do these. Record what you did and what you found.">
       <ul className="space-y-1 text-sm">
-        {CHECKS.map(([kind, label]) => {
+        {rows.map(([kind, label]) => {
           const latest = file.checks.filter((c) => c.kind === kind).at(-1);
           return (
             <li key={kind} className="flex flex-wrap items-center gap-2">
@@ -62,14 +67,17 @@ export function Checks({ file, act, busy }: PartProps) {
           <Labelled label="What you did">
             <input className={FIELD} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </Labelled>
-          <Labelled label="Amount (exposure)">
+          <Labelled label={otherIncome ? "Monthly amount proven" : "Amount (exposure)"}>
             <input className={FIELD} inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
           </Labelled>
-          <Button type="submit" size="sm" disabled={busy || !form.note.trim()}>
+          <Button type="submit" size="sm" disabled={busy || !form.note.trim() || (otherIncome && form.result === "clear" && !form.amount.trim())}>
             Record
           </Button>
         </form>
       )}
+      {otherIncome && !locked ? (
+        <p className="text-xs text-muted-foreground">Other income counts in the sums only after this is recorded as clear, with the monthly amount you saw proof of.</p>
+      ) : null}
     </Section>
   );
 }
@@ -78,7 +86,7 @@ export function Exceptions({ file, act, busy }: PartProps) {
   const [form, setForm] = useState({ rule_id: "", reason: "", compensating_factors: "" });
   const [returns, setReturns] = useState<Record<string, string>>({});
   const needed = file.assessment?.needs_exception ?? [];
-  const locked = file.case.status === "outcome_recorded";
+  const locked = closed(file.case.status);
   const title = (id: string) => file.assessment?.rules.find((r) => r.rule_id === id)?.title ?? id;
   if (!needed.length && !file.exceptions.length) return null;
   return (
@@ -150,7 +158,7 @@ export function RevisedTerms({ file, act, busy, onError }: PartProps & { onError
   const [form, setForm] = useState({ amount: "", term_months: "" });
   const [compared, setCompared] = useState<Comparison | null>(null);
   const open = file.proposals.find((p) => p.status === "sent");
-  const locked = file.case.status === "outcome_recorded";
+  const locked = closed(file.case.status);
   const body = () => ({ amount: form.amount, term_months: Number(form.term_months) });
 
   const compare = async (e: React.FormEvent) => {

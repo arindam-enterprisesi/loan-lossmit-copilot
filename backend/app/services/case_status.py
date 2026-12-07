@@ -18,14 +18,15 @@ from app.services import audit
 ALLOWED: dict[S, frozenset[S]] = {
     S.OPEN: frozenset({S.OUTCOME_RECORDED}),  # a case staff created
     S.DRAFT: frozenset({S.SUBMITTED}),
-    S.SUBMITTED: frozenset({S.CHECKING_DOCUMENTS, S.WITH_OUR_TEAM}),
-    S.CHECKING_DOCUMENTS: frozenset({S.WITH_OUR_TEAM}),
+    S.SUBMITTED: frozenset({S.CHECKING_DOCUMENTS, S.WITH_OUR_TEAM, S.WITHDRAWN}),
+    S.CHECKING_DOCUMENTS: frozenset({S.WITH_OUR_TEAM, S.WITHDRAWN}),
     S.WITH_OUR_TEAM: frozenset(
-        {S.MORE_INFORMATION_NEEDED, S.WAITING_FOR_RESPONSE, S.OUTCOME_RECORDED}
+        {S.MORE_INFORMATION_NEEDED, S.WAITING_FOR_RESPONSE, S.OUTCOME_RECORDED, S.WITHDRAWN}
     ),
-    S.MORE_INFORMATION_NEEDED: frozenset({S.CHECKING_DOCUMENTS, S.WITH_OUR_TEAM}),
-    S.WAITING_FOR_RESPONSE: frozenset({S.WITH_OUR_TEAM}),
+    S.MORE_INFORMATION_NEEDED: frozenset({S.CHECKING_DOCUMENTS, S.WITH_OUR_TEAM, S.WITHDRAWN}),
+    S.WAITING_FOR_RESPONSE: frozenset({S.WITH_OUR_TEAM, S.WITHDRAWN}),
     S.OUTCOME_RECORDED: frozenset({S.WITH_OUR_TEAM, S.OPEN}),
+    S.WITHDRAWN: frozenset(),  # a borrower starts a new application instead
 }
 
 # What the borrower is shown. None of these states or suggests an outcome.
@@ -38,6 +39,7 @@ BORROWER_LABEL: dict[S, str] = {
     S.MORE_INFORMATION_NEEDED: "More information needed",
     S.WAITING_FOR_RESPONSE: "Waiting for your response",
     S.OUTCOME_RECORDED: "Outcome recorded",
+    S.WITHDRAWN: "Withdrawn",
 }
 
 

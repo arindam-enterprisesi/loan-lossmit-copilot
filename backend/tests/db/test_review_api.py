@@ -789,7 +789,7 @@ async def test_a_type_change_that_cannot_be_queued_is_saved_and_reported(
 
 
 @pytest.mark.parametrize(
-    "body", [{}, {"doc_type": "passport"}, {"doc_type": "w2", "reason": "x" * 501}]
+    "body", [{}, {"doc_type": "boat_title"}, {"doc_type": "w2", "reason": "x" * 501}]
 )
 async def test_a_bad_type_is_a_validation_error(
     docs_client: httpx.AsyncClient,
