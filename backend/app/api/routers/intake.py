@@ -18,20 +18,21 @@ from app.api.deps import (
     case_not_found,
     get_current_user,
     require_may_change,
-    require_roles,
+    require_permission,
 )
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.intake import CaseEventIn, IntakeOut, intake_out
-from app.db.enums import Pillar, Role
+from app.db.enums import Permission, Pillar
 from app.db.session import get_session
 from app.services import case_events
 from app.services import cases as case_service
+from app.services.auth_config import can
 from app.services.security import CurrentUser
 
 router = APIRouter(
     prefix="/cases/{case_id}",
     tags=["intake"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -59,7 +60,7 @@ async def record_case_event(
     """Record a date, such as the day a request arrived, or correct the current one with a reason.
     The earlier value stays."""
     await _visible(session, user, case_id)
-    if user.role is not Role.LOSS_MITIGATION:
+    if not can(user.role, Permission.LOSS_MITIGATION_ACT):
         raise forbidden()
     await require_may_change(session, case_id, user)
     try:

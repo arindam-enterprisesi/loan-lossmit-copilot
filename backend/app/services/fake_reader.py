@@ -22,6 +22,10 @@ MODEL = "rule-based-v1"
 
 # (type, title pattern, certainty). The first pattern that matches in the first two pages wins.
 CLASSIFY_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    ("national_id", re.compile(r"\bNATIONAL IDENTIFICATION CARD\b"), "high"),
+    ("passport", re.compile(r"\bPASSPORT\b"), "high"),
+    ("job_letter", re.compile(r"\bEMPLOYMENT CONFIRMATION LETTER\b"), "high"),
+    ("proof_of_address", re.compile(r"\bPROOF OF ADDRESS\b"), "high"),
     ("pay_stub", re.compile(r"\bEARNINGS STATEMENT\b"), "high"),
     ("bank_statement", re.compile(r"\bSTATEMENT OF ACCOUNT\b"), "high"),
     ("w2", re.compile(r"\bForm W-2\b"), "high"),
@@ -321,8 +325,49 @@ def _read_application(lines: Sequence[DocLine]) -> ExtractionOutcome:
     return ExtractionOutcome(r.fields, [], PROVIDER, MODEL, "fake-extract@1")
 
 
+# The Barbados documents are "Label: value" lines.
+_LABELLED: dict[str, dict[str, str]] = {
+    "national_id": {
+        "full_name": "Name",
+        "date_of_birth": "Date of birth",
+        "id_number": "National registration number",
+        "expiry_date": "Expiry date",
+    },
+    "passport": {
+        "full_name": "Name",
+        "date_of_birth": "Date of birth",
+        "id_number": "Passport number",
+        "expiry_date": "Expiry date",
+    },
+    "proof_of_address": {
+        "full_name": "Name",
+        "address": "Address",
+        "issuer": "Issued by",
+        "issue_date": "Date",
+    },
+    "job_letter": {
+        "employer_name": "Employer",
+        "employee_name": "Employee",
+        "position": "Position",
+        "employment_start_date": "Employment start date",
+        "employment_status": "Employment status",
+        "monthly_salary": "Monthly salary",
+        "letter_date": "Letter date",
+    },
+}
+
+
+def _read_labelled(doc_type: str, lines: Sequence[DocLine]) -> ExtractionOutcome:
+    r = _Reader(lines)
+    for name, label in _LABELLED[doc_type].items():
+        r.take(name, rf"^{re.escape(label)}:\s*(.+?)\s*$")
+    return ExtractionOutcome(r.fields, [], PROVIDER, MODEL, "fake-extract@1")
+
+
 class FakeExtractor:
     async def extract(self, doc_type: str, lines: Sequence[DocLine]) -> ExtractionOutcome:
+        if doc_type in _LABELLED:
+            return _read_labelled(doc_type, lines)
         if doc_type == "pay_stub":
             return _read_pay_stub(lines)
         if doc_type == "bank_statement":

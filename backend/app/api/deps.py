@@ -1,26 +1,31 @@
 """Who is calling, and may they? Used by every router.
 
-The user and role come only from the bearer token: no endpoint takes them from the
-request. Roles are checked per router and nothing is implicitly all-powerful, so
-``admin`` must be listed wherever an administrator is allowed.
+The user comes only from the bearer token: no endpoint takes them from the request. The
+role and whether the account is on are read from the database on each request, so a change
+applies at once. Routes ask for a permission (config/auth.yaml), not for a role.
 
-    router = APIRouter(dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.ADMIN))])
+    router = APIRouter(dependencies=[Depends(require_permission(Permission.STAFF))])
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from functools import lru_cache
 from typing import Annotated
 
+import sqlalchemy as sa
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.errors import ApiError, forbidden, unauthorized
-from app.db.enums import Role
+from app.db.enums import Permission
+from app.db.models import User
+from app.db.session import get_session
 from app.services import second_review
+from app.services.auth_config import can
 from app.services.security import CurrentUser, TokenError, decode_access_token
 from app.storage import Storage
 
@@ -28,23 +33,52 @@ from app.storage import Storage
 _bearer = HTTPBearer(auto_error=False)
 
 
+AccountLookup = Callable[[CurrentUser], Awaitable[CurrentUser | None]]
+
+
+async def get_account_lookup(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> AccountLookup:
+    """The token's user as the database has them now, or None when the account is gone or off."""
+
+    async def lookup(claims: CurrentUser) -> CurrentUser | None:
+        try:
+            key = uuid.UUID(claims.id)
+        except ValueError:
+            return None
+        row = (
+            await session.execute(
+                sa.select(User.role, User.name).where(User.id == key, User.is_active)
+            )
+        ).one_or_none()
+        return replace(claims, role=row[0], name=row[1]) if row is not None else None
+
+    return lookup
+
+
 async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    lookup: Annotated[AccountLookup, Depends(get_account_lookup)],
 ) -> CurrentUser:
     if credentials is None:
         raise unauthorized()
     try:
-        return decode_access_token(credentials.credentials)
+        claims = decode_access_token(credentials.credentials)
     except TokenError:
         raise unauthorized() from None
+    user = await lookup(claims)
+    if user is None:
+        raise unauthorized()
+    return user
 
 
-def require_roles(*roles: Role) -> Callable[[CurrentUser], Awaitable[CurrentUser]]:
-    """A dependency that allows only the listed roles (403 otherwise) and returns the user."""
-    allowed = frozenset(roles)
+def require_permission(
+    permission: Permission,
+) -> Callable[[CurrentUser], Awaitable[CurrentUser]]:
+    """A dependency that allows the roles holding ``permission`` (403 otherwise)."""
 
     async def dependency(user: Annotated[CurrentUser, Depends(get_current_user)]) -> CurrentUser:
-        if user.role not in allowed:
+        if not can(user.role, permission):
             raise forbidden()
         return user
 

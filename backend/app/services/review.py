@@ -21,8 +21,8 @@ from typing import Literal
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import DocTypeSource, DocumentStatus, FlagStatus, JobStatus, ReviewStatus
-from app.db.models import Document, ExtractionRun, Job
+from app.db.enums import DocTypeSource, DocumentStatus, FlagStatus, JobStatus, Market, ReviewStatus
+from app.db.models import Case, Document, ExtractionRun, Job
 from app.db.models import Field as FieldRow
 from app.services import audit, flags
 from app.services.document_config import (
@@ -118,7 +118,9 @@ async def review_field(
     if action == "correct":
         kind = cfg.kind_of(run.doc_type, name)
         text = stored_text(kind, value)
-        normalized = normalize(kind, text) if text else None
+        market = await session.scalar(sa.select(Case.market).where(Case.id == document.case_id))
+        day_first = market == Market.BARBADOS
+        normalized = normalize(kind, text, day_first=day_first) if text else None
         if not text or (kind in _KIND_NAMES and normalized is None):
             wanted = _KIND_NAMES.get(kind, "a value")
             raise InvalidValueError(f"{cfg.field_label(run.doc_type, name)} must be {wanted}")

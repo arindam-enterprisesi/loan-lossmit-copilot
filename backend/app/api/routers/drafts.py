@@ -20,7 +20,7 @@ from app.api.deps import (
     case_not_found,
     get_current_user,
     require_may_change,
-    require_roles,
+    require_permission,
 )
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.drafts import (
@@ -43,11 +43,12 @@ from app.api.schemas.drafts import (
     DraftVersionIn,
 )
 from app.api.schemas.jobs import JobOut
-from app.db.enums import DraftSectionKind, Pillar, Role
+from app.db.enums import DraftSectionKind, Permission, Pillar
 from app.db.models import Draft
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import drafts
+from app.services.auth_config import can
 from app.services.documents import UploadFailedError
 from app.services.draft_templates import get_communications
 from app.services.queue import JobQueue, get_queue
@@ -56,7 +57,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/drafts",
     tags=["drafts"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -77,7 +78,7 @@ async def _visible(session: AsyncSession, user: CurrentUser, case_id: uuid.UUID)
 async def _acting(session: AsyncSession, user: CurrentUser, case_id: uuid.UUID) -> None:
     """A case the caller cannot see is a 404 before the role is judged."""
     await _visible(session, user, case_id)
-    if user.role is not Role.LOSS_MITIGATION:
+    if not can(user.role, Permission.LOSS_MITIGATION_ACT):
         raise forbidden()
 
 

@@ -19,7 +19,7 @@ from app.api.deps import (
     case_not_found,
     get_current_user,
     require_may_change,
-    require_roles,
+    require_permission,
 )
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.jobs import JobOut
@@ -32,10 +32,11 @@ from app.api.schemas.lm_pipeline import (
     stage_out,
 )
 from app.api.schemas.reports import rule_set_out
-from app.db.enums import Pillar, Role
+from app.db.enums import Permission, Pillar
 from app.db.session import get_session
 from app.services import case_log, pipeline_view
 from app.services import cases as case_service
+from app.services.auth_config import can
 from app.services.documents import UploadFailedError
 from app.services.queue import JobQueue, get_queue
 from app.services.security import CurrentUser
@@ -43,7 +44,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/lm-pipeline",
     tags=["lm-pipeline"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -65,7 +66,7 @@ async def start_lm_pipeline(
     act and never confirms a judgement. A second start while one is queued or running is answered
     with that job."""
     await _visible(session, user, case_id)
-    if user.role is not Role.LOSS_MITIGATION:
+    if not can(user.role, Permission.LOSS_MITIGATION_ACT):
         raise forbidden()
     await require_may_change(session, case_id, user)
     try:

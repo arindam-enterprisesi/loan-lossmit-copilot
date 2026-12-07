@@ -14,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.compliance_clock import (
     ComplianceClockOut,
@@ -22,16 +22,17 @@ from app.api.schemas.compliance_clock import (
     TimingHoldOverrideIn,
     clock_out,
 )
-from app.db.enums import Pillar, Role
+from app.db.enums import Permission, Pillar
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import timing_runs
+from app.services.auth_config import can
 from app.services.security import CurrentUser
 
 router = APIRouter(
     prefix="/cases/{case_id}/compliance-clock",
     tags=["compliance-clock"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -53,7 +54,7 @@ async def _item_id(
 ) -> uuid.UUID:
     """A case the caller cannot see is a 404 before the role is judged."""
     await _visible(session, user, case_id)
-    if user.role is not Role.LOSS_MITIGATION:
+    if not can(user.role, Permission.LOSS_MITIGATION_ACT):
         raise forbidden()
     try:
         return uuid.UUID(item_id)

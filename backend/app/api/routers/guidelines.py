@@ -18,9 +18,9 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import case_not_found, get_current_user, require_roles
+from app.api.deps import case_not_found, get_current_user, require_permission
 from app.api.errors import ApiError
-from app.db.enums import Role
+from app.db.enums import Permission
 from app.db.models import AuditEvent
 from app.db.session import get_session
 from app.services import audit
@@ -32,7 +32,7 @@ router = APIRouter(
     tags=["guidelines"],
     dependencies=[
         Depends(get_current_user),
-        Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN)),
+        Depends(require_permission(Permission.STAFF)),
     ],
 )
 

@@ -21,7 +21,7 @@ from app.api.deps import (
     case_not_found,
     get_current_user,
     require_may_change,
-    require_roles,
+    require_permission,
 )
 from app.api.errors import ApiError
 from app.api.schemas.completeness import (
@@ -30,7 +30,7 @@ from app.api.schemas.completeness import (
     ItemOverrideIn,
     result_from_view,
 )
-from app.db.enums import Role
+from app.db.enums import Permission
 from app.db.models import Case
 from app.db.session import get_session
 from app.services import cases as case_service
@@ -41,7 +41,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/completeness",
     tags=["completeness"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]

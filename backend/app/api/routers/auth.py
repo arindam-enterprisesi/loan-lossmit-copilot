@@ -41,7 +41,7 @@ async def login(
     # and the two cannot be told apart. The hash is slow, so keep it off the event loop.
     stored = user.password_hash if user is not None else _dummy_hash()
     password_ok = await asyncio.to_thread(verify_password, body.password, stored)
-    if user is None or not password_ok:
+    if user is None or not password_ok or not user.is_active:
         raise ApiError(401, "invalid_credentials", "Incorrect username or password")
 
     current = CurrentUser(

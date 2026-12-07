@@ -1,0 +1,77 @@
+# Base rules from the CIBC Caribbean Retail Credit Policy v0.9 (a draft template generated with
+# Copilot, docs/). Source-derived values, still labelled illustrative. The PDF is never edited.
+version: "2026-12-07.1"
+label: illustrative
+parameters:
+  - id: POL-DSR-LOW
+    key: dsr_low_max
+    value: "0.30"
+    unit: ratio
+    basis: policy
+    source: "v0.9 Appendix A"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: POL-DSR-TARGET
+    key: dsr_target_max
+    value: "0.35"
+    unit: ratio
+    basis: policy
+    source: "v0.9 s8, s9.3"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: POL-DSR-EXCEPTION
+    key: dsr_exception_above
+    value: "0.40"
+    unit: ratio
+    basis: policy
+    source: "v0.9 Appendix A"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: POL-DSR-MAX
+    key: dsr_prohibited_above
+    value: "0.45"
+    unit: ratio
+    basis: policy
+    source: "v0.9 s8"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: POL-EXPOSURE
+    key: unsecured_net_multiple
+    value: "6"
+    unit: multiple
+    basis: policy
+    source: "v0.9 s9.3"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: POL-TERM-MAX
+    key: term_max_months
+    value: "84"
+    unit: months
+    basis: policy
+    source: "v0.9 s9.3"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: POL-VARIABLE-CUT
+    key: variable_income_reduction
+    value: "0.20"
+    unit: ratio
+    basis: policy
+    source: "v0.9 s8"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: POL-STRESS
+    key: stress_add_on
+    value: "3"
+    unit: percent
+    basis: policy
+    source: "v0.9 s8"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07

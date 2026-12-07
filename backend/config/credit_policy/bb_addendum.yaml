@@ -1,0 +1,206 @@
+# Barbados personal loan addendum (docs/credit-policy/bb-addendum-draft.md). ILLUSTRATIVE:
+# not an official CIBC or Barbados regulatory requirement. "confirmed" means "use it in the demo".
+# An unconfirmed or null value is not used: the checks that need it show "Cannot check".
+version: "2026-12-07.1"
+label: illustrative
+parameters:
+  - id: BB-02
+    key: age_min
+    value: "18"
+    unit: years
+    basis: public
+    source: "Minors Act"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-03-MIN
+    key: amount_min
+    value: "1000"
+    unit: bbd
+    basis: proposed
+    source: "BB-03"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-03-MAX
+    key: amount_max
+    value: "30000"
+    unit: bbd
+    basis: public
+    source: "LoanStore, US$15,000 equivalent"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-04
+    key: term_min_months
+    value: "12"
+    unit: months
+    basis: public
+    source: "LoanStore"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-07
+    key: living_cost_per_member
+    value: "642.52"
+    unit: bbd
+    basis: proposed
+    source: "poverty line 2016-17 used as a benchmark"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-08
+    key: residual_income_min
+    value: "300"
+    unit: bbd
+    basis: proposed
+    source: "BB-08"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-10
+    key: other_income_reduction
+    value: "0.30"
+    unit: ratio
+    basis: proposed
+    source: "policy says only larger"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-12
+    key: country_stress_rate
+    value: "11.05"
+    unit: percent
+    basis: proposed
+    source: "highest published prime + 3"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-13
+    key: pensionable_age
+    value: "67"
+    unit: years
+    basis: public
+    source: "NIS, ISSA"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+    effective_to: 2027-12-31
+  - id: BB-13-2028
+    key: pensionable_age
+    value: "67.5"
+    unit: years
+    basis: public
+    source: "NIS, ISSA"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+    effective_from: 2028-01-01
+    effective_to: 2033-12-31
+  - id: BB-13-2034
+    key: pensionable_age
+    value: "68"
+    unit: years
+    basis: public
+    source: "NIS, ISSA"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+    effective_from: 2034-01-01
+  - id: BB-15
+    key: short_tenure_months
+    value: "12"
+    unit: months
+    basis: proposed
+    source: "BB-15"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-16-MIN
+    key: score_min
+    value: "300"
+    unit: score
+    basis: proposed
+    source: "synthetic bureau only"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-16-MAX
+    key: score_max
+    value: "850"
+    unit: score
+    basis: proposed
+    source: "synthetic bureau only"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-17-LOW
+    key: score_low_from
+    value: "720"
+    unit: score
+    basis: proposed
+    source: "BB-17"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-17-STANDARD
+    key: score_standard_from
+    value: "660"
+    unit: score
+    basis: proposed
+    source: "BB-17"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-17-ELEVATED
+    key: score_elevated_from
+    value: "600"
+    unit: score
+    basis: proposed
+    source: "BB-17"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-18-DAYS
+    key: arrears_days
+    value: "60"
+    unit: days
+    basis: proposed
+    source: "BB-18"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-18-MONTHS
+    key: arrears_lookback_months
+    value: "24"
+    unit: months
+    basis: proposed
+    source: "BB-18"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-19
+    key: officer_exposure_max
+    value: "20000"
+    unit: bbd
+    basis: proposed
+    source: "levels from v0.9 s12"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-20
+    key: senior_exposure_max
+    value: "50000"
+    unit: bbd
+    basis: proposed
+    source: "levels from v0.9 s12"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: BB-22
+    key: revised_terms_days
+    value: "14"
+    unit: days
+    basis: proposed
+    source: "BB-22"
+    status: unconfirmed

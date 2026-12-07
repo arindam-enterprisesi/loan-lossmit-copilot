@@ -24,7 +24,7 @@ from app.api.deps import (
     get_current_user,
     get_storage,
     require_may_change,
-    require_roles,
+    require_permission,
 )
 from app.api.errors import ApiError
 from app.api.schemas.documents import (
@@ -44,7 +44,7 @@ from app.api.schemas.extraction import (
     field_from_row,
 )
 from app.api.schemas.jobs import JobOut
-from app.db.enums import DocumentType, Role
+from app.db.enums import DocumentType, Permission
 from app.db.models import Document
 from app.db.session import get_session
 from app.services import case_pipeline
@@ -67,7 +67,7 @@ MAX_PAGE_NUMBER = 2**31 - 1
 router = APIRouter(
     prefix="/cases/{case_id}/documents",
     tags=["documents"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -90,7 +90,7 @@ async def upload_documents(
     files: Annotated[list[UploadFile], File()],
     declared_type: Annotated[Literal["auto"] | DocumentType, Form()] = "auto",
 ) -> UploadResult:
-    if await case_service.get_case(session, user.role, case_id) is None:
+    if await case_service.get_case(session, user.role, case_id, case_service.ANY_PRODUCT) is None:
         raise case_not_found()
     await require_may_change(session, case_id, user)
 
@@ -129,7 +129,7 @@ async def upload_documents(
 async def list_documents(
     case_id: CaseIdPath, user: User, session: Session, needs_review: bool | None = None
 ) -> DocumentList:
-    if await case_service.get_case(session, user.role, case_id) is None:
+    if await case_service.get_case(session, user.role, case_id, case_service.ANY_PRODUCT) is None:
         raise case_not_found()
     views = await document_service.list_documents(session, case_id, needs_review)
     return DocumentList.from_views(views)
@@ -146,7 +146,7 @@ async def _visible_document(
     session: AsyncSession, user: CurrentUser, case_id: uuid.UUID, document_id: str
 ) -> Document:
     """The document, if its case is visible to the caller. Otherwise 404, never a hint."""
-    if await case_service.get_case(session, user.role, case_id) is None:
+    if await case_service.get_case(session, user.role, case_id, case_service.ANY_PRODUCT) is None:
         raise case_not_found()
     try:
         wanted = uuid.UUID(document_id)

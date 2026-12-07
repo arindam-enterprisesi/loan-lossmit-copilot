@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.enums import Certainty, DocTypeSource, DocumentStatus, ReadBy
+from app.db.enums import Certainty, DocTypeSource, DocumentStatus, ReadBy, SuppliedBy
 from app.db.models._common import (
     created_at_column,
     enum_type,
@@ -63,6 +63,19 @@ class Document(Base):
     period_start: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     period_end: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     summary: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
+    supplied_by: Mapped[SuppliedBy] = mapped_column(
+        enum_type(SuppliedBy, "supplied_by"),
+        default=SuppliedBy.STAFF,
+        server_default=SuppliedBy.STAFF.value,
+    )
+    # A wrong file is set aside, never deleted: kept and viewable, left out of every check.
+    set_aside_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    set_aside_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
+    set_aside_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    replaced_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+    )
     tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 

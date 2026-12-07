@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.enums import EmploymentType, Pillar
+from app.db.enums import CaseSource, CaseStatus, EmploymentType, Market, Pillar, Product
 from app.db.models._common import created_at_column, enum_type, tenant_id_column, uuid_pk
 
 
@@ -19,7 +19,7 @@ class Case(Base):
     __table_args__ = (
         # LP = the underwriting pillar (the schema doc calls it loan_processing); LM = loss
         # mitigation.
-        sa.CheckConstraint("case_ref ~ '^(LP|LM)-[0-9]{4,}$'", name="case_ref_format"),
+        sa.CheckConstraint("case_ref ~ '^(LP|LM|PL)-[0-9]{4,}$'", name="case_ref_format"),
         sa.CheckConstraint(
             "borrower_names IS NULL OR jsonb_typeof(borrower_names) = 'array'",
             name="borrower_names_is_array",
@@ -41,7 +41,27 @@ class Case(Base):
         enum_type(EmploymentType, "employment_type"), nullable=True
     )
     reference_date: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
-    # Free-form: the Feature Design lists no case statuses, so none are invented here.
-    status: Mapped[str] = mapped_column(sa.String(32), default="open", server_default="open")
+    # What is being asked for. Lookups return mortgage cases unless a caller asks otherwise.
+    product: Mapped[Product] = mapped_column(
+        enum_type(Product, "product"),
+        default=Product.MORTGAGE,
+        server_default=Product.MORTGAGE.value,
+    )
+    market: Mapped[Market] = mapped_column(
+        enum_type(Market, "market"), default=Market.US, server_default=Market.US.value
+    )
+    source: Mapped[CaseSource] = mapped_column(
+        enum_type(CaseSource, "source"),
+        default=CaseSource.STAFF,
+        server_default=CaseSource.STAFF.value,
+    )
+    status: Mapped[CaseStatus] = mapped_column(
+        enum_type(CaseStatus, "status"),
+        default=CaseStatus.OPEN,
+        server_default=CaseStatus.OPEN.value,
+    )
+    last_activity_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now()
+    )
     created_by: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"))
     created_at: Mapped[datetime] = created_at_column()

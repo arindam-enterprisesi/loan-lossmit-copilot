@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.jobs import NothingToRerunError, start_agents
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
 from app.api.errors import ApiError
 from app.api.schemas.jobs import JobOut
 from app.api.schemas.reports import (
@@ -31,7 +31,7 @@ from app.api.schemas.reports import (
     report_from_view,
     sign_off_from_row,
 )
-from app.db.enums import AgentName, ConditionDecision, ReportKind, Role
+from app.db.enums import AgentName, ConditionDecision, Permission, ReportKind
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import reports, review_conditions
@@ -43,8 +43,8 @@ router = APIRouter(prefix="/cases/{case_id}/underwriting-report", tags=["underwr
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]
-Reader = Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))
-Reviewer = Depends(require_roles(Role.UNDERWRITER))
+Reader = Depends(require_permission(Permission.STAFF))
+Reviewer = Depends(require_permission(Permission.UNDERWRITING_REVIEW))
 Queue = Annotated[JobQueue, Depends(get_queue)]
 
 

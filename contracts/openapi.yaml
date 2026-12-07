@@ -3222,6 +3222,10 @@ components:
         - benefits_letter
         - expense_bill
         - hardship_letter
+        - national_id
+        - passport
+        - proof_of_address
+        - job_letter
         - unrecognized
 
     DocumentStatus:

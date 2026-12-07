@@ -21,8 +21,8 @@ from datetime import date
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import Certainty, FlagSeverity, FlagStatus, ReviewStatus
-from app.db.models import Document, ExtractionRun, Flag, Line, Page
+from app.db.enums import Certainty, FlagSeverity, FlagStatus, Market, ReviewStatus
+from app.db.models import Case, Document, ExtractionRun, Flag, Line, Page
 from app.db.models import Field as FieldRow
 from app.services.doc_lines import DocLine, doc_lines
 from app.services.document_config import DocumentFieldsConfig
@@ -50,7 +50,11 @@ class PreparedField:
 
 
 def prepare_fields(
-    doc_type: str, outcome: ExtractionOutcome, cfg: DocumentFieldsConfig
+    doc_type: str,
+    outcome: ExtractionOutcome,
+    cfg: DocumentFieldsConfig,
+    *,
+    day_first: bool = False,
 ) -> list[PreparedField]:
     """What to store per field: those read, then an empty row for any required one missed."""
     prepared: list[PreparedField] = []
@@ -59,7 +63,7 @@ def prepare_fields(
         read = outcome.fields.get(name)
         kind = cfg.kind_of(doc_type, name)
         value = stored_text(kind, read.value) if read else None
-        normalized = normalize(kind, value) if value else None
+        normalized = normalize(kind, value, day_first=day_first) if value else None
         if read and read.sign == "-" and normalized and not normalized.startswith("-"):
             normalized = f"-{normalized}"  # an unsigned amount printed in a withdrawal column
         prepared.append(
@@ -119,7 +123,9 @@ async def persist_extraction(
     )
     session.add(run)
     await session.flush()
-    for field in prepare_fields(doc_type, outcome, cfg):
+    market = await session.scalar(sa.select(Case.market).where(Case.id == document.case_id))
+    day_first = market == Market.BARBADOS
+    for field in prepare_fields(doc_type, outcome, cfg, day_first=day_first):
         session.add(
             FieldRow(
                 document_id=document.id,

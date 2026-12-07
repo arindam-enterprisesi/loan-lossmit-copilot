@@ -1,7 +1,14 @@
 # Settings for the seeded demo login. Read by app/services/auth_config.py.
 # Every setting is versioned and labelled; change the version when you change a value.
-version: "2026-11-17.1"
+version: "2026-12-07.1"
 label: illustrative
 
 # How long a login token stays valid. A demo convenience, not a policy.
 access_token_minutes: 480
+
+# What each role may do. Routes ask for a permission, never for a role. Admin is the only staff
+# role with accounts for now; the other two stay defined. Borrowers hold no staff permission.
+permissions:
+  staff.access: [admin, underwriter, loss_mitigation]
+  underwriting.review: [admin, underwriter]
+  loss_mitigation.act: [admin, loss_mitigation]

@@ -14,6 +14,15 @@ class Role(StrEnum):
     UNDERWRITER = "underwriter"  # covers the loan processor or underwriter role
     LOSS_MITIGATION = "loss_mitigation"
     ADMIN = "admin"
+    BORROWER = "borrower"  # applies through the portal; holds no staff permission
+
+
+class Permission(StrEnum):
+    """What a route asks for. Which roles hold each one is set in config/auth.yaml."""
+
+    STAFF = "staff.access"
+    UNDERWRITING_REVIEW = "underwriting.review"
+    LOSS_MITIGATION_ACT = "loss_mitigation.act"
 
 
 class Pillar(StrEnum):
@@ -98,6 +107,7 @@ class ConfigKind(StrEnum):
     LLM = "llm"
     TEMPLATES = "templates"
     PIPELINE_SETTINGS = "pipeline_settings"  # the loss mitigation pipeline's own settings
+    CREDIT_POLICY = "credit_policy"  # the personal loan policy pack
 
 
 class ConfigLabel(StrEnum):
@@ -119,6 +129,7 @@ class AnalysisFeature(StrEnum):
     COMPLETENESS = "completeness"
     LM_PIPELINE = "lm_pipeline"  # one pass through the loss mitigation stages
     LM_COMMUNICATION = "lm_communication"
+    PERSONAL_LOAN = "personal_loan"  # affordability and policy checks, and the credit memo
 
 
 class AnalysisStatus(StrEnum):
@@ -196,6 +207,7 @@ class ReportKind(StrEnum):
 
     UNDERWRITING = "underwriting"
     LM_RECOMMENDATION = "lm_recommendation"
+    CREDIT_MEMO = "credit_memo"
 
 
 class ReportStatus(StrEnum):
@@ -433,6 +445,10 @@ class DocumentType(StrEnum):
     BENEFITS_LETTER = "benefits_letter"
     EXPENSE_BILL = "expense_bill"
     HARDSHIP_LETTER = "hardship_letter"
+    NATIONAL_ID = "national_id"
+    PASSPORT = "passport"
+    PROOF_OF_ADDRESS = "proof_of_address"
+    JOB_LETTER = "job_letter"
     UNRECOGNIZED = "unrecognized"
 
 
@@ -518,3 +534,106 @@ class ReconciliationStatus(StrEnum):
     UNDER_REVIEW = "under_review"
     RESOLVED = "resolved"
     REJECTED = "rejected"
+
+
+class Product(StrEnum):
+    """``cases.product``. ``cases.pillar`` stays the workflow."""
+
+    MORTGAGE = "mortgage"
+    PERSONAL_LOAN = "personal_loan"
+
+
+class Market(StrEnum):
+    US = "US"
+    BARBADOS = "BB"
+
+
+class CaseSource(StrEnum):
+    STAFF = "staff"
+    BORROWER = "borrower"
+
+
+class CaseStatus(StrEnum):
+    """``cases.status`` and nowhere else (docs/state-machines.md). ``open`` is a case that staff
+    created: it has no borrower-facing flow. None of these states an outcome."""
+
+    OPEN = "open"
+    DRAFT = "draft"
+    SUBMITTED = "submitted"
+    CHECKING_DOCUMENTS = "checking_documents"
+    WITH_OUR_TEAM = "with_our_team"
+    MORE_INFORMATION_NEEDED = "more_information_needed"
+    WAITING_FOR_RESPONSE = "waiting_for_response"
+    OUTCOME_RECORDED = "outcome_recorded"
+
+
+class SuppliedBy(StrEnum):
+    STAFF = "staff"
+    BORROWER = "borrower"
+    BANK = "bank"
+
+
+class RequestStatus(StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"
+    CANCELLED = "cancelled"
+
+
+class CheckKind(StrEnum):
+    """Checks a person records; code cannot make them."""
+
+    EMPLOYER = "employer"
+    SANCTIONS_AML = "sanctions_aml"
+    EXISTING_EXPOSURE = "existing_exposure"
+
+
+class CheckResult(StrEnum):
+    CLEAR = "clear"
+    ISSUE_FOUND = "issue_found"
+
+
+class EvaluationMode(StrEnum):
+    LIVE = "live"
+    WHAT_IF = "what_if"
+    SHADOW = "shadow"
+    BACKTEST = "backtest"
+
+
+class Lane(StrEnum):
+    """Where a file sits in the queue. The first that applies wins, in this order."""
+
+    INFORMATION_MISSING = "information_missing"
+    OUTSIDE_POLICY = "outside_policy"
+    EXCEPTIONS_TO_REVIEW = "exceptions_to_review"
+    NO_EXCEPTIONS_FOUND = "no_exceptions_found"
+
+
+class ExceptionStatus(StrEnum):
+    RAISED = "raised"
+    REVIEWED = "reviewed"
+    RETURNED = "returned"
+
+
+class Outcome(StrEnum):
+    """What a person records about an application. Code never sets or suggests it."""
+
+    PROCEED = "proceed"
+    DO_NOT_PROCEED = "do_not_proceed"
+    REFER = "refer"
+
+
+class ProposalStatus(StrEnum):
+    SENT = "sent"
+    ACCEPTED = "accepted"
+    NOT_ACCEPTED = "not_accepted"
+    WITHDRAWN = "withdrawn"
+
+
+class MatchStatus(StrEnum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+
+
+class ChatRole(StrEnum):
+    USER = "user"
+    ASSISTANT = "assistant"

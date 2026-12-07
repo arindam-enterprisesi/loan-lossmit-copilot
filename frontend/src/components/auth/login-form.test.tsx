@@ -46,8 +46,8 @@ describe("LoginForm", () => {
 
   it("fills the username from the demo user buttons, and never fills the password", () => {
     render(<LoginForm />);
-    fireEvent.click(screen.getByRole("button", { name: "Use the Loss mitigation specialist username" }));
-    expect(screen.getByLabelText("Username")).toHaveValue("lm_specialist");
+    fireEvent.click(screen.getByRole("button", { name: "Use the Second administrator username" }));
+    expect(screen.getByLabelText("Username")).toHaveValue("admin2");
     expect(screen.getByLabelText("Password")).toHaveValue("");
     fireEvent.click(screen.getByRole("button", { name: "Use the Administrator username" }));
     expect(screen.getByLabelText("Username")).toHaveValue("admin");

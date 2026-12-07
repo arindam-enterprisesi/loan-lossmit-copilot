@@ -11,6 +11,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 
+import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +32,7 @@ DEMO_USERS: tuple[tuple[str, str, Role], ...] = (
     ("lm_specialist", "Demo Loss Mitigation Specialist", Role.LOSS_MITIGATION),
     ("admin", "Demo Administrator", Role.ADMIN),
     ("lm_reviewer", "Demo Loss Mitigation Reviewer", Role.LOSS_MITIGATION),
+    ("admin2", "Demo Second Administrator", Role.ADMIN),
 )
 
 # (title, pillar, case_ref, username of the creating user)
@@ -95,11 +97,19 @@ async def seed(session: AsyncSession, demo_password: str) -> SeedResult:
     return SeedResult(users_created, cases_created)
 
 
+async def keep_only_admin_accounts(session: AsyncSession) -> None:
+    """Admin is the only staff role in use: switch the other demo accounts off. The rows stay
+    (cases and history point at them). Not part of ``seed`` so tests keep every role."""
+    others = [user_id(u) for u, _, role in DEMO_USERS if role is not Role.ADMIN]
+    await session.execute(sa.update(User).where(User.id.in_(others)).values(is_active=False))
+
+
 async def _main() -> None:
     password = get_settings().demo_password.get_secret_value()
     try:
         async with get_sessionmaker()() as session:
             result = await seed(session, password)
+            await keep_only_admin_accounts(session)
             await session.commit()
     finally:
         await get_engine().dispose()

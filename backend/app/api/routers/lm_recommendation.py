@@ -23,7 +23,7 @@ from app.api.deps import (
     case_not_found,
     get_current_user,
     require_may_change,
-    require_roles,
+    require_permission,
 )
 from app.api.errors import ApiError, forbidden
 from app.api.schemas.jobs import JobOut
@@ -38,10 +38,11 @@ from app.api.schemas.reports import (
     recommendation_from_view,
     sign_off_from_row,
 )
-from app.db.enums import AgentName, ReportKind, Role, WaterfallStatus
+from app.db.enums import AgentName, Permission, ReportKind, WaterfallStatus
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import recommendation_runs, reports, review_conditions
+from app.services.auth_config import can
 from app.services.documents import UploadFailedError
 from app.services.queue import JobQueue, get_queue
 from app.services.security import CurrentUser
@@ -50,8 +51,8 @@ router = APIRouter(prefix="/cases/{case_id}/lm-recommendation", tags=["lm-recomm
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]
-Reader = Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))
-Reviewer = Depends(require_roles(Role.LOSS_MITIGATION))
+Reader = Depends(require_permission(Permission.STAFF))
+Reviewer = Depends(require_permission(Permission.LOSS_MITIGATION_ACT))
 Queue = Annotated[JobQueue, Depends(get_queue)]
 
 
@@ -168,7 +169,7 @@ async def add_annotation(
     await _visible(
         session, user, case_id
     )  # a case the caller cannot see is a 404, whatever the role
-    if user.role is not Role.LOSS_MITIGATION:
+    if not can(user.role, Permission.LOSS_MITIGATION_ACT):
         raise forbidden()
     await require_may_change(session, case_id, user)
     try:

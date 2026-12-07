@@ -23,11 +23,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.enums import (
     ConditionDecision,
     ConditionSource,
+    Permission,
     ReportKind,
     ReportSection,
     ReportStatus,
     ReviewPriority,
-    Role,
     SignOffOutcome,
     SignOffStage,
     TimingStep,
@@ -35,14 +35,15 @@ from app.db.enums import (
 )
 from app.db.models import Report, ReportAnnotation, ReviewCondition, SignOff, WaterfallResult
 from app.services import audit, reports, second_review, timing_runs
+from app.services.auth_config import can
 from app.services.case_lock import lock_case
 from app.services.security import CurrentUser
 from app.services.waterfall_status import effective_status, override_summary, recompute
 
 SIGN_OFF_STATEMENT = "Records a review. Not a decision."
-REVIEWER_FOR: dict[ReportKind, Role] = {
-    ReportKind.UNDERWRITING: Role.UNDERWRITER,
-    ReportKind.LM_RECOMMENDATION: Role.LOSS_MITIGATION,
+REVIEWER_FOR: dict[ReportKind, Permission] = {
+    ReportKind.UNDERWRITING: Permission.UNDERWRITING_REVIEW,
+    ReportKind.LM_RECOMMENDATION: Permission.LOSS_MITIGATION_ACT,
 }
 
 
@@ -61,7 +62,7 @@ def _now() -> datetime:
 
 
 def _check_role(user: CurrentUser, kind: ReportKind) -> None:
-    if user.role != REVIEWER_FOR[kind]:
+    if not can(user.role, REVIEWER_FOR[kind]):
         raise ReviewError(403, "forbidden", "Your role cannot review this report")
 
 

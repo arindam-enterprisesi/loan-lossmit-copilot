@@ -28,6 +28,10 @@ class DocumentType(StrEnum):
     BENEFITS_LETTER = "benefits_letter"
     EXPENSE_BILL = "expense_bill"
     HARDSHIP_LETTER = "hardship_letter"
+    NATIONAL_ID = "national_id"
+    PASSPORT = "passport"
+    PROOF_OF_ADDRESS = "proof_of_address"
+    JOB_LETTER = "job_letter"
     UNRECOGNIZED = "unrecognized"
 
 
@@ -130,6 +134,38 @@ REGISTRY: dict[DocumentType, DocumentTypeSpec] = {
             "hardship: what happened, when it started, how it affects their ability to pay, and "
             "what they hope to do with the home.",
             d.HardshipLetterFields,
+        ),
+        DocumentTypeSpec(
+            DocumentType.NATIONAL_ID,
+            "National ID",
+            (1,),
+            "A government national identification card: holder's name, date of birth, national "
+            "registration number and sometimes an expiry date.",
+            d.NationalIdFields,
+        ),
+        DocumentTypeSpec(
+            DocumentType.PASSPORT,
+            "Passport",
+            (1,),
+            "A passport identity page: holder's name, date of birth, passport number, nationality "
+            "and expiry date.",
+            d.PassportFields,
+        ),
+        DocumentTypeSpec(
+            DocumentType.PROOF_OF_ADDRESS,
+            "Proof of address",
+            (1,),
+            "A recent utility bill or official letter used to show where a person lives: name, "
+            "residential address, issuer and date.",
+            d.ProofOfAddressFields,
+        ),
+        DocumentTypeSpec(
+            DocumentType.JOB_LETTER,
+            "Job letter",
+            (1,),
+            "A letter from an employer confirming a person's employment: job title, start date, "
+            "permanent or temporary status and salary.",
+            d.JobLetterFields,
         ),
     ]
 }

@@ -16,11 +16,11 @@ from app.api.deps import (
     case_not_found,
     get_current_user,
     require_may_change,
-    require_roles,
+    require_permission,
 )
 from app.api.errors import forbidden
 from app.api.schemas.cases import CaseCreate, CaseList, CaseOut, CaseProfile
-from app.db.enums import Pillar, Role
+from app.db.enums import Permission, Pillar
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services.security import CurrentUser
@@ -28,7 +28,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases",
     tags=["cases"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]

@@ -27,7 +27,7 @@ from app.api.deps import (
     case_not_found,
     get_current_user,
     require_may_change,
-    require_roles,
+    require_permission,
 )
 from app.api.errors import ApiError
 from app.api.schemas.hardship import (
@@ -39,7 +39,7 @@ from app.api.schemas.hardship import (
     assessment_from_view,
 )
 from app.api.schemas.jobs import JobOut
-from app.db.enums import Role
+from app.db.enums import Permission
 from app.db.session import get_session
 from app.prompts.schemas.hardship import HardshipConfig
 from app.services import budget_runs, case_pipeline, hardship, hardship_runs
@@ -51,9 +51,9 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/hardship-assessment",
     tags=["hardship"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
-Reviewer = Depends(require_roles(Role.LOSS_MITIGATION))
+Reviewer = Depends(require_permission(Permission.LOSS_MITIGATION_ACT))
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]

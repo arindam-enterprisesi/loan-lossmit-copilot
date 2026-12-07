@@ -13,7 +13,7 @@ import type { Pillar } from "./types";
 export const TOKEN_COOKIE = "copilot_token";
 export const USER_COOKIE = "copilot_user";
 
-export type Role = "underwriter" | "loss_mitigation" | "admin";
+export type Role = "underwriter" | "loss_mitigation" | "admin" | "borrower";
 
 export interface SessionUser {
   id: string;
@@ -21,19 +21,19 @@ export interface SessionUser {
   role: Role;
 }
 
-const ROLES: Role[] = ["underwriter", "loss_mitigation", "admin"];
+const ROLES: Role[] = ["underwriter", "loss_mitigation", "admin", "borrower"];
 
 export const ROLE_LABEL: Record<Role, string> = {
   underwriter: "Underwriter",
   loss_mitigation: "Loss mitigation specialist",
   admin: "Administrator",
+  borrower: "Borrower",
 };
 
 /** The demo users the backend seeds (README). Only their names are listed: the password is never kept here. */
 export const DEMO_USERNAMES: { username: string; label: string }[] = [
-  { username: "underwriter", label: "Underwriter" },
-  { username: "lm_specialist", label: "Loss mitigation specialist" },
   { username: "admin", label: "Administrator" },
+  { username: "admin2", label: "Second administrator" },
 ];
 
 /** Reads the readable user cookie. Anything that is not a well-formed user is treated as signed out. */
@@ -60,13 +60,15 @@ export function parseSessionUser(raw: string | null | undefined): SessionUser | 
 export function pillarsFor(role: Role): Pillar[] {
   if (role === "underwriter") return ["underwriting"];
   if (role === "loss_mitigation") return ["loss_mitigation"];
-  return ["underwriting", "loss_mitigation"];
+  if (role === "admin") return ["underwriting", "loss_mitigation"];
+  return []; // a borrower uses the portal only
 }
 
 export const canSeePillar = (user: SessionUser, pillar: Pillar): boolean => pillarsFor(user.role).includes(pillar);
 
 /** Where a person lands after signing in: the first pillar they can see. */
 export function homePathFor(role: Role): string {
+  if (role === "borrower") return "/apply";
   return pillarsFor(role)[0] === "loss_mitigation" ? "/loss-mitigation" : "/underwriting";
 }
 

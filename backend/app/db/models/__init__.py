@@ -20,6 +20,7 @@ from app.db.models.analysis import (
 from app.db.models.audit import AppendOnlyError, AuditEvent
 from app.db.models.case_events import CaseEvent
 from app.db.models.cases import Case
+from app.db.models.chat import ChatConversation, ChatMessage, ChatToolCall
 from app.db.models.credit import CreditInquiry, CreditScore, Tradeline
 from app.db.models.documents import Document, Line, Page
 from app.db.models.drafts import Draft, DraftAction, DraftVersion
@@ -36,6 +37,21 @@ from app.db.models.guidelines import RagChunk
 from app.db.models.hardship import HardshipProfile
 from app.db.models.integration import DocumentSourceLink, IntegrationEvent, ReconciliationResult
 from app.db.models.jobs import Job
+from app.db.models.lending import (
+    Application,
+    ApplicationConsent,
+    ApplicationOutcome,
+    ApplicationVersion,
+    BorrowerMessage,
+    CaseStatusChange,
+    InformationRequest,
+    LoanMatchRequest,
+    LoanTermProposal,
+    PolicyEvaluation,
+    PolicyException,
+    ServicingAccount,
+    VerificationCheck,
+)
 from app.db.models.lm_pipeline import CaseStageRecord, ReportAnnotation
 from app.db.models.loans import (
     CaseLoan,
@@ -59,7 +75,12 @@ __all__ = [
     "AnalysisRun",
     "AnalysisRunConfigVersion",
     "AppendOnlyError",
+    "Application",
+    "ApplicationConsent",
+    "ApplicationOutcome",
+    "ApplicationVersion",
     "AuditEvent",
+    "BorrowerMessage",
     "BudgetLine",
     "Calculation",
     "Case",
@@ -67,6 +88,10 @@ __all__ = [
     "CaseLoan",
     "CaseParticipant",
     "CaseStageRecord",
+    "CaseStatusChange",
+    "ChatConversation",
+    "ChatMessage",
+    "ChatToolCall",
     "CompletenessResult",
     "ConfigVersion",
     "CreditInquiry",
@@ -82,6 +107,7 @@ __all__ = [
     "Flag",
     "HardshipProfile",
     "IncomeComponent",
+    "InformationRequest",
     "IntegrationEvent",
     "Job",
     "LenderView",
@@ -89,20 +115,25 @@ __all__ = [
     "Line",
     "Loan",
     "LoanFinancialSnapshot",
+    "LoanMatchRequest",
     "LoanParty",
     "LoanRecord",
     "LoanScenario",
     "LoanSourceLink",
+    "LoanTermProposal",
     "Obligation",
     "Page",
     "Party",
     "PartyAddress",
     "PartyIdentifier",
+    "PolicyEvaluation",
+    "PolicyException",
     "RagChunk",
     "ReconciliationResult",
     "Report",
     "ReportAnnotation",
     "ReviewCondition",
+    "ServicingAccount",
     "SignOff",
     "Tenant",
     "TimingAction",
@@ -110,5 +141,6 @@ __all__ = [
     "Tradeline",
     "Transaction",
     "User",
+    "VerificationCheck",
     "WaterfallResult",
 ]

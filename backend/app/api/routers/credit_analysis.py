@@ -17,11 +17,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
 from app.api.errors import ApiError
 from app.api.schemas.credit import CreditAnalysisOut, CreditRunAccepted, analysis_from_view
 from app.api.schemas.jobs import JobOut
-from app.db.enums import Role
+from app.db.enums import Permission
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import credit_runs
@@ -33,7 +33,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/credit-analysis",
     tags=["credit"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]

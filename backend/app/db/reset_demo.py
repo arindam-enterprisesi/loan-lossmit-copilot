@@ -41,7 +41,14 @@ from sqlalchemy.pool import NullPool
 
 from app.db.demo.loan_record import seed_loan_record
 from app.db.enums import EmploymentType, Pillar
-from app.db.seed import DEMO_CASES, DEMO_USERS, case_id, seed, user_id
+from app.db.seed import (
+    DEMO_CASES,
+    DEMO_USERS,
+    case_id,
+    keep_only_admin_accounts,
+    seed,
+    user_id,
+)
 from app.services import cases as case_service
 from app.services import documents as document_service
 from app.services.fake_reader import FakeClassifier, FakeExtractor
@@ -283,6 +290,7 @@ async def _populate(
                         (SCENARIOS_DIR / f"{scenario.folder}.json").read_text(encoding="utf-8")
                     )["loan_record"]
                     await seed_loan_record(session, scenario.case_id, record)
+            await keep_only_admin_accounts(session)
             await session.commit()
         return seeded.users_created, seeded.cases_created, documents
     finally:

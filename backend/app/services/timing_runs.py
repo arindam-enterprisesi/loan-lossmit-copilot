@@ -27,10 +27,18 @@ import yaml
 from pydantic import Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import CaseEventKind, DraftType, Pillar, Role, TimingActionKind, TimingStep
+from app.db.enums import (
+    CaseEventKind,
+    DraftType,
+    Permission,
+    Pillar,
+    TimingActionKind,
+    TimingStep,
+)
 from app.db.models import Case, CaseEvent, TimingAction, TimingItem, User
 from app.services import audit, case_events, timing
 from app.services.analysis_config import ConfigUse, Label, _Strict
+from app.services.auth_config import can
 from app.services.config_versions import record_config_versions
 from app.services.security import CurrentUser
 
@@ -410,7 +418,7 @@ async def _record_action(
     step: TimingStep | None = None,
     draft_type: DraftType | None = None,
 ) -> None:
-    if user.role is not Role.LOSS_MITIGATION:
+    if not can(user.role, Permission.LOSS_MITIGATION_ACT):
         raise TimingError("forbidden")
     stored = await session.get(TimingItem, item_id)
     if stored is None or stored.case_id != case_id:

@@ -25,11 +25,18 @@ _DATE_FORMATS = (
 )
 
 
+# Barbados documents write the day first: 03/04/2026 is 3 April, not 4 March.
+_DAY_FIRST_FORMATS = ("%d/%m/%Y", "%d/%m/%y", "%d-%m-%Y")
+_CURRENCY_MARKS = ("BDS$", "BDS", "BBD", "$")
+
+
 def parse_amount(text: str | None) -> Decimal | None:
     """``"$2,083.61"`` -> ``Decimal("2083.61")``; ``"(12.50)"`` and ``"-12.50"`` are negative."""
     if text is None:
         return None
-    cleaned = text.strip().replace("\N{MINUS SIGN}", "-").replace("$", "").replace(",", "")
+    cleaned = text.strip().replace("\N{MINUS SIGN}", "-").replace(",", "")
+    for mark in _CURRENCY_MARKS:
+        cleaned = cleaned.replace(mark, "")
     cleaned = cleaned.replace(" ", "")
     if cleaned.startswith("(") and cleaned.endswith(")"):
         cleaned = "-" + cleaned[1:-1]
@@ -57,11 +64,12 @@ def parse_number(text: str | None) -> Decimal | None:
     return None if cleaned is None else Decimal(cleaned)
 
 
-def parse_date(text: str | None) -> date | None:
+def parse_date(text: str | None, *, day_first: bool = False) -> date | None:
     if text is None:
         return None
     cleaned = " ".join(text.replace(".", "").split())
-    for fmt in _DATE_FORMATS:
+    formats = (*_DAY_FIRST_FORMATS, *_DATE_FORMATS) if day_first else _DATE_FORMATS
+    for fmt in formats:
         try:
             return datetime.strptime(cleaned, fmt).date()
         except ValueError:
@@ -75,7 +83,7 @@ def last_four(text: str | None) -> str | None:
     return digits[-4:] if len(digits) >= 4 else None
 
 
-def normalize(kind: str, text: str | None) -> str | None:
+def normalize(kind: str, text: str | None, *, day_first: bool = False) -> str | None:
     """The standard form of ``text`` for a field of this ``kind``; None if it cannot be read."""
     if text is None or not text.strip():
         return None
@@ -83,7 +91,7 @@ def normalize(kind: str, text: str | None) -> str | None:
         amount = parse_amount(text)
         return None if amount is None else f"{amount:.2f}"
     if kind == "date":
-        found = parse_date(text)
+        found = parse_date(text, day_first=day_first)
         return None if found is None else found.isoformat()
     if kind == "id_last4":
         return last_four(text)

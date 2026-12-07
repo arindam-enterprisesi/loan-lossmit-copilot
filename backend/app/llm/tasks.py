@@ -94,7 +94,7 @@ async def classify(
         "numbered_lines": format_numbered_lines(first_pages),
     }
     call = await (gateway or get_gateway()).run(
-        "classify", "classify@1", variables, ClassifyResult, provider=provider
+        "classify", "classify@2", variables, ClassifyResult, provider=provider
     )
     known = {ln.line_id for ln in first_pages}
     unknown = [lid for lid in call.output.justification_line_ids if lid not in known]
@@ -259,7 +259,7 @@ async def extract(
         *(
             gw.run(
                 "extract",
-                "extract@1",
+                "extract@2",
                 {
                     "doc_type_label": spec.label,
                     "field_list": field_list,
