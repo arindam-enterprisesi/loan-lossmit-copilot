@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from arq.connections import RedisSettings
 
-from app.agents.jobs import run_agents_job, run_draft_job, run_pipeline_job_lm
+from app.agents.jobs import Kind, run_agents_job, run_draft_job, run_pipeline_job_lm
 from app.db.session import get_sessionmaker
 from app.llm.tracing import configure_tracing
 from app.rag import meaning
@@ -127,12 +127,12 @@ async def run_recommendation_rules(ctx: dict[str, Any], job_id: str, user_id: st
 async def run_agents(
     ctx: dict[str, Any], job_id: str, user_id: str, kind: str, agent: str | None
 ) -> None:
-    """Run the underwriting or LM agents (or one of them again) and write the next report."""
+    """Run one pillar's agents (or one of them again) and write the next report."""
     await run_agents_job(
         ctx.get("session_factory") or get_sessionmaker(),
         uuid.UUID(job_id),
         uuid.UUID(user_id) if user_id else None,
-        "lm" if kind == "lm" else "underwriting",
+        cast(Kind, kind),
         agent,
     )
 

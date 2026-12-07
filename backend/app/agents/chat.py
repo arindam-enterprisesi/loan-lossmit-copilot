@@ -35,6 +35,7 @@ from app.db.models import (
 from app.db.models import Field as DocumentField
 from app.llm.checks import check_figures, decision_words, numbers_in
 from app.llm.gateway import Gateway, get_gateway
+from app.llm.tasks import clean_text
 from app.llm.types import Message, ToolCall, ToolResult, ToolSpec
 from app.services import lending_views, pl_underwriting
 from app.services.case_status import BORROWER_LABEL
@@ -404,8 +405,9 @@ async def ask(
     ]
     variables = {
         "today": datetime.now(UTC).date().isoformat(),
-        "earlier": earlier or "none",
-        "question": question,
+        # Typed text and stored messages cannot close the tags the prompt wraps them in.
+        "earlier": "\n".join(map(clean_text, earlier.splitlines())) or "none",
+        "question": clean_text(question),
     }
     answer = Answer("")
     history: list[Message] = []

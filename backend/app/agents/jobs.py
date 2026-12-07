@@ -55,7 +55,7 @@ from app.settings import get_settings
 logger = logging.getLogger(__name__)
 
 AGENTS_FUNCTION = "run_agents"
-Kind = Literal["underwriting", "lm"]
+Kind = Literal["underwriting", "lm", "personal_loan"]
 FAILED_MESSAGE = "The agents could not be run."
 PIPELINE_JOB_KIND = "lm_pipeline"
 PIPELINE_FAILED = "The pipeline could not be run."
@@ -181,6 +181,7 @@ async def run_agents_job(
     (``ensure_inputs``). If no document has been read yet there is nothing to analyse, and the job
     fails with that reason instead of writing an empty report."""
     from app.agents.lm import run_lm_agents
+    from app.agents.personal_loan import run_pl_underwriting
     from app.agents.underwriting import run_underwriting
 
     rerun = AgentName(agent) if agent else None
@@ -213,7 +214,9 @@ async def run_agents_job(
                     await session.commit()
                     return
                 inputs = None if ran.skipped else ran.record()
-            if kind == "underwriting":
+            if kind == "personal_loan":
+                report = await run_pl_underwriting(session, case_id, user_id=user_id, **deps)
+            elif kind == "underwriting":
                 run = await _target_run(session, case_id, kind) if rerun else None
                 report = await run_underwriting(
                     session, case_id, user_id=user_id, run=run, rerun=rerun, inputs=inputs, **deps

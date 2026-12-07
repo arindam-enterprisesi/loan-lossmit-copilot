@@ -3570,6 +3570,100 @@ paths:
           description: The file is not in a state that allows this
         '422':
           $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/memo/conditions:
+    post:
+      tags:
+      - lending
+      operationId: addMemoCondition
+      summary: Add Condition
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /lending/cases/{case_id}/memo/conditions/{condition_id}:
+    post:
+      tags:
+      - lending
+      operationId: decideMemoCondition
+      summary: Decide Condition
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: condition_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [accepted, edited, rejected]
+                text:
+                  type: [string, 'null']
+                reason:
+                  type: [string, 'null']
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: 'forbidden: not a permission of this role'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The file is not in a state that allows this
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
   /lending/cases/{case_id}/memo/sign-off:
     post:
       tags:

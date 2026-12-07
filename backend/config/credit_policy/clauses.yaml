@@ -1,8 +1,7 @@
 # Word-for-word lines from the CIBC Caribbean Retail Credit Policy v0.9 (a draft template made
-# with Copilot, docs/), shown beside the rule that cites them. Shown as quotes, never sent to a
-# model or copied into a report. A line with decision wording is not shown (CLAUDE.md rule 3).
-# tests/services/test_policy_clauses.py checks
-# every line against the PDF.
+# with Copilot, docs/), shown beside the rule that cites them and read as data by the policy
+# researcher. Never copied into a report. A line with decision wording is not shown on screen.
+# tests/services/test_policy_clauses.py checks every line against the PDF.
 version: "2026-12-07.1"
 label: illustrative
 source: "Credit policy v0.9 (draft template)"
@@ -38,3 +37,24 @@ clauses:
     heading: "Appendix A - Proposed underwriting matrix (low risk, standard risk, elevated or exception)"
     lines:
       - "TDSR <=30% >30% to 40% >40% to 45%; senior approval; above 45% prohibited absent Board-approved programme and local permission."
+  # Not cited by a check: read by the policy researcher of the underwriting copilot.
+  - ref: "v0.9 s7 liabilities"
+    heading: "7. Verification: liabilities"
+    lines:
+      - "Credit bureau(s), internal systems, bank statements, declared obligations, guarantees, BNPL and recent enquiries."
+  - ref: "v0.9 s8 retirement"
+    heading: "8. Affordability: term to retirement"
+    lines:
+      - "If maturity extends beyond normal retirement age, document sustainable post-retirement income; do not assume employment continues without evidence."
+  - ref: "v0.9 s9.3 consolidation"
+    heading: "9.3 Debt consolidation"
+    lines:
+      - "Direct settlement to creditors, closure/reduction of revolving limits where appropriate, and no increase in total debt without clear affordability and rationale."
+  - ref: "v0.9 s12"
+    heading: "12. Exceptions"
+    lines:
+      - "Every exception shall identify the rule breached, reason, amount, compensating factors, approving authority, expiry/remediation and whether it is recurring."
+  - ref: "v0.9 App A history"
+    heading: "Appendix A: credit history"
+    lines:
+      - "Recent material arrears, restructuring or default requires specialist review or decline."

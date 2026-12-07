@@ -170,6 +170,17 @@ export interface Assessment {
   documents_pending: number;
 }
 
+export interface MemoCondition {
+  id: string;
+  text: string;
+  edited_text: string | null;
+  reason: string | null;
+  decision: "pending" | "accepted" | "edited" | "rejected";
+  priority: string;
+  source: "agent" | "user";
+  by: string | null;
+}
+
 export interface StaffFile {
   case: CaseRow;
   application: (Terms & { purpose: string | null; submitted_at: string | null; answers: Answers }) | null;
@@ -206,9 +217,15 @@ export interface StaffFile {
     current: boolean;
     sections: {
       narrative?: { summary: string; strengths: string[]; points_to_review: string[]; questions: string[] } | null;
+      policy_references?: { passage_id: string; source: string; summary: string }[];
+      what_if_scenarios?: { label: string; explanation: string; figures: { ref: string; value: string; working: string }[] }[];
     };
+    conditions: MemoCondition[];
+    agents: { agent: string; status: string }[];
     sign_offs: { by: string; stage: string; outcome: string; note: string | null; at: string }[];
   } | null;
+  /** The newest run of the underwriting copilot. */
+  agents_job: { status: string; stage: string | null; progress: number | null; error: string | null } | null;
   outcomes: { outcome: string; reasons: string; by: string; at: string }[];
   outcome_blockers: Record<string, string[]>;
   loan_match: {

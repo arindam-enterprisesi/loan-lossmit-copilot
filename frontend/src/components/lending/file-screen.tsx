@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorNotice } from "@/components/shared/error-notice";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,8 @@ import { PB_NAV, casePath, type CaseView } from "./pb-nav";
 import { Pill, Section, day, useLoad } from "./parts";
 import { AssessmentSection } from "./file/assessment";
 import { Checks, Exceptions, RevisedTerms } from "./file/underwriting";
-import { Contact, LoanMatch, Memo, Outcomes } from "./file/records";
+import { Copilot, copilotRunning } from "./file/copilot";
+import { Contact, LoanMatch, Outcomes } from "./file/records";
 
 /** Runs one action on the file and shows the file as the server now has it. */
 export type Act = (action: string, body?: unknown) => Promise<boolean>;
@@ -150,6 +151,14 @@ export function FileScreen({ caseId, view = "all" }: { caseId: string; view?: Ca
     }
   };
 
+  // While the copilot runs in the background, look again every few seconds.
+  const running = copilotRunning(file);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(reload, 3000);
+    return () => clearTimeout(timer);
+  }, [running, file, reload]);
+
   if (!file) {
     return error ? <ErrorNotice message={error} onRetry={reload} /> : <p className="text-sm text-muted-foreground">Loading…</p>;
   }
@@ -158,7 +167,7 @@ export function FileScreen({ caseId, view = "all" }: { caseId: string; view?: Ca
   const parts = { file, act, busy };
   const shows = (part: CaseView) => view === "all" || view === part;
   const who = `${file.case.case_ref} · ${file.case.borrower_names.join(", ") || file.case.title}`;
-  const unchecked = !file.assessment && ["affordability", "checks", "revised-terms", "credit-memo"].includes(view);
+  const unchecked = !file.assessment && ["affordability", "checks", "revised-terms", "underwriting-copilot"].includes(view);
 
   return (
     <div className="space-y-5">
@@ -210,11 +219,11 @@ export function FileScreen({ caseId, view = "all" }: { caseId: string; view?: Ca
             </>
           ) : null}
           {shows("revised-terms") ? <RevisedTerms {...parts} onError={setError} /> : null}
-          {shows("credit-memo") ? <Memo {...parts} /> : null}
+          {shows("underwriting-copilot") ? <Copilot {...parts} /> : null}
         </>
       ) : null}
       {file.application && shows("messages") ? <Contact {...parts} /> : null}
-      {!hardship && shows("credit-memo") ? <Outcomes {...parts} /> : null}
+      {!hardship && shows("underwriting-copilot") ? <Outcomes {...parts} /> : null}
     </div>
   );
 }

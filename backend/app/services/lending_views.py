@@ -27,6 +27,7 @@ from app.db.enums import (
     RequestStatus,
 )
 from app.db.models import (
+    AgentRun,
     Application,
     ApplicationOutcome,
     Case,
@@ -36,13 +37,14 @@ from app.db.models import (
     DraftVersion,
     Flag,
     InformationRequest,
+    Job,
     LoanMatchRequest,
     PolicyEvaluation,
     PolicyException,
     ServicingAccount,
     User,
 )
-from app.services import pl_inputs, pl_underwriting, portal
+from app.services import pl_inputs, pl_memo, pl_underwriting, portal
 from app.services.case_status import BORROWER_LABEL
 from app.services.cases import staff_may_see
 from app.services.credit_policy import get_pack
@@ -223,6 +225,32 @@ def _assessment(assessment: pl_underwriting.Assessment) -> dict[str, Any]:
     }
 
 
+async def _agents_that_ran(session: AsyncSession, run_id: uuid.UUID) -> list[dict[str, str]]:
+    rows = await session.scalars(
+        sa.select(AgentRun).where(AgentRun.run_id == run_id).order_by(AgentRun.started_at)
+    )
+    return [{"agent": r.agent.value, "status": r.status.value} for r in rows]
+
+
+async def _agents_job(session: AsyncSession, case_id: uuid.UUID) -> dict[str, Any] | None:
+    """The newest run of the underwriting copilot, for its progress or its failure."""
+    job = await session.scalar(
+        sa.select(Job)
+        .where(Job.case_id == case_id, Job.kind == "personal_loan_agents")
+        .order_by(Job.created_at.desc())
+        .limit(1)
+        .execution_options(populate_existing=True)
+    )
+    if job is None:
+        return None
+    return {
+        "status": job.status.value,
+        "stage": job.stage,
+        "progress": job.progress,
+        "error": job.error,
+    }
+
+
 async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> dict[str, Any]:
     names = await _names(session)
     documents = await _all_documents(session, case.id)
@@ -241,6 +269,20 @@ async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> di
             "current": await pl_underwriting.memo_is_current(session, case, report),
             "sections": report.sections,
             "guardrails": report.guardrail_results,
+            "conditions": [
+                {
+                    "id": str(c.id),
+                    "text": c.text,
+                    "edited_text": c.edited_text,
+                    "reason": c.reason,
+                    "decision": c.decision.value,
+                    "priority": c.priority.value,
+                    "source": c.source.value,
+                    "by": names.get(c.decided_by) if c.decided_by else None,
+                }
+                for c in await pl_memo.conditions_of(session, report)
+            ],
+            "agents": await _agents_that_ran(session, report.run_id),
             "sign_offs": [
                 {
                     "by": names.get(s.signed_by),
@@ -354,6 +396,7 @@ async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> di
             for m in await portal.messages_of(session, case.id)
         ],
         "report": report_view,
+        "agents_job": await _agents_job(session, case.id) if personal else None,
         "outcomes": [
             {
                 "outcome": o.outcome.value,

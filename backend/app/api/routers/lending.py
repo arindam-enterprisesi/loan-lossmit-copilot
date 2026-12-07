@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents import jobs as agent_jobs
 from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
 from app.api.errors import ApiError
-from app.db.enums import CheckKind, CheckResult, Outcome, Permission, Product
+from app.db.enums import CheckKind, CheckResult, ConditionDecision, Outcome, Permission, Product
 from app.db.models import Case
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import lending_views, loan_match, pl_memo, pl_underwriting, portal
+from app.services.documents import UploadFailedError
 from app.services.queue import JobQueue, get_queue
 from app.services.security import CurrentUser
 
@@ -64,6 +65,12 @@ class Terms(BaseModel):
 class SignOffIn(BaseModel):
     returned: bool = False
     note: str | None = Field(default=None, max_length=2000)
+
+
+class ConditionIn(BaseModel):
+    decision: ConditionDecision
+    text: str | None = Field(default=None, max_length=2000)
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 class LoanMatchIn(BaseModel):
@@ -268,9 +275,63 @@ async def withdraw_terms(case_id: CaseIdPath, user: Reviewer, session: Session) 
 
 
 @router.post("/cases/{case_id}/memo", operation_id="draftCreditMemo")
-async def draft_memo(case_id: CaseIdPath, user: Reviewer, session: Session) -> dict[str, Any]:
+async def draft_memo(
+    case_id: CaseIdPath,
+    user: Reviewer,
+    session: Session,
+    queue: Annotated[JobQueue, Depends(get_queue)],
+) -> dict[str, Any]:
+    """Start the underwriting copilot. The memo is on the file when its job ends."""
     case = await _personal(session, user, case_id)
-    return await _act(session, user, case, lambda: pl_memo.draft_memo(session, user, case))
+
+    async def ready() -> None:  # refused if locked; the checks are current before the job reads
+        pl_underwriting.require_unlocked(case)
+        await pl_underwriting.refresh(session, case)
+
+    await _act(session, user, case, ready)
+    try:
+        await agent_jobs.start_agents(session, queue, user, case.id, "personal_loan")
+    except UploadFailedError as exc:
+        raise ApiError(503, exc.kind, exc.message) from None
+    await session.refresh(case)
+    file = await lending_views.staff_file(session, user, case)
+    await session.commit()
+    return file
+
+
+@router.post("/cases/{case_id}/memo/conditions", operation_id="addMemoCondition")
+async def add_condition(
+    case_id: CaseIdPath, body: Text, user: Reviewer, session: Session
+) -> dict[str, Any]:
+    case = await _personal(session, user, case_id)
+    return await _act(
+        session, user, case, lambda: pl_memo.add_condition(session, user, case, body.text)
+    )
+
+
+@router.post("/cases/{case_id}/memo/conditions/{condition_id}", operation_id="decideMemoCondition")
+async def decide_condition(
+    case_id: CaseIdPath,
+    condition_id: uuid.UUID,
+    body: ConditionIn,
+    user: Reviewer,
+    session: Session,
+) -> dict[str, Any]:
+    case = await _personal(session, user, case_id)
+    return await _act(
+        session,
+        user,
+        case,
+        lambda: pl_memo.decide_condition(
+            session,
+            user,
+            case,
+            condition_id,
+            decision=body.decision,
+            text=body.text,
+            reason=body.reason,
+        ),
+    )
 
 
 @router.post("/cases/{case_id}/memo/sign-off", operation_id="signOffCreditMemo")

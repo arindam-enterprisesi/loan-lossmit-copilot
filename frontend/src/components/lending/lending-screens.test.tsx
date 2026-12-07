@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApplicationScreen } from "@/components/portal/application-screen";
 import type { BorrowerApplication, StaffFile } from "@/lib/lending";
 import { figureText, Rules } from "./file/assessment";
+import { Copilot } from "./file/copilot";
 import { Outcomes } from "./file/records";
 import { casePath } from "./pb-nav";
 import { StaffSidebar } from "./staff-sidebar";
@@ -118,6 +119,42 @@ describe("Personal Banking menu", () => {
   it("opens a personal loan inside Personal Banking and other cases on the general page", () => {
     expect(casePath("a", "PL-0001")).toBe("/personal-banking/cases/a");
     expect(casePath("b", "LM-0001")).toBe("/files/b");
+  });
+});
+
+describe("underwriting copilot", () => {
+  const report = {
+    kind: "credit_memo",
+    version: 1,
+    status: "draft",
+    current: true,
+    sections: {
+      narrative: { summary: "One point to review.", strengths: [], points_to_review: [], questions: [] },
+      policy_references: [{ passage_id: "cp-v09.s9.3", source: "Credit policy, 9.3", summary: "Borrowing is limited against income." }],
+      what_if_scenarios: [{ label: "a smaller amount", explanation: "The instalment would be lower.", figures: [{ ref: "what_if.1.instalment", value: "123.84", working: "5,000.00 over 48 months" }] }],
+    },
+    conditions: [{ id: "k1", text: "Provide card statements.", edited_text: null, reason: null, decision: "pending", priority: "attention", source: "agent", by: null }],
+    agents: [{ agent: "supervisor", status: "succeeded" }],
+    sign_offs: [],
+  };
+
+  it("shows what each agent produced and records the reviewer's choice on a condition", () => {
+    const act = vi.fn(async () => true);
+    render(<Copilot file={{ case: { status: "with_our_team" }, report, agents_job: null } as unknown as StaffFile} act={act} busy={false} />);
+    expect(screen.getByText("Borrowing is limited against income.")).toBeInTheDocument();
+    expect(screen.getByText("Supervisor")).toBeInTheDocument();
+    expect(screen.getByText(/123.84/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(act).toHaveBeenCalledWith("memo/conditions/k1", { decision: "accepted", text: null, reason: null });
+    expect(document.body.textContent).not.toMatch(BANNED);
+  });
+
+  it("shows the step it is on while it runs", () => {
+    const job = { status: "running", stage: "writing", progress: 0.45, error: null };
+    render(<Copilot file={{ case: { status: "with_our_team" }, report: null, agents_job: job } as unknown as StaffFile} act={vi.fn()} busy={false} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Writing the memo");
+    expect(screen.getByRole("button", { name: "Run the underwriting copilot" })).toBeDisabled();
   });
 });
 

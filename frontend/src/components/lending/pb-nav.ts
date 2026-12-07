@@ -1,4 +1,4 @@
-import { Calculator, ClipboardCheck, FileText, FlaskConical, FolderOpen, LayoutDashboard, Mail, Repeat, Scale, type LucideIcon } from "lucide-react";
+import { Bot, Calculator, ClipboardCheck, FileText, FlaskConical, FolderOpen, LayoutDashboard, Mail, Repeat, type LucideIcon } from "lucide-react";
 
 /** The Personal Banking menu. A view with `perCase` shows one part of the application picked on it. */
 export const PB_NAV: { slug: string; label: string; icon: LucideIcon; perCase?: boolean; soon?: boolean }[] = [
@@ -8,12 +8,12 @@ export const PB_NAV: { slug: string; label: string; icon: LucideIcon; perCase?: 
   { slug: "affordability", label: "Affordability and policy", icon: Calculator, perCase: true },
   { slug: "checks", label: "Checks and exceptions", icon: ClipboardCheck, perCase: true },
   { slug: "revised-terms", label: "Revised terms", icon: Repeat, perCase: true },
-  { slug: "credit-memo", label: "Credit memo and outcome", icon: Scale, perCase: true },
+  { slug: "underwriting-copilot", label: "Underwriting copilot", icon: Bot, perCase: true },
   { slug: "messages", label: "Messages", icon: Mail, perCase: true },
   { slug: "policy-lab", label: "Policy lab", icon: FlaskConical, soon: true },
 ];
 
-export type CaseView = "all" | "documents" | "affordability" | "checks" | "revised-terms" | "credit-memo" | "messages";
+export type CaseView = "all" | "documents" | "affordability" | "checks" | "revised-terms" | "underwriting-copilot" | "messages";
 
 export const pbHref = (slug: string) => (slug ? `/personal-banking/${slug}` : "/personal-banking");
 

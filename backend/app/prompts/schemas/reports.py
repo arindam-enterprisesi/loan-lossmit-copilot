@@ -33,6 +33,16 @@ class UnderwritingDraft(Schema):
     conditions: list[SuggestedCondition]
 
 
+class PlDraft(Schema):
+    """The personal loan credit memo's narrative. Figures and rule results come from code."""
+
+    summary: str
+    strengths: list[str]
+    points_to_review: list[str]
+    questions: list[str]
+    conditions: list[SuggestedCondition]
+
+
 class LmDraft(Schema):
     lender_view: str
     borrower_situation: str

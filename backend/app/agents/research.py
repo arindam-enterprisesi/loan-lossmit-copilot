@@ -34,7 +34,7 @@ GUIDELINE = "guideline_researcher"
 WHATIF = "whatif_analyst"
 # The agents whose tasks look for passages: what a gap and a question are counted over.
 SEARCHERS: tuple[str, ...] = (GUIDELINE,)
-WHATIF_TOOLS = ("what_if", "rules_what_if")
+WHATIF_TOOLS = ("what_if", "rules_what_if", "loan_what_if")
 MAX_ASK_CHARS = 300
 
 Task = dict[str, Any]  # {"findings": ["F1"], "agent": GUIDELINE | WHATIF, "ask": "..."}
@@ -148,6 +148,18 @@ def validate_guideline_note(
     return {"references": references, "facts_to_check": facts, "gaps": gaps}, removed
 
 
+def without_unknown_figures(
+    checked: dict[str, Any], removed: list[Removed], known: Collection[Decimal]
+) -> None:
+    """Drop a researcher's own line that carries a figure it was not given. What these lines say
+    reaches the Writer, which may then repeat their figures."""
+    for name in ("facts_to_check", "gaps"):
+        lines = checked[name]
+        checked[name] = [line for line in lines if not check_figures(line, known)]
+        dropped = len(lines) - len(checked[name])
+        removed += [{"where": name, "reason": "a figure that was not given"}] * dropped
+
+
 def _clean_lines(lines: Sequence[str], name: str, removed: list[Removed]) -> list[str]:
     kept = []
     for index, line in enumerate(lines):
@@ -185,6 +197,18 @@ def _shown_figure(ref: str, figure: dict[str, str]) -> dict[str, str]:
     if figure.get("unit") == "status":
         value, working = _STATUS_CODE.sub(_spaced, value), _STATUS_CODE.sub(_spaced, working)
     return {"ref": ref, "value": value, "working": working}
+
+
+def with_open_checks(scenarios: list[dict[str, Any]], executed: Sequence[Executed]) -> None:
+    """Add to each scenario the checks still not within on its terms, whether or not the analyst
+    cited them: a lower ratio must not read as if nothing else were left to look at."""
+    results = {d.output.data["scenario"]: d.output.data["figures"] for d in executed if d.output}
+    for scenario in scenarios:
+        cited = [f["ref"] for f in scenario["figures"]]
+        for number, figures in results.items():
+            ref = f"what_if.{number}.checks_not_within"
+            if ref not in cited and any(r.startswith(f"what_if.{number}.") for r in cited):
+                scenario["figures"].append(_shown_figure(ref, figures["checks_not_within"]))
 
 
 def validate_whatif_note(

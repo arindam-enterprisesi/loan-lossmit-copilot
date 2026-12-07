@@ -221,7 +221,7 @@ AUTOMATIC  fill case → completeness → read values → attach bureau report (
            → compare declared with documented → risk grade → rate → instalment
            → affordability and policy checks → lane
 ADMIN      review flags → record employer and sanctions/AML checks → request anything missing
-           → draft credit memo (one click) → exceptions → revised terms if needed
+           → run the underwriting copilot (one click) → exceptions → revised terms if needed
            → sign off the memo → record Proceed / Do not proceed / Refer
 ```
 
@@ -251,7 +251,19 @@ with a reason. `Proceed` or `Do not proceed` locks the file; reopening it needs 
 
 As in mortgage, agents will not open documents. They will get the dossier (calculations, policy results, flags, recorded
 checks) and cite clauses from the credit policy v0.9, the Barbados addendum and the rate sheet, never the mortgage library.
-Flow: code builds the findings → **Writer** drafts the credit memo → **Critic** checks it → code checks → admin reviews.
+```
+"Run the underwriting copilot"
+CODE        reruns the checks; builds the dossier and the findings
+SUPERVISOR  chooses which findings need research and who does it
+  ├── Policy researcher   searches and reads v0.9, the Barbados addendum and the rate sheet
+  └── What-if analyst     reruns the calculator and every check with another amount or term
+CODE        one follow-up round for gaps; merges the research
+WRITER → CRITIC (at most one redraft) → CODE checks
+DRAFT MEMO  findings · policy references · other terms tried · suggested conditions
+ADMIN       accepts, edits or rejects each condition, adds their own, signs off, records the outcome
+```
+
+It never picks terms or says whether the loan should go ahead.
 
 ### 5.3 Revised terms (when the loan does not fit as requested)
 

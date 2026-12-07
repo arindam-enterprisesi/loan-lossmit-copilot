@@ -16,7 +16,7 @@ from app.services.fake_reader import FakeClassifier, FakeExtractor
 from app.services.ingestion_config import get_ingestion_config
 from app.services.security import CurrentUser, create_access_token
 from app.storage import Storage
-from app.worker import process_documents
+from app.worker import process_documents, run_agents
 from tests.data import helpers  # noqa: F401  (puts data/ on the path)
 from tests.db.conftest import FakeQueue
 
@@ -51,6 +51,22 @@ async def _read_documents(
     for function, args, _ in calls:
         if function == "process_documents":
             await process_documents(context, *args)
+
+
+async def _draft_memo(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: dict[str, str],
+    queue: FakeQueue,
+    factory: async_sessionmaker[AsyncSession],
+) -> dict[str, Any]:
+    """Ask for the memo and run its job, as the worker would."""
+    queue.calls.clear()
+    await _ok(await client.post(f"{url}/memo", headers=headers))
+    ((_, args, _),) = queue.calls
+    queue.calls.clear()
+    await run_agents({"session_factory": factory}, *args)
+    return await _ok(await client.get(url, headers=headers))
 
 
 async def _apply(
@@ -148,7 +164,7 @@ async def test_a_personal_loan_from_sign_up_to_a_recorded_outcome(
                 json={"kind": kind, "result": "clear", "note": "Phone call and register search."},
             )
         )
-    file = await _ok(await docs_client.post(f"{file_url}/memo", headers=first))
+    file = await _draft_memo(docs_client, file_url, first, fake_queue, session_factory)
     assert file["report"]["current"] is True
     file = await _ok(await docs_client.post(f"{file_url}/memo/sign-off", headers=first, json={}))
     assert file["report"]["status"] == "in_review"  # a second person is needed
@@ -231,7 +247,7 @@ async def test_revised_terms_are_answered_by_the_borrower_and_decide_nothing(
                 )
             )
     if file["assessment"]["second_review_reasons"]:
-        await _ok(await docs_client.post(f"{file_url}/memo", headers=first))
+        await _draft_memo(docs_client, file_url, first, fake_queue, session_factory)
         for who in (first, second):
             await _ok(await docs_client.post(f"{file_url}/memo/sign-off", headers=who, json={}))
     sent = await _ok(await docs_client.post(f"{file_url}/terms/send", headers=first, json=smaller))
@@ -334,7 +350,7 @@ async def test_asking_for_more_replacing_files_and_withdrawing_terms(
     assert none.json()["code"] == "no_terms"
 
     # Refer leaves the borrower where they were; staff see it marked.
-    file = await _ok(await docs_client.post(f"{file_url}/memo", headers=first))
+    await _draft_memo(docs_client, file_url, first, fake_queue, session_factory)
     await _ok(await docs_client.post(f"{file_url}/memo/sign-off", headers=first, json={}))
     await _ok(
         await docs_client.post(f"{file_url}/memo/sign-off", headers=_staff("admin2"), json={})

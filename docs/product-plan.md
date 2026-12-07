@@ -4,8 +4,11 @@
 > **Not built:** the policy lab (phase 7, needs its own plan); `party_contacts` and `users.party_id` (a borrower's
 > username is their email); expiry of revised terms (BB-22 unconfirmed); public-portal hardening.
 > **Policy text:** each check opens to the v0.9 lines or addendum values it cites. Lines using words that CLAUDE.md
-> rule 3 keeps off screens ("approval" and the like) are counted but not shown. The memo cites the clause number; its
-> agents do not read the clause text.
+> rule 3 keeps off screens ("approval" and the like) are counted but not shown.
+> **Underwriting copilot:** its own page in Personal Banking, built like the mortgage one: code lists the findings, a
+> supervisor plans, a policy researcher reads v0.9, the addendum and the rate sheet as data and cites passages, a
+> what-if analyst reruns the calculator and checks on other terms, then writer, critic and code checks. The admin
+> accepts, edits or rejects each suggested condition, signs off and records the outcome.
 > **Tried by hand on the real model (7 Dec):** the memo narrative, the chat and reading the Barbados documents.
 > Answers taken on open status questions are in [state-machines.md](state-machines.md).
 
@@ -128,7 +131,8 @@ The credit memo is drafted when the admin clicks, after unsure values have been 
    verification and sanctions/AML screening.
 5. **Affordability**: instalment, debt service ratios, residual income, exposure; computed in code with working.
 6. **Policy results**: per rule: within policy, exception, prohibited or cannot check, with value, limit, clause and evidence.
-7. **Credit memo**: drafted by Writer and Critic agents, every statement cited.
+7. **Underwriting copilot**: supervisor, policy researcher, what-if analyst, writer and critic draft the credit memo
+   with suggested conditions; code checks it; the admin accepts, edits or rejects each condition.
 8. **Exceptions**: clause, reason, compensating factors, expiry; a second Admin reviews it or returns it with a reason.
 9. **Sign off and record the outcome**: sign off the current memo, then `Proceed`, `Do not proceed` or `Refer`, with reasons.
 
@@ -336,7 +340,7 @@ Later (policy lab): drafts, backtest runs and results, historical applications, 
 | P3 | Consistency and verification checks |
 | P4 | Policy rules, evaluation, lanes, exceptions (reviewed or returned); the policy's clauses loaded as citable passages, kept out of mortgage searches |
 | P5 | Synthetic Barbados borrowers, documents, bureau reports |
-| P6 | Credit memo agents and prompts |
+| P6 | Underwriting copilot: agents, prompts and conditions |
 | P7 | Underwriting screens |
 | P8 | Revised terms: scenarios, comparison, send, borrower response, memo regeneration (see 4.2a) |
 | C1 | Chat tools and answer checks |

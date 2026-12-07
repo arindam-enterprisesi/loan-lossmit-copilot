@@ -119,7 +119,7 @@ def load_clauses() -> ClauseFile:
     return ClauseFile.model_validate(yaml.safe_load(raw))
 
 
-def _parameter_line(p: Parameter) -> str:
+def parameter_line(p: Parameter) -> str:
     value = f"{p.value} {p.unit}" if p.value is not None else "no value"
     dates = "".join(
         f", {word} {day}"
@@ -133,7 +133,7 @@ def _parameter_line(p: Parameter) -> str:
 def _from_parameters(ref: str, found: list[Parameter], source: str) -> list[dict[str, Any]]:
     if not found:
         return []
-    lines = [_parameter_line(p) for p in found]
+    lines = [parameter_line(p) for p in found]
     return [
         {"ref": ref, "source": source, "heading": ref, "lines": lines, "quoted": False,
          "withheld": 0}

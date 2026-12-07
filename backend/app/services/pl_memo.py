@@ -1,35 +1,36 @@
-"""The credit memo: figures and findings from code, narrative from a Writer checked by a Critic
-and then by code. Without a model the memo is still complete; its narrative says it is not
-available.
+"""The credit memo as it is stored, and what a person does with its suggested conditions.
+
+Figures, rule results and findings come from code; the narrative, the policy references, the
+what-if scenarios and the suggested conditions come from the underwriting copilot
+(``app.agents.personal_loan``), checked in code. A suggested condition keeps the agents' words
+beside a person's edit (rule 6).
 """
 
 from __future__ import annotations
 
-import logging
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
-from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import (
-    AnalysisFeature,
-    AnalysisStatus,
+    ConditionDecision,
+    ConditionSource,
     ReportKind,
+    ReportSource,
+    ReportStatus,
     ReviewPriority,
 )
-from app.db.models import AnalysisRun, Case, Finding, Report
-from app.llm.checks import check_figures, decision_words, numbers_in
-from app.llm.gateway import get_gateway
+from app.db.models import AnalysisRun, Case, Finding, Report, ReviewCondition
 from app.services import audit, pl_underwriting
 from app.services.credit_policy import get_pack
 from app.services.personal_loan import CANNOT_CHECK, EXCEPTION, OUTSIDE, PROHIBITED, REVIEW
+from app.services.pl_underwriting import Assessment, UnderwritingError
+from app.services.report_writer import ConditionDraft, FindingDraft
 from app.services.security import CurrentUser
-from app.settings import get_settings
-
-logger = logging.getLogger(__name__)
 
 PRIORITY = {
     PROHIBITED: ReviewPriority.SIGNIFICANT,
@@ -48,110 +49,27 @@ STATUS_WORDS = {
 }
 
 
-class MemoDraft(BaseModel):
-    summary: str = Field(description="Three to five plain sentences.")
-    strengths: list[str]
-    points_to_review: list[str]
-    questions: list[str]
-
-
-class MemoReview(BaseModel):
-    problems: list[str] = Field(description="Unsupported or decision-like sentences.")
-
-
-def facts_text(assessment: pl_underwriting.Assessment, case: Case) -> str:
-    lines = [f"[case] {case.case_ref}, personal loan, Barbados, BBD"]
-    inputs = assessment.facts.inputs
-    lines.append(
-        f"[terms] amount {inputs.amount}, term {inputs.term_months} months, "
-        f"purpose {inputs.purpose}"
-    )
-    for f in assessment.evaluation.figures:
-        value = f"{f.value * 100:.2f}%" if f.unit == "ratio" else f"{f.value}"
-        lines.append(f"[{f.name}] {value} ({f.working})")
-    for r in assessment.evaluation.results:
-        lines.append(f"[{r.rule_id}] {r.title}: {STATUS_WORDS[r.status]}. {r.detail}")
-    for c in assessment.facts.comparisons:
-        lines.append(
-            f"[compare.{c['key']}] {c['label']}: declared {c['declared']}, "
-            f"documented {c['documented']} ({c['status']})"
-        )
-    for kind, result in inputs.checks:
-        lines.append(f"[check.{kind}] {result}")
-    return "\n".join(lines)
-
-
-def _code_problems(draft: MemoDraft, facts: str) -> list[str]:
-    text = "\n".join([draft.summary, *draft.strengths, *draft.points_to_review, *draft.questions])
-    problems = [f"decision wording: {w}" for w in decision_words(text)]
-    problems += [f"a figure not in the facts: {n}" for n in check_figures(text, numbers_in(facts))]
-    return problems
-
-
-async def _narrative(facts: str) -> tuple[MemoDraft | None, dict[str, Any]]:
-    """Writer, then Critic, with one redraft. A draft that still fails the code checks is
-    dropped rather than shown."""
-    if get_settings().pipeline_llm == "fake":
-        return None, {"narrative": "models are switched off"}
-    gateway = get_gateway()
-    fixes = "none"
-    draft: MemoDraft | None = None
-    notes: list[str] = []
-    try:
-        for _ in range(2):
-            written = await gateway.run(
-                "pl_memo", "pl-memo@1", {"facts": facts, "fixes": fixes}, MemoDraft
-            )
-            draft = written.output
-            review = await gateway.run(
-                "pl_memo_critic",
-                "pl-critic@1",
-                {"facts": facts, "draft": draft.model_dump_json(indent=1)},
-                MemoReview,
-            )
-            notes = _code_problems(draft, facts) + review.output.problems
-            if not notes:
-                break
-            fixes = "\n".join(notes)
-    except Exception as exc:  # a model failure must not stop the memo
-        logger.warning("credit memo narrative failed: %s", type(exc).__name__)
-        return None, {"narrative": "not available: the model call failed"}
-    if draft is None or _code_problems(draft, facts):
-        return None, {"narrative": "removed by the code checks", "problems": notes}
-    return draft, {"narrative": "written", "critic_notes": notes}
-
-
-async def draft_memo(session: AsyncSession, user: CurrentUser, case: Case) -> Report:
-    pl_underwriting.require_unlocked(case)
-    assessment = await pl_underwriting.refresh(session, case)
-    facts = facts_text(assessment, case)
-    narrative, guardrails = await _narrative(facts)
-    pack = get_pack()
-    now = datetime.now(UTC)
-    run = AnalysisRun(
-        case_id=case.id,
-        feature=AnalysisFeature.PERSONAL_LOAN,
-        status=AnalysisStatus.SUCCEEDED,
-        config_versions={
-            "credit_policy": {
-                "name": "bb_personal_loan",
-                "version": pack.version,
-                "label": "illustrative",
-                "hash": pack.content_hash,
-            }
-        },
-        started_at=now,
-        finished_at=now,
-        created_by=uuid.UUID(user.id),
-    )
-    session.add(run)
-    await session.flush()
+async def write_memo(
+    session: AsyncSession,
+    case: Case,
+    run: AnalysisRun,
+    assessment: Assessment,
+    *,
+    narrative: dict[str, Any] | None,
+    findings: Sequence[FindingDraft],
+    conditions: Sequence[ConditionDraft],
+    research: dict[str, Any],
+    guardrails: dict[str, Any],
+) -> Report:
+    """Store the next version of the case's memo. An earlier version is never changed."""
     previous = await session.scalar(
         sa.select(sa.func.max(Report.version)).where(
             Report.case_id == case.id, Report.kind == ReportKind.CREDIT_MEMO
         )
     )
+    pack = get_pack()
     result = assessment.evaluation
+    inputs = assessment.facts.inputs
     exceptions = await pl_underwriting.exceptions_of(session, case.id)
     report = Report(
         run_id=run.id,
@@ -163,49 +81,150 @@ async def draft_memo(session: AsyncSession, user: CurrentUser, case: Case) -> Re
             "pack_version": pack.version,
             "label": "illustrative",
             "terms": {
-                "amount": str(assessment.facts.inputs.amount),
-                "term_months": assessment.facts.inputs.term_months,
-                "purpose": assessment.facts.inputs.purpose,
+                "amount": str(inputs.amount),
+                "term_months": inputs.term_months,
+                "purpose": inputs.purpose,
             },
             "lane": result.lane.value,
             "figures": [f.to_json() for f in result.figures],
             "rules": [r.to_json() for r in result.results],
             "comparisons": assessment.facts.comparisons,
-            "checks": [{"kind": k, "result": v} for k, v in assessment.facts.inputs.checks],
+            "checks": [{"kind": k, "result": v} for k, v in inputs.checks],
             "exceptions": [
                 {"rule_id": e.rule_id, "status": e.status.value, "reason": e.reason}
                 for e in exceptions
             ],
-            "narrative": narrative.model_dump() if narrative else None,
+            "narrative": narrative,
+            "policy_references": [
+                {key: r[key] for key in ("passage_id", "source", "summary")}
+                for r in research.get("references", [])
+            ],
+            "what_if_scenarios": research.get("what_if", []),
         },
         guardrail_results=guardrails,
-        created_at=now,
+        source=ReportSource.AGENTS,
+        created_at=datetime.now(UTC),
     )
     session.add(report)
     await session.flush()
-    for r in result.results:
-        if r.status in PRIORITY:
-            session.add(
-                Finding(
-                    report_id=report.id,
-                    priority=PRIORITY[r.status],
-                    title=f"{r.title}: {STATUS_WORDS[r.status]}",
-                    detail=r.detail,
-                    evidence=[
-                        {"type": "rule", "id": r.rule_id, "clause": r.clause},
-                        {"type": "calculation", "id": str(assessment.row.id)},
-                    ],
-                )
+    for finding in findings:
+        session.add(
+            Finding(
+                report_id=report.id,
+                priority=finding.priority,
+                title=finding.title,
+                detail=finding.detail,
+                evidence=list(finding.evidence),
             )
+        )
+    for position, condition in enumerate(conditions, start=1):
+        session.add(
+            ReviewCondition(
+                report_id=report.id,
+                position=position,
+                text=condition.text,
+                priority=condition.priority,
+                source=ConditionSource.AGENT,
+            )
+        )
+    await session.flush()
+    return report
+
+
+async def conditions_of(session: AsyncSession, report: Report) -> list[ReviewCondition]:
+    rows = await session.scalars(
+        sa.select(ReviewCondition)
+        .where(ReviewCondition.report_id == report.id)
+        .order_by(ReviewCondition.position)
+    )
+    return list(rows)
+
+
+async def _open_memo(session: AsyncSession, case: Case) -> Report:
+    """The memo whose conditions may still change: the current one, before anyone signs it."""
+    pl_underwriting.require_unlocked(case)
+    report = await pl_underwriting.latest_report(session, case)
+    if report is None:
+        raise UnderwritingError("no_memo", "Run the underwriting copilot first.")
+    if report.status != ReportStatus.DRAFT:
+        raise UnderwritingError(
+            "memo_signed", "This memo has a sign-off. Run the copilot again to change conditions."
+        )
+    return report
+
+
+async def _record(
+    session: AsyncSession,
+    user: CurrentUser,
+    case: Case,
+    action: str,
+    condition: ReviewCondition,
+    before: dict[str, Any] | None = None,
+) -> None:
     await audit.record(
         session,
         actor_id=uuid.UUID(user.id),
         role=user.role.value,
-        action="report.drafted",
-        entity_type="report",
-        entity_id=report.id,
+        action=action,
+        entity_type="condition",
+        entity_id=condition.id,
         case_id=case.id,
-        after={"kind": "credit_memo", "version": report.version},
+        before=before,
+        after={
+            "decision": condition.decision.value,
+            "edited_text": condition.edited_text,
+            "original_text": condition.text,
+        },
+        reason=condition.reason,
     )
+
+
+async def decide_condition(
+    session: AsyncSession,
+    user: CurrentUser,
+    case: Case,
+    condition_id: uuid.UUID,
+    *,
+    decision: ConditionDecision,
+    text: str | None,
+    reason: str | None,
+) -> None:
+    """Accept, edit or reject a suggested condition. An edit needs the new text and a reason; a
+    rejection needs a reason."""
+    report = await _open_memo(session, case)
+    condition = await session.get(ReviewCondition, condition_id)
+    if condition is None or condition.report_id != report.id:
+        raise UnderwritingError("not_found", "That condition is not on the current memo.", 404)
+    if decision == ConditionDecision.PENDING:
+        raise UnderwritingError("invalid_decision", "Choose accept, edit or reject.", 422)
+    reason = (reason or "").strip() or None
+    if decision != ConditionDecision.ACCEPTED and reason is None:
+        raise UnderwritingError("invalid_decision", "Say why.", 422)
+    edited = None
+    if decision == ConditionDecision.EDITED:
+        edited = pl_underwriting.check_wording(text or "")
+    before = {"decision": condition.decision.value, "edited_text": condition.edited_text}
+    condition.decision, condition.edited_text, condition.reason = decision, edited, reason
+    condition.decided_by, condition.decided_at = uuid.UUID(user.id), datetime.now(UTC)
     await session.flush()
-    return report
+    await _record(session, user, case, f"memo.condition_{decision.value}", condition, before)
+
+
+async def add_condition(session: AsyncSession, user: CurrentUser, case: Case, text: str) -> None:
+    """A condition of the reviewer's own, recorded as theirs."""
+    report = await _open_memo(session, case)
+    cleaned = pl_underwriting.check_wording(text)
+    existing = await conditions_of(session, report)
+    condition = ReviewCondition(
+        report_id=report.id,
+        position=max((c.position for c in existing), default=0) + 1,
+        text=cleaned,
+        priority=ReviewPriority.ATTENTION,
+        source=ConditionSource.USER,
+        decision=ConditionDecision.ACCEPTED,
+        decided_by=uuid.UUID(user.id),
+        decided_at=datetime.now(UTC),
+    )
+    session.add(condition)
+    await session.flush()
+    await _record(session, user, case, "memo.condition_added", condition)

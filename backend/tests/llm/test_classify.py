@@ -71,7 +71,7 @@ async def test_classify_reports_line_ids_not_in_input() -> None:
 
 
 async def test_classify_retries_on_unregistered_type() -> None:
-    adapter = FakeAdapter([reply(doc_type="passport"), reply(doc_type="unrecognized")])
+    adapter = FakeAdapter([reply(doc_type="boat_title"), reply(doc_type="unrecognized")])
     outcome = await classify(LINES, gateway=Gateway({"fake": adapter}, fake_config()))
     assert outcome.result.doc_type is DocumentType.UNRECOGNIZED
     assert outcome.call.attempts == 2

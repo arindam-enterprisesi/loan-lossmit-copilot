@@ -22,10 +22,13 @@ from pydantic import BaseModel
 from app.agents.context import finding_slice, fit, render_tool_results
 from app.agents.findings import render_findings
 from app.agents.lm_research import LmCase, render_items, validate_lm_plan
+from app.agents.pl_case import PlCase
 from app.agents.research import (
     validate_guideline_note,
     validate_plan,
     validate_whatif_note,
+    with_open_checks,
+    without_unknown_figures,
 )
 from app.agents.skills import Skill, render_skills, select, select_all
 from app.agents.state import AgentContext
@@ -33,6 +36,7 @@ from app.agents.tool_loop import ToolLoopResult, run_tool_loop, tool_call_record
 from app.agents.tools import Tool, ToolContext, tools_for
 from app.agents.workflow import DraftSpec, _call_info
 from app.db.enums import AgentRunName
+from app.llm.checks import numbers_in
 from app.llm.gateway import Gateway, get_gateway
 from app.llm.tasks import clean_text
 from app.prompts.schemas.reports import CriticVerdict
@@ -416,3 +420,98 @@ async def lm_critic_work(
         "lookup_evidence", "check_wording", "get_hardship_profile", "check_option_claims"
     )
     return await _critic(ctx, spec, draft, issues, "lm-critic@1", tools)
+
+
+# --- personal loans ----------------------------------------------------------------------------
+
+
+async def pl_plan_work(
+    ctx: AgentContext, round_no: int, notes: str, only: set[str] | None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The personal loan Supervisor's plan. It has no tools."""
+    assert ctx.agentic is not None
+    call = await _gateway(ctx).run(
+        "supervisor",
+        "pl-supervisor@1",
+        {
+            "findings": fit(
+                render_findings(ctx.agentic.findings), ctx.config.context.max_block_chars
+            ),
+            "notes": notes,
+            "round": round_no,
+        },
+        SupervisorDecision,
+    )
+    tasks, dropped = validate_plan(
+        call.output,
+        known={f.id for f in ctx.agentic.findings},
+        limit=ctx.config.graph.max_research_tasks,
+        only=only,
+    )
+    return {"round": round_no, "tasks": tasks, "dropped": dropped}, _call_info(call)
+
+
+async def pl_policy_work(
+    ctx: AgentContext, case: PlCase, task: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The policy researcher: it searches the credit policy, addendum and rate sheet only."""
+    assert ctx.agentic is not None
+    tool_ctx = _tool_context(ctx)
+    note, loop, info = await _tool_agent(
+        ctx,
+        AgentRunName.GUIDELINE_RESEARCHER,
+        "pl-researcher@1",
+        {
+            "task": clean_text(task["ask"]),
+            "finding": case.slice(task["findings"]),
+            "sections": case.sections,
+        },
+        tools_for("search_passages", "get_passage"),
+        tool_ctx,
+        GuidelineResearchNote,
+        scope=",".join(task["findings"]),
+    )
+    checked, removed = validate_guideline_note(
+        note, retrieved=tool_ctx.retrieved, store=ctx.agentic.store
+    )
+    read = [p for p in map(ctx.agentic.store.passage, tool_ctx.retrieved) if p is not None]
+    known = tool_ctx.allowed_numbers | numbers_in(*(f"{p.heading} {p.text}" for p in read))
+    without_unknown_figures(checked, removed, known)
+    output = {"scope": task["findings"], "ask": task["ask"], **checked, "removed": removed}
+    return {**output, **_counts(loop)}, info
+
+
+async def pl_whatif_work(
+    ctx: AgentContext, case: PlCase, task: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The what-if analyst: the same loan calculator and policy checks, on other terms."""
+    tool_ctx = _tool_context(ctx)
+    note, loop, info = await _tool_agent(
+        ctx,
+        AgentRunName.WHATIF_ANALYST,
+        "pl-whatif-analyst@1",
+        {"task": clean_text(task["ask"]), "finding": case.slice(task["findings"])},
+        {case.what_if.name: case.what_if},
+        tool_ctx,
+        WhatIfNote,
+        scope=",".join(task["findings"]),
+    )
+    scenarios, removed = validate_whatif_note(
+        note, executed=loop.executed, allowed=tool_ctx.computed_numbers | tool_ctx.allowed_numbers
+    )
+    with_open_checks(scenarios, loop.executed)
+    output = {
+        "scope": task["findings"],
+        "ask": task["ask"],
+        "scenarios": scenarios,
+        "removed": removed,
+    }
+    return {**output, **_counts(loop)}, info
+
+
+async def pl_critic_work(
+    ctx: AgentContext, spec: DraftSpec, draft: dict[str, Any], issues: list[dict[str, str]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The personal loan Critic: it can look up evidence and run the wording checks."""
+    tools = tools_for("lookup_evidence", "check_wording")
+    return await _critic(ctx, spec, draft, issues, "pl-critic@2", tools)
