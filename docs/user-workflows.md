@@ -293,5 +293,5 @@ Requested terms (never changed)
 
 - **Dashboard:** one card for Mortgage and one for Personal Banking (cases by status, needing attention, oldest waiting),
   plus recent cases from both. USD and BBD are never added together.
-- **Chat:** read-only questions about the portfolio or any case. Code fetches and counts; the model words the answer; every
-  figure links to its evidence.
+- **Chat:** read-only questions about the portfolio, any case or the personal loan policy. Code fetches and counts; the model
+  words the answer; every figure links to its evidence (a case, or a policy rule ID).

@@ -418,7 +418,11 @@ Question → agent picks read-only tools (search, count, case summary, documents
 report) → code runs queries and arithmetic → model writes → code checks every figure and case reference came from a tool and
 removes decision wording → answer links to the case and evidence.
 
-Not in v1: actions, guideline questions (the existing assistant stays), streaming, search inside document text.
+It also answers questions about the **personal loan policy** (added 7 Dec): one look-up returns every limit, rate and
+quoted clause, written out by code, and the answer cites rule IDs that open to their text. The policy is small enough to
+be read in full, so nothing is searched. Mortgage guidance stays with the Guideline assistant.
+
+Not in v1: actions, mortgage guideline questions, streaming, search inside document text.
 
 ### 4.5 Where documents are stored and how a case's documents are fetched
 

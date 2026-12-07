@@ -140,6 +140,114 @@ def _from_parameters(ref: str, found: list[Parameter], source: str) -> list[dict
     ]  # fmt: skip
 
 
+# What each value means, worded to match how app.services.personal_loan applies it. A bare label
+# such as "score elevated from" is easy to read the wrong way round.
+MEANINGS = {
+    "dsr_low_max": "A debt service ratio up to {v} counts as low risk.",
+    "dsr_target_max": "A debt service ratio up to {v} is within policy. Above {v} it is flagged "
+    "for review, with no exception record.",
+    "dsr_exception_above": "A debt service ratio above {v} needs an exception.",
+    "dsr_prohibited_above": "The highest debt service ratio is {v}. Above {v} it is prohibited.",
+    "unsecured_net_multiple": "Total unsecured debt up to {v} is within policy. More needs an "
+    "exception.",
+    "term_min_months": "The shortest term is {v}. Shorter needs an exception.",
+    "term_max_months": "The longest term is {v}. Longer is prohibited.",
+    "amount_min": "The smallest loan is {v}. Smaller needs an exception.",
+    "amount_max": "The largest loan is {v}. Larger needs an exception.",
+    "variable_income_reduction": "Overtime and bonus income is reduced by {v} before it counts.",
+    "other_income_reduction": "Other income, such as tourism, seasonal, commission or remittance "
+    "income, is reduced by {v} before it counts.",
+    "stress_add_on": "A variable rate is also tested with {v} added to it.",
+    "country_stress_rate": "The test of a variable rate uses at least {v}.",
+    "portfolio_exception_share_max": "Across all loans, exceptions should be at most {v}.",
+    "portfolio_high_dsr_share_max": "Across all loans, files with a high debt service ratio "
+    "should be at most {v}.",
+    "age_min": "An applicant must be at least {v} old. Younger is prohibited.",
+    "living_cost_per_member": "Living costs count as at least {v} a month for each household "
+    "member.",
+    "residual_income_min": "At least {v} a month must be left after debts and living costs. Less "
+    "is outside policy.",
+    "pensionable_age": "Pensionable age is {v}. A loan running past it gets enhanced review.",
+    "short_tenure_months": "Less than {v} with the employer is flagged for review.",
+    "score_min": "The credit score scale starts at {v}.",
+    "score_max": "The credit score scale ends at {v}.",
+    "score_low_from": "A credit score of {v} or more is the low risk band.",
+    "score_standard_from": "A credit score from {v} up to the low risk band is the standard band.",
+    "score_elevated_from": "A credit score from {v} up to the standard band is the elevated band, "
+    "flagged for review. A score below {v} is outside policy.",
+    "arrears_days": "Arrears of {v} or more past due need specialist review.",
+    "arrears_lookback_months": "Arrears are looked at over the last {v}.",
+    "officer_exposure_max": "Total unsecured debt above {v} needs a second person to review.",
+    "senior_exposure_max": "A Senior Credit Officer covers total unsecured debt up to {v}.",
+    "revised_terms_days": "Revised terms stay open for {v}.",
+    "payslip_max_age_days": "The newest payslip must be at most {v} old at submission.",
+    "address_max_age_days": "The proof of address must be at most {v} old at submission.",
+    "job_letter_max_age_days": "The job letter must be at most {v} old at submission.",
+    "statement_max_age_days": "The newest bank statement must be at most {v} old at submission.",
+    "rate_low": "The yearly interest rate for low risk is {v}.",
+    "rate_standard": "The yearly interest rate for standard risk is {v}.",
+    "rate_elevated": "The yearly interest rate for elevated risk is {v}.",
+}
+
+
+def _shown_value(p: Parameter) -> str:
+    if p.value is None or p.status != "confirmed":
+        return "not set"
+    value = Decimal(p.value)
+    if p.unit == "ratio":
+        return f"{(value * 100).normalize():f}%"
+    if p.unit == "percent":
+        return f"{value}%"
+    if p.unit == "bbd":
+        return f"BBD {value:,}"
+    if p.unit == "multiple":
+        return f"{value} times net monthly income"
+    if p.unit == "score":
+        return f"{value}"
+    return f"{value} {p.unit}"
+
+
+def library(on: date) -> dict[str, dict[str, Any]]:
+    """The whole personal loan policy by ID: each value in force or still to come, then the
+    v0.9 quotes. It is small enough to be read in full, so nothing has to be searched for."""
+    entries: dict[str, dict[str, Any]] = {}
+    for p in get_pack().parameters:
+        if p.effective_to is not None and on > p.effective_to:
+            continue
+        name = p.key.replace("_", " ").replace("dsr", "debt service ratio")
+        shown = _shown_value(p)
+        meaning = MEANINGS.get(p.key) if shown != "not set" else None
+        line = meaning.format(v=shown) if meaning else f"{name}: {shown}"
+        dates = ", ".join(
+            f"{word} {day}"
+            for word, day in (("from", p.effective_from), ("to", p.effective_to))
+            if day is not None
+        )
+        if dates:
+            line = f"{line} Applies {dates}."
+        source = (
+            "Barbados rate sheet"
+            if p.id.startswith("RS-")
+            else "Barbados addendum"
+            if p.id.startswith("BB-")
+            else "Retail Credit Policy v0.9 (draft template)"
+        )
+        entries[p.id] = {
+            "title": name,
+            "source": f"{source}, illustrative",
+            "lines": [line],
+        }
+    for clause in load_clauses().clauses:
+        lines = [line for line in clause.lines if not DECISION_WORDING.search(line)]
+        if lines and not DECISION_WORDING.search(clause.heading):
+            entries[clause.ref] = {
+                "title": clause.heading,
+                "source": "Retail Credit Policy v0.9 (draft template), illustrative",
+                "lines": lines,
+            }
+    return entries
+
+
 def passages_for(clause: str) -> list[dict[str, Any]]:
     """The text behind a rule's citation, such as ``v0.9 s8, s9.3, App A`` or ``BB-07``.
 

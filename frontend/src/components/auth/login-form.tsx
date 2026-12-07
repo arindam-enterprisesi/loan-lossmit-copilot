@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ErrorNotice } from "@/components/shared/error-notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DEMO_USERNAMES, homePathFor, safeNextPath, type SessionUser } from "@/lib/session";
+import { homePathFor,safeNextPath, type SessionUser } from "@/lib/session";
 
 interface LoginFormProps {
   /** True when the person was sent here because their session ended. */
@@ -69,21 +69,6 @@ export function LoginForm({ expired = false, next = null }: LoginFormProps) {
           value={username}
           onChange={(e) => setUsername(e.target.value)}
         />
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
-          <span>Demo users:</span>
-          {DEMO_USERNAMES.map((u) => (
-            <button
-              key={u.username}
-              type="button"
-              suppressHydrationWarning
-              aria-label={`Use the ${u.label} username`}
-              onClick={() => setUsername(u.username)}
-              className="rounded-md border px-2 py-0.5 font-mono text-[11px] text-navy hover:bg-accent"
-            >
-              {u.username}
-            </button>
-          ))}
-        </div>
       </div>
 
       <div className="space-y-1.5">
@@ -99,9 +84,6 @@ export function LoginForm({ expired = false, next = null }: LoginFormProps) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <p className="text-xs text-muted-foreground">
-          For the demo users it is the DEMO_PASSWORD set in the backend&apos;s .env file.
-        </p>
       </div>
 
       <Button type="submit" className="w-full" disabled={busy || !username.trim() || !password}>

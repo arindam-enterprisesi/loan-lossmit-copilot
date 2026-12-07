@@ -30,12 +30,6 @@ export const ROLE_LABEL: Record<Role, string> = {
   borrower: "Borrower",
 };
 
-/** The demo users the backend seeds (README). Only their names are listed: the password is never kept here. */
-export const DEMO_USERNAMES: { username: string; label: string }[] = [
-  { username: "admin", label: "Administrator" },
-  { username: "admin2", label: "Second administrator" },
-];
-
 /** Reads the readable user cookie. Anything that is not a well-formed user is treated as signed out. */
 export function parseSessionUser(raw: string | null | undefined): SessionUser | null {
   if (!raw) return null;

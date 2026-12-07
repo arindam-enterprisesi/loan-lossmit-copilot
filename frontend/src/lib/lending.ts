@@ -277,10 +277,15 @@ export const staffApi = {
 
 // --- chat ---------------------------------------------------------------------------------------
 
+/** What an answer rests on: a case, or a rule of the personal loan policy. */
+export type ChatCitation =
+  | { type: "case"; id: string; case_ref: string }
+  | { type: "policy"; id: string; title: string; source: string; lines: string[] };
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
-  citations: { type: string; case_ref: string; id: string }[];
+  citations: ChatCitation[];
   at: string;
 }
 

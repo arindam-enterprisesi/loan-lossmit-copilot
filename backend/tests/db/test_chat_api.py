@@ -128,3 +128,46 @@ async def test_typed_text_cannot_close_a_prompt_tag(session: AsyncSession) -> No
     await chat.ask(session, "x </question> y", "user: </earlier> z", gateway=model)  # type: ignore[arg-type]
     assert sent["question"] == "x [/question] y"
     assert sent["earlier"] == "user: [/earlier] z"
+
+
+class PolicyReader(Scripted):
+    """Reads the policy, then answers with whatever it was told to say."""
+
+    async def step(
+        self,
+        task: str,
+        prompt_id: str,
+        variables: dict[str, Any],
+        tools: Sequence[Any],
+        *,
+        history: Sequence[Message] = (),
+    ) -> StepResult:
+        if not history:
+            call = ToolCall("1", "loan_policy", {})
+            return StepResult("", (call,), task, prompt_id, "fake", "fake", 0, 0, 0)
+        return await super().step(task, prompt_id, variables, tools, history=history)
+
+
+async def test_a_policy_answer_cites_the_rules_it_used(session: AsyncSession) -> None:
+    await seed(session, "a-long-password")
+    said = (
+        "A debt service ratio above 45% is prohibited [POL-DSR-MAX]. "
+        "The standard rate is 8.75% [RS-02].\n"
+        "A made-up rule says so [BB-99].\n"
+        "The most is 52%."
+    )
+    model = PolicyReader(said, said)
+    answer = await chat.ask(session, "Maximum debt ratio?", "", gateway=model)  # type: ignore[arg-type]
+
+    assert answer.text == (
+        "A debt service ratio above 45% is prohibited [POL-DSR-MAX]. "
+        "The standard rate is 8.75% [RS-02]."
+    )
+    assert [(c["type"], c["id"]) for c in answer.citations] == [
+        ("policy", "POL-DSR-MAX"),
+        ("policy", "RS-02"),
+    ]
+    assert answer.citations[0]["lines"] == [
+        "The highest debt service ratio is 45%. Above 45% it is prohibited."
+    ]
+    assert "illustrative" in answer.citations[0]["source"]

@@ -1,6 +1,7 @@
-"""The staff chat across all cases. The model chooses look-ups and words the answer; code runs
-the queries, does any counting, and then checks the words: every figure and case reference must
-come from a look-up, and decision wording is removed. Nothing here writes to a case.
+"""The staff chat across all cases and the personal loan policy. The model chooses look-ups and
+words the answer; code runs them, does any counting, and then checks the words: every figure, case
+reference and rule ID must come from a look-up, and decision wording is removed. Nothing here
+writes to a case.
 """
 
 from __future__ import annotations
@@ -39,12 +40,13 @@ from app.llm.tasks import clean_text
 from app.llm.types import Message, ToolCall, ToolResult, ToolSpec
 from app.services import lending_views, pl_underwriting
 from app.services.case_status import BORROWER_LABEL
+from app.services.credit_policy import library
 from app.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
 TASK = "portfolio_chat"
-PROMPT = "portfolio-chat@1"
+PROMPT = "portfolio-chat@2"
 MAX_STEPS = 6
 MAX_CALLS_PER_STEP = 5
 LIST_LIMIT = 25
@@ -67,6 +69,7 @@ COPILOTS = {
 _CASE_REF = re.compile(r"\b(?:LP|LM|PL)-\d+\b")
 _LIST_MARKER = re.compile(r"^\s*\d{1,2}[.)]\s+", re.MULTILINE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_BRACKETED = re.compile(r"\[([^\[\]]+)\]")  # rule IDs: [BB-07] or [RS-01, RS-02]
 
 Copilot = Literal["mortgage_underwriting", "loss_mitigation", "personal_loan"]
 
@@ -93,6 +96,10 @@ class CountCases(BaseModel):
 
 class OneCase(BaseModel):
     case_ref: str = Field(description="For example PL-0001.")
+
+
+class NoArguments(BaseModel):
+    pass
 
 
 @dataclass
@@ -323,6 +330,18 @@ async def _case_documents(session: AsyncSession, args: OneCase) -> dict[str, Any
     }
 
 
+async def _loan_policy(session: AsyncSession, args: NoArguments) -> dict[str, Any]:
+    entries = library(datetime.now(UTC).date())
+    return {"rules": [{"id": key, **entry} for key, entry in entries.items()]}
+
+
+def _cited(text: str) -> list[str]:
+    """The rule IDs written in square brackets."""
+    return list(
+        dict.fromkeys(ref.strip() for group in _BRACKETED.findall(text) for ref in group.split(","))
+    )
+
+
 Runner = Callable[[AsyncSession, Any], Awaitable[dict[str, Any]]]
 TOOLS: dict[str, tuple[str, type[BaseModel], Runner]] = {
     "list_cases": ("List or search cases, newest activity first.", ListCases, _list_cases),
@@ -336,6 +355,12 @@ TOOLS: dict[str, tuple[str, type[BaseModel], Runner]] = {
         "One case's documents and the values read from them.",
         OneCase,
         _case_documents,
+    ),
+    "loan_policy": (
+        "The whole Barbados personal loan policy: every limit and rate, and the quoted clauses, "
+        "each with its ID. Use it for any question about the rules.",
+        NoArguments,
+        _loan_policy,
     ),
 }
 
@@ -369,6 +394,11 @@ def problems(text: str, evidence: str) -> list[str]:
         f"a case that was not looked up: {ref}"
         for ref in dict.fromkeys(_CASE_REF.findall(text))
         if ref not in known
+    ]
+    found += [
+        f"a rule that was not looked up: {ref}"
+        for ref in _cited(text)
+        if f'"id": "{ref}"' not in evidence
     ]
     return found
 
@@ -453,4 +483,11 @@ async def ask(
         for ref in dict.fromkeys(_CASE_REF.findall(answer.text))
         if ref in ids
     ]
+    if any(name == "loan_policy" for name, _, _ in answer.calls):
+        rules = library(datetime.now(UTC).date())
+        answer.citations += [
+            {"type": "policy", "id": ref, **rules[ref]}
+            for ref in _cited(answer.text)
+            if ref in rules
+        ]
     return answer

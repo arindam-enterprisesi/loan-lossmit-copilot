@@ -14,9 +14,34 @@ const EXAMPLES = [
   "How many cases are waiting on us, by copilot?",
   "Which personal loan files have exceptions to review?",
   "Summarise PL-0001.",
+  "What is the maximum debt service ratio for a personal loan?",
 ];
 
-/** Read-only questions across every case. Code looks things up; the model only words the answer. */
+/** The cases and policy rules an answer rests on. A rule opens to show its own text. */
+function Citations({ items }: { items: ChatMessage["citations"] }) {
+  if (!items.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-start gap-2 text-xs">
+      {items.map((c) =>
+        c.type === "case" ? (
+          <Link key={c.id} href={casePath(c.id, c.case_ref)} className="font-semibold text-teal underline">
+            {c.case_ref}
+          </Link>
+        ) : (
+          <details key={c.id} className="rounded-md border px-2 py-0.5">
+            <summary className="cursor-pointer font-semibold text-teal">{c.id}</summary>
+            {c.lines.map((line) => (
+              <p key={line} className="mt-1">{line}</p>
+            ))}
+            <p className="mt-1 text-muted-foreground">{c.source}</p>
+          </details>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** Read-only questions across every case and the loan policy. Code looks things up; the model only words the answer. */
 export function ChatScreen() {
   const load = useCallback(() => chatApi.conversations(), []);
   const { data, reload } = useLoad(load);
@@ -59,7 +84,7 @@ export function ChatScreen() {
     <div className="space-y-5">
       <PageHeader
         title="Assistant"
-        description="Ask about any case or the whole book. It can only read. Check a figure on the case before relying on it."
+        description="Ask about any case, the whole book or the personal loan policy. It can only read. Check a figure on the case before relying on it."
         actions={
           <Button variant="outline" size="sm" onClick={() => (setConversation(null), setMessages([]))}>
             New conversation
@@ -98,15 +123,7 @@ export function ChatScreen() {
               <li key={i} className={cn("rounded-lg border p-3 text-sm", m.role === "user" && "bg-accent")}>
                 <div className="text-xs font-semibold text-muted-foreground">{m.role === "user" ? "You" : "Assistant"}</div>
                 <p className="mt-1 whitespace-pre-wrap">{m.content}</p>
-                {m.citations.length ? (
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                    {m.citations.map((c) => (
-                      <Link key={c.id} href={casePath(c.id, c.case_ref)} className="font-semibold text-teal underline">
-                        {c.case_ref}
-                      </Link>
-                    ))}
-                  </div>
-                ) : null}
+                <Citations items={m.citations} />
               </li>
             ))}
           </ul>

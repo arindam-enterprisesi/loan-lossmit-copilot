@@ -44,13 +44,10 @@ describe("LoginForm", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
   });
 
-  it("fills the username from the demo user buttons, and never fills the password", () => {
+  it("lists no accounts and says nothing about where the password is set", () => {
     render(<LoginForm />);
-    fireEvent.click(screen.getByRole("button", { name: "Use the Second administrator username" }));
-    expect(screen.getByLabelText("Username or email")).toHaveValue("admin2");
-    expect(screen.getByLabelText("Password")).toHaveValue("");
-    fireEvent.click(screen.getByRole("button", { name: "Use the Administrator username" }));
-    expect(screen.getByLabelText("Username or email")).toHaveValue("admin");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Sign in"]);
+    expect(screen.queryByText(/demo user|DEMO_PASSWORD|\.env/i)).not.toBeInTheDocument();
   });
 
   it("sends the credentials to this app's own sign-in address, not the backend", async () => {
