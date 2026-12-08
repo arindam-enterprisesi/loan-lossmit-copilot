@@ -10,7 +10,7 @@ export const PB_NAV: { slug: string; label: string; icon: LucideIcon; perCase?: 
   { slug: "revised-terms", label: "Revised terms", icon: Repeat, perCase: true },
   { slug: "underwriting-copilot", label: "Underwriting copilot", icon: Bot, perCase: true },
   { slug: "messages", label: "Messages", icon: Mail, perCase: true },
-  { slug: "policy-lab", label: "Policy lab", icon: FlaskConical, soon: true },
+  { slug: "policy-lab", label: "Policy lab", icon: FlaskConical },
 ];
 
 export type CaseView = "all" | "documents" | "affordability" | "checks" | "revised-terms" | "underwriting-copilot" | "messages";
