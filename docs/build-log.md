@@ -658,3 +658,14 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   they stay within the age limits. Documents already uploaded to a database keep their old dates and will age out for
   applications submitted later.
 - **For Amogh:** `frontend/` is edited for the new actions.
+
+### 2026-12-08: policy lab (credit policy testing)
+
+- **Changed:** new tables (migration `0045`), `app/services/policy_lab`, `app/agents/policy_lab`,
+  `/lending/policy-lab` API, the Policy lab screens. See [policy-lab.md](policy-lab.md).
+- **Stand-in, history:** past applications, decisions and repayment results are generated
+  (`app/services/policy_lab/synthetic.py`, fixed seed). Replace by importing an anonymised CSV in the template's shape.
+  The generator sits in `backend/` because the API container cannot see `data/synthetic`.
+- **Stand-in, access:** the lab uses the underwriting review permission. Separate policy permissions are not added.
+- **Not done:** copilot chats are not saved; AI steps are tested with a scripted model only.
+- **For Amogh:** `frontend/` gained the Policy lab screens and a regenerated `api-types.ts`.

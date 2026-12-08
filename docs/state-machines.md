@@ -1,7 +1,7 @@
 # Lending Copilot state machines
 
 Everything in the product plan that moves between statuses, including the flows the plan relied on without spelling out every
-move. **Open** means not settled yet. Items 1-17 were built on 7 Dec 2026; 18 (policy lab) is not. Where a question was still open, the simplest answer was taken and is marked **As built**: change any of them. Section E lists the statuses that existed before.
+move. **Open** means not settled yet. Items 1-17 were built on 7 Dec 2026; 18 (policy lab) on 8 Dec. Where a question was still open, the simplest answer was taken and is marked **As built**: change any of them. Section E lists the statuses that existed before.
 
 ## A. Application and underwriting
 
@@ -181,10 +181,15 @@ loan is later reduced below them, all are counted again and the result shows "fo
 - **Moves:** edited in the versioned files in `backend/config`. An unconfirmed value makes its rules show `Cannot check`.
 - **As built (7 Dec):** Yes, the next time the file is opened or changes.
 
-### 18. Policy version (later, policy lab)
+### 18. Proposed policy change (policy lab)
 
-- **States:** draft → backtested → signed off → champion → reverted. A challenger runs in shadow.
-- **Open:** all of it, in the policy lab's own plan.
+- **States:** draft → submitted → accepted, not accepted or returned.
+- **Moves:** submit needs a backtest of exactly these values against today's policy, and its report. The reviewer must
+  differ from the author and the person who submitted, and writes a note. A revision is a new proposal linked to the old
+  one.
+- **Kept in:** `policy_proposals.state`; every move is an audit event.
+- **As built (8 Dec):** accepting does not change the policy. A person exports the files and applies them (see
+  [policy-lab.md](policy-lab.md)). `policy_versions` keeps each version seen. There is no revert or shadow run.
 
 ## E. Statuses that exist today
 

@@ -1,7 +1,8 @@
 # Lending Copilot product plan
 
 > **Build status, 7 Dec 2026.** Phases 1 to 6 are built; sections below were written as the plan.
-> **Not built:** the policy lab (phase 7, needs its own plan); `party_contacts` and `users.party_id` (a borrower's
+> **8 Dec:** the policy lab (phase 7) is built from its own plan; see [policy-lab.md](policy-lab.md).
+> **Not built:** `party_contacts` and `users.party_id` (a borrower's
 > username is their email); emails or texts to borrowers; public-portal hardening.
 > **Added later on 7 Dec:** document age limits, more comparisons, notes before `Proceed`, conditions marked met,
 > debts paid off, staff corrections, expiry of revised terms, withdrawal and one open application (see 4.2).
