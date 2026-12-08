@@ -649,3 +649,41 @@ class MatchStatus(StrEnum):
 class ChatRole(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
+
+
+class PolicyDatasetSource(StrEnum):
+    SYNTHETIC = "synthetic"
+    IMPORTED = "imported"
+
+
+class PolicyDatasetStatus(StrEnum):
+    READY = "ready"
+    BLOCKED = "blocked"  # too many rows left out to be backtested
+
+
+class PolicyProposalState(StrEnum):
+    DRAFT = "draft"
+    SUBMITTED = "submitted"
+    ACCEPTED = "accepted"
+    NOT_ACCEPTED = "not_accepted"
+    RETURNED = "returned"
+
+
+class PolicyProposalOrigin(StrEnum):
+    MANUAL = "manual"
+    ADVISOR = "advisor"
+    DOCUMENT = "document"
+    COPILOT = "copilot"
+
+
+class PolicyWorkStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class PolicyAiUse(StrEnum):
+    ADVISOR = "advisor"
+    REPORT = "report"
+    EXTRACTION = "extraction"

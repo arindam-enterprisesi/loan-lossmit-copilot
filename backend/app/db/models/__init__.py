@@ -63,6 +63,15 @@ from app.db.models.loans import (
     LoanSourceLink,
 )
 from app.db.models.parties import Party, PartyAddress, PartyIdentifier, Tenant
+from app.db.models.policy_lab import (
+    PolicyAiRun,
+    PolicyBacktest,
+    PolicyDataset,
+    PolicyDatasetRow,
+    PolicyDocument,
+    PolicyProposal,
+    PolicyVersion,
+)
 from app.db.models.reports import AgentRun, Finding, Report, ReviewCondition, SignOff
 from app.db.models.rules import LenderView, LenderViewCalculation, WaterfallResult
 from app.db.models.timing import TimingAction, TimingItem
@@ -128,8 +137,15 @@ __all__ = [
     "Party",
     "PartyAddress",
     "PartyIdentifier",
+    "PolicyAiRun",
+    "PolicyBacktest",
+    "PolicyDataset",
+    "PolicyDatasetRow",
+    "PolicyDocument",
     "PolicyEvaluation",
     "PolicyException",
+    "PolicyProposal",
+    "PolicyVersion",
     "RagChunk",
     "ReconciliationResult",
     "Report",

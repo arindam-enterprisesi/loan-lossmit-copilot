@@ -105,6 +105,14 @@ D1_TABLES = {
     "chat_tool_calls",
     # Review notes (migration 0043).
     "file_notes",
+    # Policy lab (migration 0045).
+    "policy_versions",
+    "policy_datasets",
+    "policy_dataset_rows",
+    "policy_backtests",
+    "policy_proposals",
+    "policy_documents",
+    "policy_ai_runs",
 }
 # Tables in the ``sap`` schema (the replicated SAP FS-CML data). Each SAP migration adds its group.
 SAP_TABLES: set[str] = {

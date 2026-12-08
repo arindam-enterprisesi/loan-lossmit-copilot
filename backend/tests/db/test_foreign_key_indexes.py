@@ -28,6 +28,7 @@ ACTOR_COLUMNS = {
     "released_by",
     "sent_by",
     "set_aside_by",
+    "submitted_by",
     "uploaded_by",
     "by",  # draft_actions: who reviewed or recorded a release
 }
