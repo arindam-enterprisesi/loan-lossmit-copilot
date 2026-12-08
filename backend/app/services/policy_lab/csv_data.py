@@ -21,18 +21,53 @@ from app.services.policy_lab.records import Record
 from app.services.policy_lab.settings import LabSettings, get_settings
 
 COLUMNS = (
-    "reference", "application_date", "amount", "term_months", "purpose", "date_of_birth",
-    "resident", "employment_type", "months_employed", "household_size", "gross_income",
-    "variable_income", "other_income", "net_income", "housing_cost", "living_costs",
-    "debt_payments", "unsecured_balance", "credit_score", "worst_days_past_due",
-    "politically_exposed", "rate_type", "identity_check", "fraud_check", "sanctions_check",
-    "employer_check", "existing_borrowing_check", "recorded_outcome", "booked", "booked_amount",
-    "booked_term_months", "months_on_book", "worst_days_past_due_12m", "loss_amount",
-)  # fmt: skip
+    "reference",
+    "application_date",
+    "amount",
+    "term_months",
+    "purpose",
+    "date_of_birth",
+    "resident",
+    "employment_type",
+    "months_employed",
+    "household_size",
+    "gross_income",
+    "variable_income",
+    "other_income",
+    "net_income",
+    "housing_cost",
+    "living_costs",
+    "debt_payments",
+    "unsecured_balance",
+    "credit_score",
+    "worst_days_past_due",
+    "politically_exposed",
+    "rate_type",
+    "identity_check",
+    "fraud_check",
+    "sanctions_check",
+    "employer_check",
+    "existing_borrowing_check",
+    "recorded_outcome",
+    "booked",
+    "booked_amount",
+    "booked_term_months",
+    "months_on_book",
+    "worst_days_past_due_12m",
+    "loss_amount",
+)
 REQUIRED = (
-    "reference", "application_date", "amount", "term_months", "date_of_birth", "employment_type",
-    "household_size", "gross_income", "net_income", "debt_payments",
-)  # fmt: skip
+    "reference",
+    "application_date",
+    "amount",
+    "term_months",
+    "date_of_birth",
+    "employment_type",
+    "household_size",
+    "gross_income",
+    "net_income",
+    "debt_payments",
+)
 PERSONAL = re.compile(
     r"name|surname|national|passport|nrn|tin$|id_number|address|email|phone|mobile|account|iban",
     re.I,
@@ -170,13 +205,10 @@ def _parse_row(
         values[column] = row.money(column) or Decimal(0)
     identity = row.word("identity_check", results)
     fraud = row.word("fraud_check", results)
-    repayment = {
-        "booked_amount": row.money("booked_amount"),
-        "booked_term_months": row.whole("booked_term_months", 1, 600),
-        "months_on_book": row.whole("months_on_book", 0, 1200),
-        "worst_days_past_due_12m": row.whole("worst_days_past_due_12m", 0, 10_000),
-        "loss_amount": row.money("loss_amount"),
-    }
+    booked_amount, loss = row.money("booked_amount"), row.money("loss_amount")
+    booked_term = row.whole("booked_term_months", 1, 600)
+    on_book = row.whole("months_on_book", 0, 1200)
+    worst_12m = row.whole("worst_days_past_due_12m", 0, 10_000)
     if score is None:
         warnings.append("no credit score: handled as a thin file")
     if not row.text("housing_cost"):
@@ -184,9 +216,16 @@ def _parse_row(
     if row.errors or applied is None:
         return None, reference, applied, row.errors, warnings
     inputs = Inputs(
-        reference_date=applied, amount=amount, purpose=purpose, date_of_birth=born,
-        gross_income=gross, net_income=net, credit_score=score, checks=checks, **values,
-    )  # fmt: skip
+        reference_date=applied,
+        amount=amount,
+        purpose=purpose,
+        date_of_birth=born,
+        gross_income=gross,
+        net_income=net,
+        credit_score=score,
+        checks=checks,
+        **values,
+    )
     record = Record(
         reference=reference,
         inputs=inputs,
@@ -194,12 +233,18 @@ def _parse_row(
         fraud_check=fraud,
         outcome=settings.data.outcome_words.get(outcome) if outcome else None,
         booked=booked,
-        **repayment,
+        booked_amount=booked_amount,
+        booked_term_months=booked_term,
+        months_on_book=on_book,
+        worst_days_past_due_12m=worst_12m,
+        loss_amount=loss,
     )
     return record, reference, applied, [], warnings
 
 
-def read_csv(content: bytes, pack: PolicyPack, settings: LabSettings | None = None) -> dict[str, Any]:  # fmt: skip
+def read_csv(
+    content: bytes, pack: PolicyPack, settings: LabSettings | None = None
+) -> dict[str, Any]:
     """The rows and a quality report. Raises ``FileRefused`` when the file cannot be used at all."""
     settings = settings or get_settings()
     if len(content) > settings.data.max_bytes:
@@ -261,9 +306,8 @@ def read_csv(content: bytes, pack: PolicyPack, settings: LabSettings | None = No
     excluded_share = (Decimal(excluded) / len(rows)).quantize(Decimal("0.0001"))
     blocked = excluded_share > settings.data.max_excluded_share or not records
     mature = [
-        r for r in records
-        if r.booked and (r.months_on_book or 0) >= settings.risk.window_months
-    ]  # fmt: skip
+        r for r in records if r.booked and (r.months_on_book or 0) >= settings.risk.window_months
+    ]
     dates = [r.inputs.reference_date for r in records]
     quality = {
         "rows": len(rows),
@@ -280,9 +324,8 @@ def read_csv(content: bytes, pack: PolicyPack, settings: LabSettings | None = No
         "loans": sum(1 for r in records if r.booked),
         "loans_with_history": len(mature),
         "bad_loans": sum(
-            1 for r in mature
-            if (r.worst_days_past_due_12m or 0) >= settings.risk.bad_days_past_due
-        ),  # fmt: skip
+            1 for r in mature if (r.worst_days_past_due_12m or 0) >= settings.risk.bad_days_past_due
+        ),
         "issues": sorted(issues, key=lambda i: i["level"] != "error")[: settings.data.issues_kept],
         "issue_count": len(issues),
     }

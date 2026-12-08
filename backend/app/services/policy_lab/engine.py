@@ -19,8 +19,12 @@ from app.services.policy_lab.records import Record
 from app.services.policy_lab.settings import LabSettings, get_settings
 
 CANNOT, OUTSIDE, EXCEPTION, REVIEW, CLEAR = (
-    "cannot_check", "outside", "exception", "review", "clear",
-)  # fmt: skip
+    "cannot_check",
+    "outside",
+    "exception",
+    "review",
+    "clear",
+)
 GROUPS = (CLEAR, REVIEW, EXCEPTION, OUTSIDE, CANNOT)
 WITHIN_GROUPS = frozenset({CLEAR, REVIEW})
 GROUP_LABELS = {
@@ -125,8 +129,27 @@ def run_policy(pack: PolicyPack, records: Sequence[Record]) -> list[Row]:
     return [assess(pack, record) for record in records]
 
 
+def shown(value: str | None, unit: str) -> str:
+    """A figure as screens and reports print it. The browser does no arithmetic of its own."""
+    if value is None:
+        return "Not enough evidence"
+    number = Decimal(value)
+    if unit == "ratio":
+        return f"{(number * 100).quantize(CENT, rounding=ROUND_HALF_UP)}%"
+    if unit == "bbd":
+        return f"BBD {number:,.2f}"
+    if unit == "multiple":
+        return f"{number} times"
+    if unit == "percent":
+        return f"{number}%"
+    if unit in ("count", "score"):
+        return f"{int(number):,}"
+    return f"{number} {unit}"
+
+
 def metric(value: Decimal | int | None, working: str, unit: str = "count") -> dict[str, Any]:
-    return {"value": None if value is None else str(value), "working": working, "unit": unit}
+    text = None if value is None else str(value)
+    return {"value": text, "working": working, "unit": unit, "shown": shown(text, unit)}
 
 
 def share(part: int, whole: int, what: str) -> dict[str, Any]:
@@ -143,7 +166,9 @@ def median(values: list[Decimal], unit: str, what: str) -> dict[str, Any]:
     middle = len(values) // 2
     value = values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
     places = FOUR if unit == "ratio" else CENT
-    return metric(value.quantize(places, rounding=ROUND_HALF_UP), f"middle of {len(values):,} {what}", unit)  # fmt: skip
+    return metric(
+        value.quantize(places, rounding=ROUND_HALF_UP), f"middle of {len(values):,} {what}", unit
+    )
 
 
 def interval(bad: int, n: int, z: Decimal) -> tuple[Decimal, Decimal]:
@@ -186,9 +211,10 @@ class Evidence:
         risk = settings.risk
         self.mature: dict[int, bool] = {}  # index -> went bad, for loans with enough history
         self.outside_loans = frozenset(
-            i for i, (rec, row) in enumerate(zip(records, rows, strict=True))
+            i
+            for i, (rec, row) in enumerate(zip(records, rows, strict=True))
             if rec.booked and not row.within
-        )  # fmt: skip
+        )
         by_band: dict[tuple[Any, ...], list[bool]] = {}
         by_reason: dict[tuple[str, ...], list[bool]] = {}
         keys = []
@@ -224,14 +250,18 @@ def risk_figures(
     observed = [evidence.mature[i] for i in book if i in evidence.mature]
     bad = sum(observed)
     result: dict[str, Any] = {
-        "observed_bad_rate": share(bad, len(observed), f"past loans with {risk.window_months} months of history"),  # fmt: skip
+        "observed_bad_rate": share(
+            bad, len(observed), f"past loans with {risk.window_months} months of history"
+        ),
         "observed_interval": None,
     }
     if len(observed) >= risk.min_sample:
         low, high = interval(bad, len(observed), risk.interval_z)
         result["observed_interval"] = [str(low), str(high)]
     else:
-        result["observed_bad_rate"] = metric(None, f"Not enough evidence: {len(observed)} loans", "ratio")  # fmt: skip
+        result["observed_bad_rate"] = metric(
+            None, f"Not enough evidence: {len(observed)} loans", "ratio"
+        )
 
     known = [evidence.estimates[i] for i in book]
     values = [v for v in known if v is not None]
@@ -300,13 +330,25 @@ def guards(
         return None if measure["value"] is None else Decimal(measure["value"])
 
     limits = (
-        ("G-EXCEPTIONS", "Loans made outside limits", "exceptions",
-         champion.value("portfolio_exception_share_max", on)),
-        ("G-ONE-REASON", "One reason for loans outside limits", "single_reason",
-         settings.guards.single_reason_share_max),
-        ("G-HIGH-RATIO", "Above today's debt service ratio line", "high_debt_ratio",
-         champion.value("portfolio_high_dsr_share_max", on)),
-    )  # fmt: skip
+        (
+            "G-EXCEPTIONS",
+            "Loans made outside limits",
+            "exceptions",
+            champion.value("portfolio_exception_share_max", on),
+        ),
+        (
+            "G-ONE-REASON",
+            "One reason for loans outside limits",
+            "single_reason",
+            settings.guards.single_reason_share_max,
+        ),
+        (
+            "G-HIGH-RATIO",
+            "Above today's debt service ratio line",
+            "high_debt_ratio",
+            champion.value("portfolio_high_dsr_share_max", on),
+        ),
+    )
     for guard_id, title, key, limit in limits:
         now, before = value(measures[key]), value(champion_measures[key])
         if now is None or limit is None:
@@ -317,10 +359,20 @@ def guards(
         else:
             state = "broken"
         found.append(
-            {"id": guard_id, "title": title, "state": state, "value": measures[key]["value"],
-             "today": champion_measures[key]["value"], "limit": str(limit),
-             "working": measures[key]["working"]}
-        )  # fmt: skip
+            {
+                "id": guard_id,
+                "title": title,
+                "state": state,
+                "value": measures[key]["value"],
+                "today": champion_measures[key]["value"],
+                "limit": str(limit),
+                "working": measures[key]["working"],
+            }
+        )
+        found[-1]["shown"] = (
+            f"{measures[key]['shown']} (today {champion_measures[key]['shown']}, "
+            f"limit {shown(None if limit is None else str(limit), 'ratio')})"
+        )
 
     lowered = [
         key.replace("_", " ")
@@ -328,10 +380,17 @@ def guards(
         if (pack.value(key, on) or ZERO) < (champion.value(key, on) or ZERO)
     ]
     found.append(
-        {"id": "G-MONEY-LEFT", "title": "Money-left minimum",
-         "state": "broken" if lowered else "within", "value": None, "today": None, "limit": None,
-         "working": f"lowered: {', '.join(lowered)}" if lowered else "not lowered"}
-    )  # fmt: skip
+        {
+            "id": "G-MONEY-LEFT",
+            "title": "Money-left minimum",
+            "state": "broken" if lowered else "within",
+            "value": None,
+            "today": None,
+            "limit": None,
+            "working": f"lowered: {', '.join(lowered)}" if lowered else "not lowered",
+            "shown": f"lowered: {', '.join(lowered)}" if lowered else "not lowered",
+        }
+    )
 
     now = value(risk["estimated_bad_rate"])
     before = value(champion_risk["estimated_bad_rate"])
@@ -340,11 +399,18 @@ def guards(
     else:
         state = "within" if now <= before + settings.guards.bad_rate_tolerance else "broken"
     found.append(
-        {"id": "G-BAD-RATE", "title": "Estimated bad rate not above today's", "state": state,
-         "value": risk["estimated_bad_rate"]["value"],
-         "today": champion_risk["estimated_bad_rate"]["value"], "limit": None,
-         "working": risk["estimated_bad_rate"]["working"]}
-    )  # fmt: skip
+        {
+            "id": "G-BAD-RATE",
+            "title": "Estimated bad rate not above today's",
+            "state": state,
+            "value": risk["estimated_bad_rate"]["value"],
+            "today": champion_risk["estimated_bad_rate"]["value"],
+            "limit": None,
+            "working": risk["estimated_bad_rate"]["working"],
+            "shown": f"{risk['estimated_bad_rate']['shown']} "
+            f"(today {champion_risk['estimated_bad_rate']['shown']})",
+        }
+    )
     return found
 
 
@@ -372,9 +438,7 @@ def _segments(
     counts: dict[str, dict[str, list[int]]] = {}
     for record, row in zip(records, rows, strict=True):
         i = record.inputs
-        age = (
-            pl.age_on(i.date_of_birth, i.reference_date) if i.date_of_birth is not None else None
-        )
+        age = pl.age_on(i.date_of_birth, i.reference_date) if i.date_of_birth is not None else None
         labels = {
             "Age": None if age is None else _age_band(age, settings.bands.age),
             "Employment": (i.employment_type or "not known").replace("_", " "),
@@ -397,7 +461,9 @@ def _segments(
     }
 
 
-def summarise(records: Sequence[Record], rows: Sequence[Row], settings: LabSettings) -> dict[str, Any]:  # fmt: skip
+def summarise(
+    records: Sequence[Record], rows: Sequence[Row], settings: LabSettings
+) -> dict[str, Any]:
     total = len(rows)
     groups = Counter(row.group for row in rows)
     within = [(rec, row) for rec, row in zip(records, rows, strict=True) if row.within]
@@ -428,12 +494,18 @@ def summarise(records: Sequence[Record], rows: Sequence[Row], settings: LabSetti
         "outside_rate": share(groups.get(OUTSIDE, 0), total, "applications"),
         "cannot_check_rate": share(groups.get(CANNOT, 0), total, "applications"),
         "second_review_count": metric(
-            sum(1 for _, row in within if row.second_review), "within limits and above the credit officer's level"  # fmt: skip
+            sum(1 for _, row in within if row.second_review),
+            "within limits and above the credit officer's level",
         ),
         "lending_volume": metric(
-            volume, f"requested amounts of {len(within):,} applications within limits; not a forecast of bookings", "bbd"  # fmt: skip
+            volume,
+            f"requested amounts of {len(within):,} applications within limits; "
+            "not a forecast of bookings",
+            "bbd",
         ),
-        "unsecured_exposure": metric(exposure, f"after the loan, over {len(within):,} applications within limits", "bbd"),  # fmt: skip
+        "unsecured_exposure": metric(
+            exposure, f"after the loan, over {len(within):,} applications within limits", "bbd"
+        ),
         "median_debt_ratio": median(ratios, "ratio", "applications within limits"),
         "median_money_left": median(left, "bbd", "applications within limits"),
         "median_unsecured_multiple": median(multiples, "multiple", "applications within limits"),

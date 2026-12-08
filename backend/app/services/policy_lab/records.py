@@ -10,10 +10,19 @@ from typing import Any
 from app.services.personal_loan import Inputs
 
 _DECIMALS = (
-    "amount", "gross_income", "variable_income", "other_income", "net_income", "housing_cost",
-    "living_costs", "debt_payments", "unsecured_balance", "settled_payments", "settled_balance",
+    "amount",
+    "gross_income",
+    "variable_income",
+    "other_income",
+    "net_income",
+    "housing_cost",
+    "living_costs",
+    "debt_payments",
+    "unsecured_balance",
+    "settled_payments",
+    "settled_balance",
     "settled_unsecured",
-)  # fmt: skip
+)
 _DATES = ("reference_date", "date_of_birth", "id_expires_on")
 
 

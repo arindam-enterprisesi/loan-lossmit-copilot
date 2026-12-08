@@ -57,7 +57,9 @@ def _single_steps(comparison: Comparison, on: date) -> Iterable[tuple[str, str, 
             yield "tighten", key, Change(parameter.id, today - move)
 
 
-def _try(comparison: Comparison, on: date, changes: tuple[Change, ...], keys: set[str]) -> _Tried | None:  # fmt: skip
+def _try(
+    comparison: Comparison, on: date, changes: tuple[Change, ...], keys: set[str]
+) -> _Tried | None:
     try:
         pack = variants.apply_changes(comparison.champion, changes, on, comparison.settings)
     except variants.ChangeError:
@@ -80,7 +82,9 @@ def signature(changes: Iterable[Change]) -> str:
     return "|".join(sorted(f"{c.parameter_id}={c.value.normalize():f}" for c in changes))
 
 
-def search(comparison: Comparison, on: date, not_accepted: set[str] | None = None) -> dict[str, Any]:  # fmt: skip
+def search(
+    comparison: Comparison, on: date, not_accepted: set[str] | None = None
+) -> dict[str, Any]:
     settings = comparison.settings
     loosened: list[_Tried] = []
     tightened: list[_Tried] = []
@@ -90,7 +94,9 @@ def search(comparison: Comparison, on: date, not_accepted: set[str] | None = Non
             (loosened if direction == "loosen" else tightened).append(item)
 
     pairs: list[_Tried] = []
-    up = _best(sorted((t for t in loosened if t.net > 0), key=lambda t: -t.net), settings.search_pairs)  # fmt: skip
+    up = _best(
+        sorted((t for t in loosened if t.net > 0), key=lambda t: -t.net), settings.search_pairs
+    )
     down = _best(sorted(tightened, key=lambda t: (t.bad_rate, -t.net)), settings.search_pairs)
     for first in up:
         for second in down:
@@ -119,7 +125,9 @@ def search(comparison: Comparison, on: date, not_accepted: set[str] | None = Non
             "no_longer_within": item.result["movement"]["no_longer_within"],
             "repriced": item.result["movement"]["repriced"],
             "within_rate": item.result["within_rate"]["value"],
+            "within_rate_shown": item.result["within_rate"]["shown"],
             "estimated_bad_rate": item.result["risk"]["estimated_bad_rate"]["value"],
+            "estimated_bad_rate_shown": item.result["risk"]["estimated_bad_rate"]["shown"],
             "guards": [
                 {"id": g["id"], "title": g["title"], "state": g["state"]}
                 for g in item.result["guards"]
@@ -133,6 +141,8 @@ def search(comparison: Comparison, on: date, not_accepted: set[str] | None = Non
         "candidates": [view(n, t) for n, t in enumerate([*passing, *failing], start=1)],
         "today": {
             "within_rate": comparison.champion_summary()["within_rate"]["value"],
+            "within_rate_shown": comparison.champion_summary()["within_rate"]["shown"],
             "estimated_bad_rate": comparison.risk["estimated_bad_rate"]["value"],
+            "estimated_bad_rate_shown": comparison.risk["estimated_bad_rate"]["shown"],
         },
     }

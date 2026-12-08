@@ -29,6 +29,7 @@ from app.api.routers import (
     lending,
     lm_pipeline,
     lm_recommendation,
+    policy_lab,
     underwriting,
 )
 from app.db.tenant import log_rls_status
@@ -82,6 +83,7 @@ app.include_router(borrower.public, prefix=API_PREFIX)
 app.include_router(borrower.router, prefix=API_PREFIX)
 app.include_router(lending.router, prefix=API_PREFIX)
 app.include_router(chat.router, prefix=API_PREFIX)
+app.include_router(policy_lab.router, prefix=API_PREFIX)
 app.include_router(cases.router, prefix=API_PREFIX)
 app.include_router(documents.router, prefix=API_PREFIX)
 app.include_router(jobs.router, prefix=API_PREFIX)

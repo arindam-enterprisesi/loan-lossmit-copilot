@@ -73,7 +73,7 @@ class PolicyDatasetRow(Base):
     reference: Mapped[str] = mapped_column(sa.String(64))
     application_date: Mapped[date | None] = mapped_column(sa.Date)
     data: Mapped[dict[str, Any]] = mapped_column(JSONB)  # inputs and what happened
-    issues: Mapped[list[str]] = mapped_column(JSONB)
+    issues: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
     excluded: Mapped[bool] = mapped_column(sa.Boolean)
     tenant_id: Mapped[uuid.UUID | None] = _tenant()
     created_at: Mapped[datetime] = created_at_column()
@@ -89,7 +89,7 @@ class PolicyBacktest(Base):
     champion_hash: Mapped[str] = mapped_column(sa.String(64))
     scenarios: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     summary: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    groups: Mapped[dict[str, list[str]]] = mapped_column(JSONB)  # row id -> group per policy
+    groups: Mapped[dict[str, Any]] = mapped_column(JSONB)  # each row's group under each policy
     created_by: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"))
     tenant_id: Mapped[uuid.UUID | None] = _tenant()
     created_at: Mapped[datetime] = created_at_column()
@@ -106,9 +106,7 @@ class PolicyProposal(Base):
     )
     title: Mapped[str] = mapped_column(sa.String(200))
     state: Mapped[PolicyProposalState] = mapped_column(enum_type(PolicyProposalState, "state"))
-    origin: Mapped[PolicyProposalOrigin] = mapped_column(
-        enum_type(PolicyProposalOrigin, "origin")
-    )
+    origin: Mapped[PolicyProposalOrigin] = mapped_column(enum_type(PolicyProposalOrigin, "origin"))
     changes: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
     base_hash: Mapped[str] = mapped_column(sa.String(64))
     rationale: Mapped[str] = mapped_column(sa.Text)
@@ -136,8 +134,8 @@ class PolicyDocument(Base):
     file_name: Mapped[str] = mapped_column(sa.String(200))
     sha256: Mapped[str] = mapped_column(sa.String(64))
     status: Mapped[PolicyWorkStatus] = mapped_column(enum_type(PolicyWorkStatus, "status"))
-    lines: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
-    rules: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)  # reviews are appended to each
+    lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    rules: Mapped[dict[str, Any]] = mapped_column(JSONB)  # reviews are appended to each rule
     error: Mapped[str | None] = mapped_column(sa.Text)
     uploaded_by: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"))
     tenant_id: Mapped[uuid.UUID | None] = _tenant()

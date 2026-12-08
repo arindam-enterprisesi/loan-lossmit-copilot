@@ -67,7 +67,9 @@ def _near(comparison: Comparison, index: int, rule: str) -> bool:
     over = 1 + settings.share
     if rule == "R-DSR":
         line = value("dsr_exception_above")
-        return line is not None and row.debt_ratio is not None and line < row.debt_ratio <= line * over  # fmt: skip
+        return (
+            line is not None and row.debt_ratio is not None and line < row.debt_ratio <= line * over
+        )
     if rule == "R-EXPOSURE":
         multiple = value("unsecured_net_multiple")
         if multiple is None or row.exposure is None or not row.net_income:
@@ -75,10 +77,18 @@ def _near(comparison: Comparison, index: int, rule: str) -> bool:
         return row.exposure <= row.net_income * multiple * over
     if rule == "R-RESIDUAL":
         minimum = value("residual_income_min")
-        return minimum is not None and row.money_left is not None and row.money_left >= minimum * (1 - settings.share)  # fmt: skip
+        return (
+            minimum is not None
+            and row.money_left is not None
+            and row.money_left >= minimum * (1 - settings.share)
+        )
     if rule == "R-SCORE":
         floor = value("score_elevated_from")
-        return floor is not None and i.credit_score is not None and i.credit_score >= floor - settings.score_points  # fmt: skip
+        return (
+            floor is not None
+            and i.credit_score is not None
+            and i.credit_score >= floor - settings.score_points
+        )
     if rule == "R-AMOUNT-MAX":
         limit = value("amount_max")
         return limit is not None and i.amount is not None and i.amount <= limit * over
@@ -92,9 +102,7 @@ class _Findings:
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = []
 
-    def add(
-        self, kind: str, text: str, count: int, whole: int, rules: Sequence[str] = ()
-    ) -> None:
+    def add(self, kind: str, text: str, count: int, whole: int, rules: Sequence[str] = ()) -> None:
         self.items.append(
             {
                 "id": f"F-{len(self.items) + 1:02d}",
@@ -115,18 +123,25 @@ def consistency(comparison: Comparison, on: date) -> list[dict[str, Any]]:
     for key in settings.unused:
         if (p := champion.parameter(key, on)) is not None:
             notes.append(
-                {"kind": "unused", "parameter_ids": [p.id],
-                 "text": f"{p.id} ({key.replace('_', ' ')}) is in the policy but no check reads it."}
-            )  # fmt: skip
+                {
+                    "kind": "unused",
+                    "parameter_ids": [p.id],
+                    "text": f"{p.id} ({key.replace('_', ' ')}) is in the policy but no check "
+                    "reads it.",
+                }
+            )
     for key, text in (
         ("dsr_target_max", "only moves files between 'No exceptions found' and 'For review'"),
         ("officer_exposure_max", "only changes which files need a second person"),
     ):
         if (p := champion.parameter(key, on)) is not None:
             notes.append(
-                {"kind": "no_limit_effect", "parameter_ids": [p.id],
-                 "text": f"{p.id} ({key.replace('_', ' ')}) {text}."}
-            )  # fmt: skip
+                {
+                    "kind": "no_limit_effect",
+                    "parameter_ids": [p.id],
+                    "text": f"{p.id} ({key.replace('_', ' ')}) {text}.",
+                }
+            )
     notes += [
         {"kind": "order", "parameter_ids": [], "text": problem}
         for problem in variants.order_problems(champion, on)
@@ -142,11 +157,23 @@ def analyse(comparison: Comparison, on: date) -> dict[str, Any]:
 
     reasons = Counter(r for i in blocked for r in rows[i].reasons)
     for rule, count in reasons.most_common(6):
-        found.add("reason", f"{title(rule)} ({rule}) keeps {count:,} applications out of limits.", count, total, [rule])  # fmt: skip
+        found.add(
+            "reason",
+            f"{title(rule)} ({rule}) keeps {count:,} applications out of limits.",
+            count,
+            total,
+            [rule],
+        )
 
     only = Counter(rows[i].reasons[0] for i in blocked if len(rows[i].reasons) == 1)
     for rule, count in only.most_common(5):
-        found.add("only_reason", f"{count:,} applications are out of limits only because of {title(rule)} ({rule}).", count, total, [rule])  # fmt: skip
+        found.add(
+            "only_reason",
+            f"{count:,} applications are out of limits only because of {title(rule)} ({rule}).",
+            count,
+            total,
+            [rule],
+        )
 
     near = Counter(
         rows[i].reasons[0]
@@ -154,26 +181,57 @@ def analyse(comparison: Comparison, on: date) -> dict[str, Any]:
         if len(rows[i].reasons) == 1 and _near(comparison, i, rows[i].reasons[0])
     )
     for rule, count in near.most_common(4):
-        found.add("near_miss", f"{count:,} of those blocked only by {title(rule)} ({rule}) missed the limit by a little.", count, only[rule], [rule])  # fmt: skip
+        found.add(
+            "near_miss",
+            f"{count:,} of those blocked only by {title(rule)} ({rule}) missed the limit "
+            "by a little.",
+            count,
+            only[rule],
+            [rule],
+        )
 
-    pairs = Counter(
-        pair for i in blocked for pair in combinations(sorted(set(rows[i].reasons)), 2)
-    )
+    pairs = Counter(pair for i in blocked for pair in combinations(sorted(set(rows[i].reasons)), 2))
     for (first, second), count in pairs.most_common(3):
-        found.add("together", f"{title(first)} ({first}) and {title(second)} ({second}) stop the same {count:,} applications.", count, len(blocked), [first, second])  # fmt: skip
+        found.add(
+            "together",
+            f"{title(first)} ({first}) and {title(second)} ({second}) stop the same "
+            f"{count:,} applications.",
+            count,
+            len(blocked),
+            [first, second],
+        )
 
     for outcome, words in (("do_not_proceed", "Do not proceed"), ("refer", "Refer")):
         chosen = [i for i, r in enumerate(records) if r.outcome == outcome]
         counts = Counter(r for i in chosen for r in rows[i].reasons)
         for rule, count in counts.most_common(2):
-            found.add("past_decision", f"Among the {len(chosen):,} files where a person recorded {words}, {count:,} break {title(rule)} ({rule}).", count, len(chosen), [rule])  # fmt: skip
+            found.add(
+                "past_decision",
+                f"Among the {len(chosen):,} files where a person recorded {words}, "
+                f"{count:,} break {title(rule)} ({rule}).",
+                count,
+                len(chosen),
+                [rule],
+            )
         within = sum(1 for i in chosen if rows[i].within)
         if within:
-            found.add("judgment", f"A person recorded {words} on {within:,} applications that today's rules show as within limits.", within, len(chosen))  # fmt: skip
+            found.add(
+                "judgment",
+                f"A person recorded {words} on {within:,} applications that today's rules "
+                "show as within limits.",
+                within,
+                len(chosen),
+            )
 
     lent_outside = len(comparison.evidence.outside_loans)
     if lent_outside:
-        found.add("lent_outside", f"{lent_outside:,} past loans were made although today's rules show them out of limits.", lent_outside, sum(1 for r in records if r.booked))  # fmt: skip
+        found.add(
+            "lent_outside",
+            f"{lent_outside:,} past loans were made although today's rules show them out "
+            "of limits.",
+            lent_outside,
+            sum(1 for r in records if r.booked),
+        )
 
     affordability = {"R-DSR", "R-RESIDUAL"}
     longer = tried = 0
@@ -185,12 +243,17 @@ def analyse(comparison: Comparison, on: date) -> dict[str, Any]:
         if i_inputs.term_months is None or i_inputs.term_months >= longest:
             continue
         tried += 1
-        stretched = replace(
-            records[i], inputs=replace(i_inputs, term_months=int(longest))
-        )
+        stretched = replace(records[i], inputs=replace(i_inputs, term_months=int(longest)))
         longer += engine.assess(comparison.champion, stretched).within
     if longer:
-        found.add("longer_term", f"{longer:,} applications stopped only on affordability would be within limits over the longest term. They would pay more interest.", longer, tried, ["R-DSR", "R-RESIDUAL"])  # fmt: skip
+        found.add(
+            "longer_term",
+            f"{longer:,} applications stopped only on affordability would be within limits "
+            "over the longest term. They would pay more interest.",
+            longer,
+            tried,
+            ["R-DSR", "R-RESIDUAL"],
+        )
 
     return {
         "findings": found.items,

@@ -406,6 +406,45 @@ ENDPOINTS: tuple[Endpoint, ...] = (
     ep("POST", "/api/v1/chat/messages", special=CHAT),
     ep("GET", "/api/v1/chat/conversations", special=CHAT),
     ep("GET", "/api/v1/chat/conversations/{conversation_id}", special=CHAT),
+    # The policy lab has no case. Its journey and access rules are in test_policy_lab_api.
+    *(
+        ep(
+            method,
+            f"/api/v1/lending/policy-lab{path}",
+            roles=ONLY_UW,
+            special="the policy lab: no case",
+        )
+        for method, path in (
+            ("GET", "/policy"),
+            ("GET", "/datasets"),
+            ("GET", "/datasets/template"),
+            ("POST", "/datasets"),
+            ("POST", "/datasets/synthetic"),
+            ("GET", "/datasets/{dataset_id}"),
+            ("GET", "/datasets/{dataset_id}/analysis"),
+            ("POST", "/datasets/{dataset_id}/suggestions"),
+            ("GET", "/suggestions/{run_id}"),
+            ("POST", "/backtests"),
+            ("GET", "/backtests"),
+            ("GET", "/backtests/{backtest_id}"),
+            ("GET", "/backtests/{backtest_id}/applications"),
+            ("GET", "/backtests/{backtest_id}/applications/{row_id}"),
+            ("GET", "/proposals"),
+            ("POST", "/proposals"),
+            ("GET", "/proposals/{proposal_id}"),
+            ("PUT", "/proposals/{proposal_id}"),
+            ("POST", "/proposals/{proposal_id}/report"),
+            ("POST", "/proposals/{proposal_id}/submit"),
+            ("POST", "/proposals/{proposal_id}/review"),
+            ("GET", "/proposals/{proposal_id}/export"),
+            ("GET", "/documents"),
+            ("POST", "/documents"),
+            ("GET", "/documents/{document_id}"),
+            ("POST", "/documents/{document_id}/rules/{rule_id}/review"),
+            ("POST", "/documents/{document_id}/challenger"),
+            ("POST", "/chat"),
+        )
+    ),
 )
 BY_KEY = {e.key: e for e in ENDPOINTS}
 CASE_ENDPOINTS = [e for e in ENDPOINTS if e.is_case and not e.special]

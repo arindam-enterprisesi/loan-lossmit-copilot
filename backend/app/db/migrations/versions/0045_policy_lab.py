@@ -25,13 +25,13 @@ def _choice(name: str, *values: str) -> sa.Enum:
     return sa.Enum(*values, name=name, native_enum=False, create_constraint=True, length=32)
 
 
-def _column(name: str, kind: Any, nullable: bool = False, **more: Any) -> sa.Column:
+def _column(name: str, kind: Any, nullable: bool = False, **more: Any) -> sa.Column[Any]:
     return sa.Column(name, kind, nullable=nullable, **more)
 
 
 def _table(
     table: str,
-    columns: list[sa.Column],
+    columns: list[sa.Column[Any]],
     refs: tuple[tuple[str, str, str | None], ...] = (),
     indexes: tuple[str, ...] = (),
 ) -> None:
@@ -118,7 +118,9 @@ def upgrade() -> None:
     _table(
         "policy_proposals",
         [
-            _column("number", sa.Integer(), server_default=sa.text("nextval('policy_proposal_seq')")),
+            _column(
+                "number", sa.Integer(), server_default=sa.text("nextval('policy_proposal_seq')")
+            ),
             _column("title", sa.String(200)),
             _column(
                 "state",

@@ -13,6 +13,7 @@ from typing import Any, ClassVar, cast
 from arq.connections import RedisSettings
 
 from app.agents.jobs import Kind, run_agents_job, run_draft_job, run_pipeline_job_lm
+from app.agents.policy_lab.jobs import run_policy_lab_job
 from app.db.session import get_sessionmaker
 from app.llm.tracing import configure_tracing
 from app.rag import meaning
@@ -163,6 +164,15 @@ async def run_lm_draft(
     )
 
 
+async def run_policy_lab(ctx: dict[str, Any], run_id: str) -> None:
+    """Policy lab work: candidate search and advice, report narrative, policy document reading."""
+    await run_policy_lab_job(
+        ctx.get("session_factory") or get_sessionmaker(),
+        uuid.UUID(run_id),
+        gateway=ctx.get("gateway"),
+    )
+
+
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [
         ping,
@@ -175,6 +185,7 @@ class WorkerSettings:
         run_agents,
         run_lm_pipeline,
         run_lm_draft,
+        run_policy_lab,
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

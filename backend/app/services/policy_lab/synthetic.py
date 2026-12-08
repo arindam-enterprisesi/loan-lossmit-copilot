@@ -111,13 +111,23 @@ def _build(
 
     household = rng.choice((1, 1, 2, 2, 3, 4))
     inputs = pl.Inputs(
-        reference_date=applied, amount=amount, term_months=term, purpose=purpose,
-        date_of_birth=_date_of_birth(rng, applied, age), resident=resident,
-        employment_type=employment, months_employed=months_employed, household_size=household,
-        gross_income=gross, net_income=_money(float(gross) * rng.uniform(0.76, 0.84)),
-        housing_cost=Decimal(0), debt_payments=Decimal(0), credit_score=score,
-        worst_days_past_due=worst_days, politically_exposed=pep,
-    )  # fmt: skip
+        reference_date=applied,
+        amount=amount,
+        term_months=term,
+        purpose=purpose,
+        date_of_birth=_date_of_birth(rng, applied, age),
+        resident=resident,
+        employment_type=employment,
+        months_employed=months_employed,
+        household_size=household,
+        gross_income=gross,
+        net_income=_money(float(gross) * rng.uniform(0.76, 0.84)),
+        housing_cost=Decimal(0),
+        debt_payments=Decimal(0),
+        credit_score=score,
+        worst_days_past_due=worst_days,
+        politically_exposed=pep,
+    )
 
     # Ask the engine for the instalment, then set debts and costs to land on the target.
     for _ in range(12):
@@ -134,9 +144,7 @@ def _build(
             inputs = replace(inputs, amount=_money(float(inputs.amount or 0) * 0.75))
         else:
             higher = _money(float(inputs.gross_income or 0) * 1.15)
-            inputs = replace(
-                inputs, gross_income=higher, net_income=_money(float(higher) * 0.8)
-            )  # fmt: skip
+            inputs = replace(inputs, gross_income=higher, net_income=_money(float(higher) * 0.8))
     balance = _money(multiple * float(inputs.net_income or 0) - float(inputs.amount or 0))
     inputs = replace(
         inputs,
@@ -170,9 +178,7 @@ def _bad_probability(inputs: pl.Inputs, category: str) -> float:
     return chance
 
 
-def _cells(
-    inputs: pl.Inputs, checks: dict[str, str]
-) -> dict[str, Any]:  # fmt: skip
+def _cells(inputs: pl.Inputs, checks: dict[str, str]) -> dict[str, Any]:
     def yes(value: bool | None) -> str:
         return "" if value is None else ("yes" if value else "no")
 
@@ -215,8 +221,14 @@ def generate(
         if lend_outside.get(category, 0) > 0:
             lend_outside[category] -= 1
             booked = True
-        elif category in ("clean", "ratio_for_review", "score_elevated", "enhanced",
-                          "thin_file", "arrears"):  # fmt: skip
+        elif category in (
+            "clean",
+            "ratio_for_review",
+            "score_elevated",
+            "enhanced",
+            "thin_file",
+            "arrears",
+        ):
             booked = rng.random() < LENT_WITHIN
         if booked:
             outcome = "proceed"

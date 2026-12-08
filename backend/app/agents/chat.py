@@ -109,6 +109,9 @@ class Answer:
     calls: list[tuple[str, dict[str, Any], dict[str, Any]]] = field(default_factory=list)
 
 
+Cite = Callable[[AsyncSession, Answer], Awaitable[list[dict[str, Any]]]]
+
+
 # --- look-ups (read only) ------------------------------------------------------------------------
 
 
@@ -335,7 +338,7 @@ async def _loan_policy(session: AsyncSession, args: NoArguments) -> dict[str, An
     return {"rules": [{"id": key, **entry} for key, entry in entries.items()]}
 
 
-def _cited(text: str) -> list[str]:
+def cited(text: str) -> list[str]:
     """The rule IDs written in square brackets."""
     return list(
         dict.fromkeys(ref.strip() for group in _BRACKETED.findall(text) for ref in group.split(","))
@@ -365,10 +368,15 @@ TOOLS: dict[str, tuple[str, type[BaseModel], Runner]] = {
 }
 
 
-async def _run_tool(session: AsyncSession, call: ToolCall) -> tuple[dict[str, Any], bool]:
-    if call.name not in TOOLS:
+Tools = dict[str, tuple[str, type[BaseModel], Runner]]
+
+
+async def _run_tool(
+    session: AsyncSession, call: ToolCall, tools: Tools
+) -> tuple[dict[str, Any], bool]:
+    if call.name not in tools:
         return {"error": f"unknown tool {call.name}"}, True
-    _, args_model, runner = TOOLS[call.name]
+    _, args_model, runner = tools[call.name]
     try:
         args = args_model.model_validate(call.arguments)
     except ValidationError:
@@ -397,7 +405,7 @@ def problems(text: str, evidence: str) -> list[str]:
     ]
     found += [
         f"a rule that was not looked up: {ref}"
-        for ref in _cited(text)
+        for ref in cited(text)
         if f'"id": "{ref}"' not in evidence
     ]
     return found
@@ -424,14 +432,21 @@ async def ask(
     earlier: str,
     *,
     gateway: Gateway | None = None,
+    tools: Tools | None = None,
+    task: str = TASK,
+    prompt: str = PROMPT,
+    cite: Cite | None = None,
 ) -> Answer:
+    """One answer. The policy lab passes its own look-ups, prompt and citations; the loop and
+    the checks on the words are the same."""
     if gateway is None:
         if get_settings().pipeline_llm == "fake":
             return Answer(OFF)
         gateway = get_gateway()
+    tools = TOOLS if tools is None else tools
     specs = [
         ToolSpec.from_model(name, description, model)
-        for name, (description, model, _) in TOOLS.items()
+        for name, (description, model, _) in tools.items()
     ]
     variables = {
         "today": datetime.now(UTC).date().isoformat(),
@@ -445,7 +460,7 @@ async def ask(
     corrected = False
     try:
         for _ in range(MAX_STEPS):
-            turn = await gateway.step(TASK, PROMPT, variables, specs, history=history)
+            turn = await gateway.step(task, prompt, variables, specs, history=history)
             if turn.tool_calls:
                 results = []
                 for index, call in enumerate(turn.tool_calls):
@@ -454,7 +469,7 @@ async def ask(
                             ToolResult(call.id, "too many calls in one turn", is_error=True)
                         )
                         continue
-                    output, failed = await _run_tool(session, call)
+                    output, failed = await _run_tool(session, call, tools)
                     content = json.dumps(output, default=str)
                     looked_up.append(content)
                     answer.calls.append((call.name, call.arguments, output))
@@ -477,17 +492,22 @@ async def ask(
     if problems(answer.text, evidence):
         answer.text = cleaned(answer.text, evidence)
     answer.text = answer.text or NOTHING
+    answer.citations = await (cite or _citations)(session, answer)
+    return answer
+
+
+async def _citations(session: AsyncSession, answer: Answer) -> list[dict[str, Any]]:
     ids = {c["case_ref"]: c["id"] for c in await _cases(session)}
-    answer.citations = [
+    citations: list[dict[str, Any]] = [
         {"type": "case", "case_ref": ref, "id": ids[ref]}
         for ref in dict.fromkeys(_CASE_REF.findall(answer.text))
         if ref in ids
     ]
     if any(name == "loan_policy" for name, _, _ in answer.calls):
         rules = library(datetime.now(UTC).date())
-        answer.citations += [
+        citations += [
             {"type": "policy", "id": ref, **rules[ref]}
-            for ref in _cited(answer.text)
+            for ref in cited(answer.text)
             if ref in rules
         ]
-    return answer
+    return citations

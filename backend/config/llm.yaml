@@ -88,6 +88,26 @@ tasks:
     max_tokens: 2048
     options:
       effort: low
+  policy_chat: # the policy lab chat: chooses look-ups and tests, then words the answer
+    max_tokens: 2048
+    options:
+      effort: low
+  policy_reader: # reads a policy document into rules that quote it; checked in code
+    max_tokens: 8192
+    options:
+      effort: low
+  policy_advisor: # picks from candidates code made and tested
+    max_tokens: 4096
+    options:
+      effort: low
+  policy_writer: # narrative of an impact report from computed figures
+    max_tokens: 4096
+    options:
+      effort: low
+  policy_critic: # checks that narrative against the figures
+    max_tokens: 2048
+    options:
+      effort: low
 
 extraction:
   max_pages_per_call: 4 # longer documents go in batches of this many pages

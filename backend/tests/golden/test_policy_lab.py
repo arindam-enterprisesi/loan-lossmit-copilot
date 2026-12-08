@@ -168,7 +168,9 @@ def test_failed_or_missing_mandatory_checks_never_move(comparison: engine.Compar
         ("NOPE", "1", "no policy value"),
     ],
 )
-def test_a_change_the_lab_may_not_make_is_refused(parameter_id: str, value: str, words: str) -> None:
+def test_a_change_the_lab_may_not_make_is_refused(
+    parameter_id: str, value: str, words: str
+) -> None:
     with pytest.raises(variants.ChangeError, match=words):
         challenger((parameter_id, value))
 

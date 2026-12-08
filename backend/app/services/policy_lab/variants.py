@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.services.credit_policy import Parameter, PolicyPack
+from app.services.policy_lab import engine
 from app.services.policy_lab.settings import LabSettings, get_settings
 
 # (lower key, upper key, whether they may be equal). Checked after the changes are applied.
@@ -117,7 +118,13 @@ def apply_changes(
     return variant
 
 
-def describe(pack: PolicyPack, changes: Iterable[Change], settings: LabSettings | None = None) -> list[dict[str, Any]]:  # fmt: skip
+def value_shown(value: str | None, unit: str) -> str:
+    return "not set" if value is None else engine.shown(value, unit)
+
+
+def describe(
+    pack: PolicyPack, changes: Iterable[Change], settings: LabSettings | None = None
+) -> list[dict[str, Any]]:
     """Each change next to today's value, with what kind of value it is."""
     settings = settings or get_settings()
     by_id = {p.id: p for p in pack.parameters}
@@ -132,6 +139,8 @@ def describe(pack: PolicyPack, changes: Iterable[Change], settings: LabSettings 
                 "unit": p.unit,
                 "from": p.value,
                 "to": f"{change.value:f}",
+                "from_shown": value_shown(p.value, p.unit),
+                "to_shown": value_shown(f"{change.value:f}", p.unit),
                 "class": settings.class_of(p.key),
                 "regional": p.id.startswith("POL-"),
                 "reprices": p.key in settings.reprices,
