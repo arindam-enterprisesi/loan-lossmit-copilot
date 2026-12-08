@@ -91,7 +91,7 @@ async def read_policy(
 
 def candidate_text(candidate: dict[str, Any], today: dict[str, Any]) -> str:
     changes = "; ".join(
-        f"{c['name']} from {c['from']} to {c['to']} ({c['parameter_id']}"
+        f"{c['name']} made {c['direction']}, from {c['from']} to {c['to']} ({c['parameter_id']}"
         f"{', regional policy' if c['regional'] else ''})"
         for c in candidate["changes"]
     )
@@ -207,10 +207,11 @@ async def write_narrative(
     def points(items: Sequence[Any]) -> list[dict[str, Any]]:
         kept = []
         for point in items[:4]:
-            if text := usage.checked(point.text, evidence):
-                kept.append(
-                    {"text": text, "metric_ids": [m for m in point.metric_ids if m in metric_ids]}
-                )
+            cited = [m for m in point.metric_ids if m in metric_ids]
+            if not cited:
+                usage.failures.append("a point that cites no figure")
+            elif text := usage.checked(point.text, evidence):
+                kept.append({"text": text, "metric_ids": cited})
         return kept
 
     return {

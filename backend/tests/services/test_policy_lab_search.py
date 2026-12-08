@@ -6,7 +6,15 @@ from decimal import Decimal
 import pytest
 
 from app.services.credit_policy import get_pack
-from app.services.policy_lab import analysis, csv_data, engine, export, optimiser, synthetic
+from app.services.policy_lab import (
+    analysis,
+    csv_data,
+    documents,
+    engine,
+    export,
+    optimiser,
+    synthetic,
+)
 from app.services.policy_lab.settings import get_settings
 from app.services.policy_lab.variants import Change
 
@@ -52,8 +60,17 @@ def test_the_search_keeps_only_candidates_inside_every_guard(
     for candidate in result["candidates"]:
         for change in candidate["changes"]:
             assert change["class"] not in ("mandatory", "not_in_lab")
+            raised = Decimal(change["to"]) > Decimal(change["from"])
+            looser_is_up = get_settings().search[change["key"]].loosen == "up"
+            assert change["direction"] == ("looser" if raised == looser_is_up else "tighter")
             if change["key"] == "residual_income_min":
                 assert Decimal(change["to"]) > Decimal(change["from"])  # only ever tightened
+
+
+def test_the_document_reader_is_told_each_values_unit() -> None:
+    keys = documents.executable_keys(get_pack(), ON)
+    assert keys["stress_add_on"].endswith("[unit: percent]")
+    assert keys["dsr_exception_above"].endswith("[unit: ratio]")
 
 
 def test_a_change_not_accepted_before_is_marked(comparison: engine.Comparison) -> None:

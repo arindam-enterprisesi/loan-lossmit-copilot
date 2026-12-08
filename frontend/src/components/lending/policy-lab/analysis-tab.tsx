@@ -67,7 +67,7 @@ export function AnalysisTab({ datasetId, onUse }: { datasetId: string; onUse: (d
           disabled={action.busy || waiting(run)}
           onClick={() => action.run(async () => setRun(await policyLab.suggest(datasetId)))}
         >
-          {waiting(run) ? "Searching… this takes about a minute" : "Ask for suggestions"}
+          {waiting(run) ? "Searching… this can take a few minutes" : "Ask for suggestions"}
         </Button>
         {action.error ? <ErrorNotice message={action.error} /> : null}
         {run?.status === "failed" ? <ErrorNotice message={run.error ?? "The search failed."} /> : null}
@@ -100,7 +100,7 @@ function Suggestions({ output, onUse }: { output: NonNullable<SuggestionRun["out
           <ul className="mt-1">
             {c.changes.map((x) => (
               <li key={x.parameter_id}>
-                {x.name} ({x.parameter_id}): {x.from_shown} → <strong>{x.to_shown}</strong>
+                {x.name} ({x.parameter_id}): {x.from_shown} → <strong>{x.to_shown}</strong> {x.direction ? <span className="text-muted-foreground">({x.direction})</span> : null}
               </li>
             ))}
           </ul>

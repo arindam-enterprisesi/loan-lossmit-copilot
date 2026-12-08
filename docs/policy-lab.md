@@ -77,7 +77,11 @@ email, phone, account number) are refused. If more than 5% of rows have errors t
 
 - Access uses the underwriting review permission as a stand-in, so underwriters can open the lab. Separate
   `policy.view`, `policy.edit` and `policy.review` permissions were planned and are not added.
-- The AI steps have been tested with a scripted model only.
+- The AI steps were run once with the real model on 8 Dec. Their wording can still be loose: read it against the
+  figures, which come from code.
+- Quotes from two-column tables in a PDF often fail the exact-quote check and show as `Unclear` for a person.
+- The suggestion search takes a few minutes on a laptop.
+- The screens have not been clicked through in a browser.
 - The lab does not support reverting a policy from the screen.
 
 ## Code

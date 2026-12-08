@@ -37,6 +37,7 @@ export interface DescribedChange {
   class: string;
   regional: boolean;
   reprices: boolean;
+  direction?: "looser" | "tighter";
 }
 
 export interface Parameter {

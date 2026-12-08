@@ -189,3 +189,8 @@ def test_mandatory_checks_are_the_five_in_the_design() -> None:
     for kind in (CheckKind.SANCTIONS_AML, CheckKind.EMPLOYER, CheckKind.EXISTING_EXPOSURE):
         checks = tuple(c for c in ALL_CLEAR if c[0] != kind.value)
         assert engine.gate(record(1, "900", checks=checks)) == ("G-NOT-RECORDED",)
+
+
+def test_a_multiple_prints_without_padding_zeros() -> None:
+    assert engine.shown("7.00", "multiple") == "7 times"
+    assert engine.shown("6.5", "multiple") == "6.5 times"

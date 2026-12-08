@@ -16,7 +16,7 @@ METRICS = (
     ("M-05", "Outside policy", ("outside_rate",)),
     ("M-06", "Cannot check", ("cannot_check_rate",)),
     ("M-07", "Requested amounts within limits", ("lending_volume",)),
-    ("M-08", "Unsecured borrowing after the loans", ("unsecured_exposure",)),
+    ("M-08", "Total unsecured borrowing after the loans", ("unsecured_exposure",)),
     ("M-09", "Middle debt service ratio", ("median_debt_ratio",)),
     ("M-10", "Middle money left a month", ("median_money_left",)),
     ("M-11", "Needing a second person", ("second_review_count",)),

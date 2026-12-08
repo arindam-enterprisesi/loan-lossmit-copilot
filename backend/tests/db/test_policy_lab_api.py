@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.policy_lab import copilot
 from app.agents.policy_lab.jobs import run_policy_lab_job
-from app.db.enums import Role
+from app.db.enums import PolicyAiUse, PolicyWorkStatus, Role
 from app.db.models import Case, PolicyAiRun, PolicyEvaluation
 from app.db.seed import seed
 from app.db.seed import user_id as seed_user_id
@@ -393,7 +393,10 @@ async def test_the_report_narrative_loses_unknown_figures_and_decision_words(
     narrative = {
         "summary": "The change should be approved. It tests a higher multiple.",
         "benefits": [{"text": "Within limits reaches 99.99%.", "metric_ids": ["M-01"]}],
-        "risks": [{"text": "The evidence is synthetic or thin.", "metric_ids": ["M-13", "M-77"]}],
+        "risks": [
+            {"text": "The evidence is synthetic or thin.", "metric_ids": ["M-13", "M-77"]},
+            {"text": "Take-up is not modelled.", "metric_ids": []},
+        ],
     }
     gateway, adapter = scripted(narrative, {"problems": []})
 
@@ -428,8 +431,8 @@ async def test_the_chat_answers_only_from_what_it_tested(
                 ),
             ),
         ),
-        AdapterResponse("The change was tested [POL-DSR-EXCEPTION]. It adds 987654 files."),
-        AdapterResponse("The change was tested [POL-DSR-EXCEPTION]. It adds 987654 files."),
+        AdapterResponse("**The change** was tested [POL-DSR-EXCEPTION]. It adds 987654 files."),
+        AdapterResponse("**The change** was tested [POL-DSR-EXCEPTION]. It adds 987654 files."),
     )
 
     answer = await copilot.ask(
@@ -439,6 +442,27 @@ async def test_the_chat_answers_only_from_what_it_tested(
     assert answer.text == "The change was tested [POL-DSR-EXCEPTION]."
     assert [c[0] for c in answer.calls] == ["test_change"]
     assert {c["type"] for c in answer.citations} == {"policy", "challenger"}
+
+    # Today's figures come with the suggestions, so the observed rate is not mistaken for them.
+    session.add(
+        PolicyAiRun(
+            use=PolicyAiUse.ADVISOR,
+            subject_id=uuid.UUID(dataset["id"]),
+            status=PolicyWorkStatus.DONE,
+            failures=[],
+            created_by=seed_user_id("admin"),
+            output={
+                "search": {
+                    "today": {"within_rate": "0.6351", "estimated_bad_rate": "0.0228"},
+                    "candidates": [],
+                }
+            },
+        )
+    )
+    await session.flush()
+    lab = copilot.Lab(uuid.UUID(dataset["id"]), None)
+    suggested = await lab.tested_suggestions(session, copilot.NoArguments())
+    assert suggested["today"] == {"within_limits": "63.51%", "estimated_bad_rate": "2.28%"}
 
 
 @pytest.mark.parametrize("role", [Role.LOSS_MITIGATION])

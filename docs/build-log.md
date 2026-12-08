@@ -667,5 +667,6 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   (`app/services/policy_lab/synthetic.py`, fixed seed). Replace by importing an anonymised CSV in the template's shape.
   The generator sits in `backend/` because the API container cannot see `data/synthetic`.
 - **Stand-in, access:** the lab uses the underwriting review permission. Separate policy permissions are not added.
-- **Not done:** copilot chats are not saved; AI steps are tested with a scripted model only.
+- **Checked with the real model:** reader, advisor, report and copilot, once each on synthetic data.
+- **Not done:** copilot chats are not saved; no browser click-through.
 - **For Amogh:** `frontend/` gained the Policy lab screens and a regenerated `api-types.ts`.

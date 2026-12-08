@@ -372,7 +372,7 @@ Tools = dict[str, tuple[str, type[BaseModel], Runner]]
 
 
 async def _run_tool(
-    session: AsyncSession, call: ToolCall, tools: Tools
+    session: AsyncSession, call: ToolCall, tools: Tools = TOOLS
 ) -> tuple[dict[str, Any], bool]:
     if call.name not in tools:
         return {"error": f"unknown tool {call.name}"}, True

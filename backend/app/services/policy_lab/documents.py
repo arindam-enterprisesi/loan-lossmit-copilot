@@ -51,9 +51,9 @@ def executable_keys(pack: PolicyPack, on: date) -> dict[str, str]:
     settings = get_settings()
     skip = {*settings.unused, "rate_low", "rate_standard", "rate_elevated", "revised_terms_days"}
     return {
-        key: MEANINGS[key].format(v="a number")
+        key: f"{MEANINGS[key].format(v='a number')} [unit: {parameter.unit}]"
         for key in MEANINGS
-        if key not in skip and pack.parameter(key, on) is not None
+        if key not in skip and (parameter := pack.parameter(key, on)) is not None
     }
 
 

@@ -139,7 +139,7 @@ def shown(value: str | None, unit: str) -> str:
     if unit == "bbd":
         return f"BBD {number:,.2f}"
     if unit == "multiple":
-        return f"{number} times"
+        return f"{number.normalize():f} times"
     if unit == "percent":
         return f"{number}%"
     if unit in ("count", "score"):

@@ -115,8 +115,12 @@ def search(
     passing = _best([t for t in useful if t.passes], settings.suggestions_shown)
     failing = _best([t for t in useful if not t.passes], settings.failures_shown, per_value=1)
 
+    looser = {change for item in loosened for change in item.changes}
+
     def view(number: int, item: _Tried) -> dict[str, Any]:
         rows = variants.describe(comparison.champion, item.changes, settings)
+        for row, change in zip(rows, item.changes, strict=True):
+            row["direction"] = "looser" if change in looser else "tighter"
         return {
             "id": f"C-{number:02d}",
             "changes": rows,

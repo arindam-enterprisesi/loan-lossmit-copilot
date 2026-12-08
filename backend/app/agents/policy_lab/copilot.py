@@ -25,6 +25,13 @@ from app.services.policy_lab import analysis, engine, report, service, variants
 TASK = "policy_chat"
 PROMPT = "policy-chat@1"
 LIST_LIMIT = 15
+GROUP_RATES = {
+    "clear": "no_exceptions_rate",
+    "review": "review_rate",
+    "exception": "exception_rate",
+    "outside": "outside_rate",
+    "cannot_check": "cannot_check_rate",
+}
 
 
 class NoArguments(BaseModel):
@@ -90,13 +97,17 @@ class Lab:
     async def dataset_summary(self, session: AsyncSession, args: NoArguments) -> dict[str, Any]:
         data = await service.dataset(session, self.dataset_id)
         summary = (await self.comparison(session)).champion_summary()
+        groups = summary["groups"]
         return {
             "dataset": data.name,
             "synthetic": data.source.value == "synthetic",
             "applications": summary["applications"],
-            "results_today": {
-                engine.GROUP_LABELS[g]: count for g, count in summary["groups"].items()
+            "results_today": {engine.GROUP_LABELS[g]: count for g, count in groups.items()},
+            "shares_today": {
+                engine.GROUP_LABELS[g]: report.shown(summary[rate]["value"], "ratio")
+                for g, rate in GROUP_RATES.items()
             },
+            "within_limits_applications": groups.get("clear", 0) + groups.get("review", 0),
             "within_limits": report.shown(summary["within_rate"]["value"], "ratio"),
             "observed_bad_rate": report.shown(
                 summary["risk"]["observed_bad_rate"]["value"], "ratio"
@@ -224,10 +235,17 @@ class Lab:
             return {"note": "No suggestions have been made for this dataset yet."}
         search = run.output["search"]
         return {
+            "today": {
+                "within_limits": report.shown(search["today"]["within_rate"], "ratio"),
+                "estimated_bad_rate": report.shown(search["today"]["estimated_bad_rate"], "ratio"),
+            },
             "candidates": [
                 {
                     "id": c["id"],
                     "passes_every_guard": c["passes"],
+                    "guards_not_passed": [
+                        g["title"] for g in c["guards"] if g["state"] != "within"
+                    ],
                     "changes": [
                         {"id": x["parameter_id"], "from": x["from"], "to": x["to"]}
                         for x in c["changes"]
@@ -238,7 +256,7 @@ class Lab:
                     "estimated_bad_rate": report.shown(c["estimated_bad_rate"], "ratio"),
                 }
                 for c in search["candidates"]
-            ]
+            ],
         }
 
     def tools(self) -> chat.Tools:
@@ -264,7 +282,7 @@ class Lab:
                 self.test_change,
             ),
             "compare_run": (
-                "The challengers of the selected backtest against today's policy.",
+                "The proposed policy on screen (the selected backtest) against today's.",
                 NoArguments,
                 self.compare_run,
             ),
@@ -326,7 +344,7 @@ async def ask(
     gateway: Gateway | None = None,
 ) -> chat.Answer:
     lab = Lab(dataset_id, backtest_id)
-    return await chat.ask(
+    answer = await chat.ask(
         session,
         question,
         earlier,
@@ -336,3 +354,6 @@ async def ask(
         prompt=PROMPT,
         cite=lab.citations,
     )
+    # The panel shows plain text, so bold marks would be printed as they are.
+    answer.text = answer.text.replace("**", "")
+    return answer
