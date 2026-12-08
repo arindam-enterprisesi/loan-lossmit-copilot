@@ -41,6 +41,8 @@ tags:
     description: Staff dashboard, one file, and the actions a person records on it.
   - name: chat
     description: Read-only questions across all cases.
+  - name: policy-lab
+    description: Credit policy backtesting for personal loans. No route changes the live policy.
 
 paths:
   /auth/login:
@@ -4327,6 +4329,432 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  # Policy lab (docs/policy-lab.md). No route changes the live credit policy.
+  /lending/policy-lab/policy:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicyLabPolicy
+      summary: The policy in force, with classes, clause text, version history and notes
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: The policy, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /lending/policy-lab/datasets:
+    get:
+      tags: [policy-lab]
+      operationId: listPolicyDatasets
+      summary: Datasets of past applications
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Datasets, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [policy-lab]
+      operationId: importPolicyDataset
+      summary: Import past applications from a CSV in the template's shape
+      description: Only the template's columns are accepted. A file with personal data is refused.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                name: {type: string, maxLength: 200}
+      responses:
+        '201': {description: The dataset with its quality report, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /lending/policy-lab/datasets/template:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicyDatasetTemplate
+      summary: The CSV header line to import with
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: CSV header, content: {text/csv: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /lending/policy-lab/datasets/synthetic:
+    post:
+      tags: [policy-lab]
+      operationId: createSyntheticPolicyDataset
+      summary: Create the labelled synthetic dataset
+      security: [{bearerAuth: []}]
+      responses:
+        '201': {description: The dataset, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /lending/policy-lab/datasets/{dataset_id}:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicyDataset
+      summary: One dataset with its quality report
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: dataset_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: The dataset, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/datasets/{dataset_id}/analysis:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicyAnalysis
+      summary: Today's results on a dataset and numbered findings, all computed by code
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: dataset_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Analysis, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/datasets/{dataset_id}/suggestions:
+    post:
+      tags: [policy-lab]
+      operationId: requestPolicySuggestions
+      summary: Queue the search for candidate changes and the advice on them
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: dataset_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '202': {description: Queued, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/suggestions/{run_id}:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicySuggestions
+      summary: Status and result of a search
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: The run, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/backtests:
+    get:
+      tags: [policy-lab]
+      operationId: listPolicyBacktests
+      summary: Past backtests
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Backtests, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [policy-lab]
+      operationId: runPolicyBacktest
+      summary: Run today's policy against one to five challengers
+      description: A challenger changes values only. A mandatory control is refused.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dataset_id, scenarios]
+              properties:
+                dataset_id: {type: string, format: uuid}
+                scenarios:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name: {type: string, maxLength: 80}
+                      changes: {type: array, items: {$ref: '#/components/schemas/PolicyChange'}}
+      responses:
+        '201': {description: The backtest, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /lending/policy-lab/backtests/{backtest_id}:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicyBacktest
+      summary: One backtest, with figures and guards per policy
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: backtest_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: The backtest, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/backtests/{backtest_id}/applications:
+    get:
+      tags: [policy-lab]
+      operationId: listPolicyBacktestApplications
+      summary: Applications behind a backtest's figures
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: backtest_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: scenario, in: query, schema: {type: integer, default: 0}}
+      - {name: show, in: query, schema: {type: string, enum: [all, changed, newly_within, no_longer_within]}}
+      - {name: group, in: query, schema: {type: string}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      responses:
+        '200': {description: Applications, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/backtests/{backtest_id}/applications/{row_id}:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicyBacktestApplication
+      summary: One application under today's policy and under a challenger, with the working
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: backtest_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: row_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: scenario, in: query, schema: {type: integer, default: 0}}
+      responses:
+        '200': {description: The application, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/proposals:
+    get:
+      tags: [policy-lab]
+      operationId: listPolicyProposals
+      summary: Proposed changes
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Proposals, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [policy-lab]
+      operationId: createPolicyProposal
+      summary: Draft a change
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changes]
+              properties:
+                title: {type: string, maxLength: 200}
+                rationale: {type: string, maxLength: 4000}
+                origin: {type: string, enum: [manual, advisor, copilot]}
+                revises: {type: [string, 'null'], format: uuid}
+                changes: {type: array, items: {$ref: '#/components/schemas/PolicyChange'}}
+      responses:
+        '201': {description: The proposal, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /lending/policy-lab/proposals/{proposal_id}:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicyProposal
+      summary: One proposed change with its reports and history
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: proposal_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: The proposal, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    put:
+      tags: [policy-lab]
+      operationId: updatePolicyProposal
+      summary: Edit a draft
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: proposal_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, changes]
+              properties:
+                title: {type: string, maxLength: 200}
+                rationale: {type: string, maxLength: 4000}
+                changes: {type: array, items: {$ref: '#/components/schemas/PolicyChange'}}
+      responses:
+        '200': {description: The proposal, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /lending/policy-lab/proposals/{proposal_id}/report:
+    post:
+      tags: [policy-lab]
+      operationId: reportPolicyProposal
+      summary: A new impact report version from a backtest of exactly these values
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: proposal_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [backtest_id]
+              properties:
+                backtest_id: {type: string, format: uuid}
+      responses:
+        '200': {description: The proposal, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/proposals/{proposal_id}/submit:
+    post:
+      tags: [policy-lab]
+      operationId: submitPolicyProposal
+      summary: Send a draft with a current report for review
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: proposal_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: The proposal, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/proposals/{proposal_id}/review:
+    post:
+      tags: [policy-lab]
+      operationId: reviewPolicyProposal
+      summary: A second person's review of a submitted change
+      description: The author and the person who submitted it are refused. Nothing goes live.
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: proposal_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, note]
+              properties:
+                action: {type: string, enum: [accept, do_not_accept, return]}
+                note: {type: string, maxLength: 4000}
+      responses:
+        '200': {description: The proposal, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /lending/policy-lab/proposals/{proposal_id}/export:
+    get:
+      tags: [policy-lab]
+      operationId: exportPolicyProposal
+      summary: New config files and a diff for an accepted change, for a person to apply
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: proposal_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Files and diff, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/documents:
+    get:
+      tags: [policy-lab]
+      operationId: listPolicyDocuments
+      summary: Uploaded policy documents
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Documents, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [policy-lab]
+      operationId: uploadPolicyDocument
+      summary: Upload a policy PDF to be read into rules
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201': {description: The document, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /lending/policy-lab/documents/{document_id}:
+    get:
+      tags: [policy-lab]
+      operationId: getPolicyDocument
+      summary: Rules read from a document next to their source lines
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: document_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: The document, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/documents/{document_id}/rules/{rule_id}/review:
+    post:
+      tags: [policy-lab]
+      operationId: reviewPolicyDocumentRule
+      summary: Confirm, correct or reject an extracted rule; the original is kept
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: document_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: rule_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [confirm, correct, reject]}
+                value: {type: [string, 'null'], maxLength: 20}
+                rule_class: {type: [string, 'null'], maxLength: 30}
+                note: {type: string, maxLength: 1000}
+      responses:
+        '200': {description: The document, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /lending/policy-lab/documents/{document_id}/challenger:
+    post:
+      tags: [policy-lab]
+      operationId: makePolicyDocumentChallenger
+      summary: A draft change from the confirmed values that differ
+      security: [{bearerAuth: []}]
+      parameters:
+      - {name: document_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '201': {description: The draft and the locked values, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lending/policy-lab/chat:
+    post:
+      tags: [policy-lab]
+      operationId: askPolicyLab
+      summary: Ask about the policy and the selected dataset
+      description: Read only. Figures come from look-ups run by code. Nothing is stored.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question, dataset_id]
+              properties:
+                question: {type: string, minLength: 1, maxLength: 1000}
+                dataset_id: {type: string, format: uuid}
+                backtest_id: {type: [string, 'null'], format: uuid}
+                earlier:
+                  type: array
+                  maxItems: 6
+                  items:
+                    type: object
+                    properties:
+                      role: {type: string, enum: [user, assistant]}
+                      content: {type: string, maxLength: 4000}
+      responses:
+        '200': {description: The answer with its citations, content: {application/json: {schema: {type: object}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
 components:
   securitySchemes:
     bearerAuth:
@@ -4397,6 +4825,12 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    PolicyChange:
+      type: object
+      required: [parameter_id, value]
+      properties:
+        parameter_id: {type: string, maxLength: 40}
+        value: {type: string, maxLength: 20, description: 'A number as text; 42% is 0.42.'}
     TimingStep:
       type: string
       enum:
