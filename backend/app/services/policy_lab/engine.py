@@ -6,10 +6,13 @@ Repayment results are never an input to a check. Every figure keeps its working.
 
 from __future__ import annotations
 
+import calendar
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from functools import cached_property
 from typing import Any
 
 from app.db.enums import CheckKind, CheckResult
@@ -40,6 +43,9 @@ GATE_TITLES = {
     "G-FRAUD": "Fraud check found an issue",
     "G-NOT-RECORDED": "A mandatory check is not recorded",
 }
+# A guard in one of these states does not count against a change.
+PASSING = frozenset({"within", "existing_breach"})
+TOO_CLOSE = "Too close to tell on this data: the difference is inside the range of chance."
 ZERO = Decimal(0)
 FOUR = Decimal("0.0001")
 CENT = Decimal("0.01")
@@ -129,6 +135,33 @@ def run_policy(pack: PolicyPack, records: Sequence[Record]) -> list[Row]:
     return [assess(pack, record) for record in records]
 
 
+def lent_differently(record: Record) -> bool:
+    """A loan made on another amount or term than the one asked for."""
+    asked = record.inputs
+    return record.booked and (
+        (record.booked_amount is not None and record.booked_amount != asked.amount)
+        or (
+            record.booked_term_months is not None and record.booked_term_months != asked.term_months
+        )
+    )
+
+
+def lent_rows(pack: PolicyPack, records: Sequence[Record], rows: Sequence[Row]) -> list[Row]:
+    """Each application as it was lent: the booked terms where they differ, else as asked."""
+    found = list(rows)
+    for i, record in enumerate(records):
+        if not lent_differently(record):
+            continue
+        asked = record.inputs
+        terms = replace(
+            asked,
+            amount=record.booked_amount if record.booked_amount is not None else asked.amount,
+            term_months=record.booked_term_months or asked.term_months,
+        )
+        found[i] = assess(pack, replace(record, inputs=terms))
+    return found
+
+
 def shown(value: str | None, unit: str) -> str:
     """A figure as screens and reports print it. The browser does no arithmetic of its own."""
     if value is None:
@@ -197,57 +230,96 @@ def score_band(champion: PolicyPack, record: Record) -> str:
     return "below the floor"
 
 
+@dataclass(frozen=True)
+class Book:
+    """The applications a policy's portfolio measures are taken over. ``as_asked`` marks those
+    counted on the requested terms although the real loan was made on other terms."""
+
+    members: frozenset[int]
+    as_asked: frozenset[int] = frozenset()
+
+
 class Evidence:
     """What past loans say about risk. Fixed from champion figures: a challenger can change who is
-    in the book, never how risky a borrower looks."""
+    in the book, never how risky a borrower looks.
+
+    A repayment result is evidence about the terms the loan was made on. Where those differ from
+    the request, the request is estimated from similar loans instead."""
 
     def __init__(
         self,
         champion: PolicyPack,
         records: Sequence[Record],
         rows: Sequence[Row],
+        lent: Sequence[Row],
         settings: LabSettings,
     ) -> None:
         risk = settings.risk
         self.mature: dict[int, bool] = {}  # index -> went bad, for loans with enough history
+        self.different = frozenset(i for i, rec in enumerate(records) if lent_differently(rec))
         self.outside_loans = frozenset(
             i
-            for i, (rec, row) in enumerate(zip(records, rows, strict=True))
+            for i, (rec, row) in enumerate(zip(records, lent, strict=True))
             if rec.booked and not row.within
         )
         by_band: dict[tuple[Any, ...], list[bool]] = {}
         by_reason: dict[tuple[str, ...], list[bool]] = {}
-        keys = []
-        for i, (record, row) in enumerate(zip(records, rows, strict=True)):
-            key = (tuple(sorted(row.reasons)), score_band(champion, record))
-            keys.append(key)
+        bands = [score_band(champion, record) for record in records]
+        lent_keys = [
+            (tuple(sorted(row.reasons)), band) for row, band in zip(lent, bands, strict=True)
+        ]
+        for i, (record, key) in enumerate(zip(records, lent_keys, strict=True)):
             if record.booked and (record.months_on_book or 0) >= risk.window_months:
                 bad = (record.worst_days_past_due_12m or 0) >= risk.bad_days_past_due
                 self.mature[i] = bad
                 by_band.setdefault(key, []).append(bad)
                 by_reason.setdefault(key[0], []).append(bad)
-        self.estimates: list[Decimal | None] = []
-        for i, key in enumerate(keys):
-            if i in self.mature:
-                self.estimates.append(Decimal(int(self.mature[i])))
-                continue
+
+        def similar(key: tuple[Any, ...]) -> Decimal | None:
             sample = by_band.get(key, [])
             if len(sample) < risk.min_sample:
                 sample = by_reason.get(key[0], [])
-            self.estimates.append(
-                Decimal(sum(sample)) / len(sample) if len(sample) >= risk.min_sample else None
-            )
+            if len(sample) < risk.min_sample:
+                return None
+            return Decimal(sum(sample)) / len(sample)
 
-    def book(self, rows: Sequence[Row]) -> frozenset[int]:
+        self.estimates: list[Decimal | None] = [
+            Decimal(int(self.mature[i])) if i in self.mature else similar(key)
+            for i, key in enumerate(lent_keys)
+        ]
+        self.asked_estimates = {
+            i: similar((tuple(sorted(rows[i].reasons)), bands[i])) for i in self.different
+        }
+
+    def estimate(self, book: Book, index: int) -> Decimal | None:
+        if index in book.as_asked:
+            return self.asked_estimates[index]
+        return self.estimates[index]
+
+    def book(self, champion_rows: Sequence[Row], rows: Sequence[Row], lent: Sequence[Row]) -> Book:
         """Everyone within limits, plus the past loans made outside today's limits."""
-        return self.outside_loans | {i for i, row in enumerate(rows) if row.within}
+        members = set(self.outside_loans)
+        as_asked: set[int] = set()
+        for i, row in enumerate(rows):
+            if i not in self.different:
+                if row.within:
+                    members.add(i)
+                continue
+            loan_in = lent[i].within or i in self.outside_loans
+            newly_as_asked = row.within and not champion_rows[i].within
+            if newly_as_asked or (row.within and not loan_in):
+                members.add(i)
+                as_asked.add(i)
+            elif loan_in:
+                members.add(i)
+        return Book(frozenset(members), frozenset(as_asked))
 
 
 def risk_figures(
-    evidence: Evidence, book: frozenset[int], champion_book: frozenset[int], settings: LabSettings
+    evidence: Evidence, book: Book, champion_book: Book, settings: LabSettings
 ) -> dict[str, Any]:
     risk = settings.risk
-    observed = [evidence.mature[i] for i in book if i in evidence.mature]
+    observed = [evidence.mature[i] for i in book.members - book.as_asked if i in evidence.mature]
     bad = sum(observed)
     result: dict[str, Any] = {
         "observed_bad_rate": share(
@@ -263,10 +335,10 @@ def risk_figures(
             None, f"Not enough evidence: {len(observed)} loans", "ratio"
         )
 
-    known = [evidence.estimates[i] for i in book]
+    known = [evidence.estimate(book, i) for i in book.members]
     values = [v for v in known if v is not None]
-    added = book - champion_book
-    covered_added = sum(1 for i in added if evidence.estimates[i] is not None)
+    added = (book.members - champion_book.members) | book.as_asked
+    covered_added = sum(1 for i in added if evidence.estimate(book, i) is not None)
     enough = bool(values) and (
         not added or Decimal(covered_added) / len(added) >= settings.guards.estimate_coverage_min
     )
@@ -284,33 +356,39 @@ def risk_figures(
             "applications",
             "ratio",
         )
-    result["coverage"] = share(len(values), len(book), "applications in the book have an estimate")
+    result["coverage"] = share(
+        len(values), len(book.members), "applications in the book have an estimate"
+    )
     return result
 
 
 def book_shares(
     champion: PolicyPack,
     champion_rows: Sequence[Row],
+    champion_lent: Sequence[Row],
     rows: Sequence[Row],
+    lent: Sequence[Row],
     records: Sequence[Record],
     evidence: Evidence,
 ) -> dict[str, Any]:
     """The portfolio measures of v0.9 section 5, over one policy's book."""
-    book = evidence.book(rows)
-    outstanding = [i for i in evidence.outside_loans if not rows[i].within]
-    reasons = Counter(r for i in outstanding for r in rows[i].reasons)
+    book = evidence.book(champion_rows, rows, lent)
+    outstanding = [i for i in evidence.outside_loans - book.as_asked if not lent[i].within]
+    reasons = Counter(r for i in outstanding for r in lent[i].reasons)
     top, count = reasons.most_common(1)[0] if reasons else ("none", 0)
     high = 0
-    for i in book:
+    for i in book.members:
         # Measured with today's calculation and today's line, so moving either hides nothing.
         line = champion.value("dsr_exception_above", records[i].inputs.reference_date)
-        ratio = champion_rows[i].debt_ratio
+        today = champion_rows if i in book.as_asked else champion_lent
+        ratio = today[i].debt_ratio
         high += int(line is not None and ratio is not None and ratio > line)
+    size = len(book.members)
     return {
         "book": book,
-        "exceptions": share(len(outstanding), len(book), "applications in the book"),
-        "single_reason": share(count, len(book), f"applications in the book ({top})"),
-        "high_debt_ratio": share(high, len(book), "applications in the book"),
+        "exceptions": share(len(outstanding), size, "applications in the book"),
+        "single_reason": share(count, size, f"applications in the book ({top})"),
+        "high_debt_ratio": share(high, size, "applications in the book"),
     }
 
 
@@ -353,9 +431,11 @@ def guards(
         now, before = value(measures[key]), value(champion_measures[key])
         if now is None or limit is None:
             state = "not_enough_evidence"
-        # A limit today's policy already misses counts only if it gets worse.
-        elif now <= limit or (before is not None and now <= before):
+        elif now <= limit:
             state = "within"
+        # A limit today's policy already misses counts only if it gets worse, and is said so.
+        elif before is not None and now <= before:
+            state = "existing_breach"
         else:
             state = "broken"
         found.append(
@@ -411,7 +491,36 @@ def guards(
             f"(today {champion_risk['estimated_bad_rate']['shown']})",
         }
     )
+    around = champion_risk["observed_interval"]
+    if (
+        around
+        and now is not None
+        and before is not None
+        and now != before
+        and Decimal(around[0]) <= now <= Decimal(around[1])
+    ):
+        found[-1]["note"] = TOO_CLOSE
+    for guard in found:
+        guard["effect"] = settings.guards.effects[guard["id"]]
+        guard.setdefault("note", None)
     return found
+
+
+def cut_date(records: Sequence[Record], months: int) -> date | None:
+    """Applications after this day are the later period. None when there is nothing to hold."""
+    if not records:
+        return None
+    last = max(r.inputs.reference_date for r in records)
+    year, month = divmod(last.year * 12 + last.month - 1 - months, 12)
+    month += 1
+    month_end = calendar.monthrange(year, month)[1]
+    day = (
+        month_end
+        if last.day == calendar.monthrange(last.year, last.month)[1]
+        else min(last.day, month_end)
+    )
+    cut = date(year, month, day)
+    return cut if any(r.inputs.reference_date <= cut for r in records) else None
 
 
 def _band(value: Decimal, edges: Sequence[Any]) -> str:
@@ -516,6 +625,17 @@ def summarise(
     }
 
 
+def period_view(result: dict[str, Any]) -> dict[str, Any]:
+    """The few figures of one period that are shown side by side."""
+    return {
+        "applications": result["applications"],
+        "within_rate": result["within_rate"]["shown"],
+        "newly_within": result["movement"]["newly_within"],
+        "estimated_bad_rate": result["risk"]["estimated_bad_rate"]["shown"],
+        "guards_not_passed": [g["title"] for g in result["guards"] if g["state"] not in PASSING],
+    }
+
+
 @dataclass(frozen=True)
 class Scenario:
     name: str
@@ -526,17 +646,50 @@ class Comparison:
     """The champion run once, then any number of challengers against it."""
 
     def __init__(
-        self, champion: PolicyPack, records: Sequence[Record], settings: LabSettings | None = None
+        self,
+        champion: PolicyPack,
+        records: Sequence[Record],
+        settings: LabSettings | None = None,
+        rows: list[Row] | None = None,
+        lent: list[Row] | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.champion, self.records = champion, records
-        self.rows = run_policy(champion, records)
-        self.evidence = Evidence(champion, records, self.rows, self.settings)
+        self.rows = run_policy(champion, records) if rows is None else rows
+        self.lent = lent_rows(champion, records, self.rows) if lent is None else lent
+        self.evidence = Evidence(champion, records, self.rows, self.lent, self.settings)
         self.on = max((r.inputs.reference_date for r in records), default=None)
-        self.measures = book_shares(champion, self.rows, self.rows, records, self.evidence)
+        self.measures = self._measures(self.rows, self.lent)
         self.risk = risk_figures(
             self.evidence, self.measures["book"], self.measures["book"], self.settings
         )
+
+    def _measures(self, rows: Sequence[Row], lent: Sequence[Row]) -> dict[str, Any]:
+        return book_shares(
+            self.champion, self.rows, self.lent, rows, lent, self.records, self.evidence
+        )
+
+    def part(self, indexes: Sequence[int]) -> Comparison:
+        """The same comparison over some of the applications, without running them again."""
+        return Comparison(
+            self.champion,
+            [self.records[i] for i in indexes],
+            self.settings,
+            rows=[self.rows[i] for i in indexes],
+            lent=[self.lent[i] for i in indexes],
+        )
+
+    @cached_property
+    def periods(self) -> tuple[date, list[int], Comparison, list[int], Comparison] | None:
+        """(cut day, earlier indexes, earlier, later indexes, later), each judged on its own."""
+        cut = cut_date(self.records, self.settings.periods.later_months)
+        if cut is None:
+            return None
+        earlier = [i for i, r in enumerate(self.records) if r.inputs.reference_date <= cut]
+        later = [i for i, r in enumerate(self.records) if r.inputs.reference_date > cut]
+        if not later:
+            return None
+        return cut, earlier, self.part(earlier), later, self.part(later)
 
     def champion_summary(self) -> dict[str, Any]:
         return self._result(self.champion, self.rows, self.measures, self.risk)
@@ -549,10 +702,22 @@ class Comparison:
         )
         return {
             **summarise(self.records, rows, self.settings),
+            "different_terms_count": metric(
+                len(self.evidence.different),
+                "past loans booked on another amount or term than asked",
+            ),
             "risk": risk,
-            "book_size": len(measures["book"]),
+            "book_size": len(measures["book"].members),
             "guards": found,
         }
+
+    def evaluate(self, pack: PolicyPack, rows: list[Row], lent: list[Row]) -> dict[str, Any]:
+        """Every figure for a challenger whose rows are already worked out."""
+        measures = self._measures(rows, lent)
+        risk = risk_figures(self.evidence, measures["book"], self.measures["book"], self.settings)
+        result = self._result(pack, rows, measures, risk)
+        result["movement"] = self.movement(rows)
+        return result
 
     def movement(self, rows: Sequence[Row]) -> dict[str, Any]:
         table = Counter((a.group, b.group) for a, b in zip(self.rows, rows, strict=True))
@@ -569,8 +734,26 @@ class Comparison:
 
     def challenge(self, pack: PolicyPack) -> tuple[list[Row], dict[str, Any]]:
         rows = run_policy(pack, self.records)
-        measures = book_shares(self.champion, self.rows, rows, self.records, self.evidence)
-        risk = risk_figures(self.evidence, measures["book"], self.measures["book"], self.settings)
-        result = self._result(pack, rows, measures, risk)
-        result["movement"] = self.movement(rows)
+        lent = lent_rows(pack, self.records, rows)
+        result = self.evaluate(pack, rows, lent)
+        result["periods"] = self._by_period(pack, rows, lent)
         return rows, result
+
+    def _by_period(
+        self, pack: PolicyPack, rows: list[Row], lent: list[Row]
+    ) -> dict[str, Any] | None:
+        if self.periods is None:
+            return None
+        cut, earlier_at, earlier, later_at, later = self.periods
+        found: dict[str, Any] = {"cut": cut.isoformat()}
+        states: list[dict[str, str]] = []
+        for name, indexes, part in (("earlier", earlier_at, earlier), ("later", later_at, later)):
+            result = part.evaluate(pack, [rows[i] for i in indexes], [lent[i] for i in indexes])
+            states.append({g["title"]: g["state"] for g in result["guards"]})
+            found[name] = period_view(result)
+        found["differs"] = [
+            title
+            for title, state in states[0].items()
+            if (state in PASSING) != (states[1][title] in PASSING)
+        ]
+        return found

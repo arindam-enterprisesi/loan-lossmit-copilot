@@ -91,8 +91,8 @@ def test_the_generator_repeats_itself() -> None:
 
 def test_the_synthetic_data_can_be_backtested(synthetic_data) -> None:
     quality = synthetic_data["quality"]
-    assert quality["rows"] == 2700
-    assert 0 < quality["excluded"] < 135 and not synthetic_data["blocked"]
+    assert quality["rows"] == 8000
+    assert 0 < quality["excluded"] < 400 and not synthetic_data["blocked"]
     assert quality["loans_with_history"] == quality["loans"] > 1000
     assert quality["bad_loans"] > 10
     assert set(quality["outcomes"]) == {"proceed", "do_not_proceed", "refer"}
@@ -103,7 +103,10 @@ def test_the_synthetic_data_starts_inside_the_guards(comparison) -> None:
     assert [g["state"] for g in summary["guards"]] == ["within"] * 5
     assert all(summary["groups"][group] > 0 for group in engine.GROUPS)
     # Enough past loans made outside limits to estimate from.
-    assert len(comparison.evidence.outside_loans) >= 50
+    assert len(comparison.evidence.outside_loans) >= 150
+    # Some loans were made on a smaller amount than asked, and are judged on that amount.
+    assert len(comparison.evidence.different) >= 150
+    assert not comparison.evidence.different & comparison.evidence.outside_loans
 
 
 def test_a_two_point_higher_line_moves_several_and_breaks_a_guard(comparison) -> None:
@@ -113,5 +116,7 @@ def test_a_two_point_higher_line_moves_several_and_breaks_a_guard(comparison) ->
         date(2026, 12, 8),
     )
     _, result = comparison.challenge(variant)
-    assert result["movement"]["newly_within"] > 20
-    assert any(g["state"] == "broken" for g in result["guards"])
+    assert result["movement"]["newly_within"] > 60
+    assert any(g["state"] == "broken" and g["effect"] == "block" for g in result["guards"])
+    assert result["periods"]["cut"] == "2024-11-30"
+    assert result["periods"]["later"]["applications"] > 2000

@@ -79,8 +79,13 @@ def _check(parameter: Parameter, change: Change, settings: LabSettings) -> None:
         raise ChangeError(f"{name} is a ratio: write 42% as 0.42.")
     if parameter.unit in WHOLE_UNITS and value != value.to_integral_value():
         raise ChangeError(f"{name} needs a whole number.")
-    if parameter.key in ("term_min_months", "term_max_months") and not 1 <= value <= 600:
-        raise ChangeError(f"{name} needs a number of months from 1 to 600.")
+    bounds = settings.bounds.get(parameter.key)
+    if bounds is None:
+        raise ChangeError(f"{name} has no lab limits set, so it cannot be tested.")
+    if not bounds.min <= value <= bounds.max:
+        low = value_shown(f"{bounds.min:f}", parameter.unit)
+        high = value_shown(f"{bounds.max:f}", parameter.unit)
+        raise ChangeError(f"{name} can be tested from {low} to {high} (a lab limit).")
 
 
 def apply_changes(

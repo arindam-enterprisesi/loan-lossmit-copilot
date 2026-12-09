@@ -32,12 +32,11 @@ from app.services.queue import POLICY_LAB_FUNCTION, JobQueue, get_queue
 from app.services.security import CurrentUser
 from app.storage import Storage
 
-# Who may use the lab. The design asks for its own three permissions (policy.view, policy.edit,
-# policy.review); until they are added these stand in. Whatever they hold, a change is never
-# reviewed by the person who wrote or submitted it.
-VIEW = Permission.UNDERWRITING_REVIEW
-EDIT = Permission.UNDERWRITING_REVIEW
-REVIEW = Permission.UNDERWRITING_REVIEW
+# Who may use the lab (config/auth.yaml). Whatever a role holds, a change is never reviewed by the
+# person who wrote or submitted it.
+VIEW = Permission.POLICY_VIEW
+EDIT = Permission.POLICY_EDIT
+REVIEW = Permission.POLICY_REVIEW
 
 router = APIRouter(
     prefix="/lending/policy-lab",
@@ -88,6 +87,7 @@ class ReportIn(BaseModel):
 class ReviewIn(BaseModel):
     action: Literal["accept", "do_not_accept", "return"]
     note: str = Field(max_length=4000)
+    acknowledged: list[str] = Field(default_factory=list, max_length=10)
 
 
 class RuleReviewIn(BaseModel):
@@ -375,7 +375,12 @@ async def review(
     proposal_id: uuid.UUID, body: ReviewIn, user: User, session: Session
 ) -> dict[str, Any]:
     row = await service.review_proposal(
-        session, user, proposal_id, action=body.action, note=body.note
+        session,
+        user,
+        proposal_id,
+        action=body.action,
+        note=body.note,
+        acknowledged=body.acknowledged,
     )
     view = await service.proposal_view(session, user, row)
     await session.commit()

@@ -88,6 +88,15 @@ def today() -> date:
     return datetime.now(UTC).date()
 
 
+def method() -> str:
+    """How figures are worked out. A result made another way is out of date."""
+    return get_settings().version
+
+
+def stale(run: PolicyBacktest) -> bool:
+    return run.champion_hash != get_pack().content_hash or run.summary.get("method") != method()
+
+
 def code_of(proposal: PolicyProposal) -> str:
     return f"CP-{proposal.number:04d}"
 
@@ -180,6 +189,12 @@ async def policy_view(session: AsyncSession) -> dict[str, Any]:
                 "reprices": p.key in settings.reprices,
                 "used": p.key not in settings.unused,
                 "rule_id": rule_of.get(p.key),
+                "lab_limits": None
+                if (bounds := settings.bounds.get(p.key)) is None
+                else {
+                    "min": variants.value_shown(f"{bounds.min:f}", p.unit),
+                    "max": variants.value_shown(f"{bounds.max:f}", p.unit),
+                },
             }
         )
     versions = list(
@@ -390,7 +405,11 @@ async def create_backtest(
 
     def work() -> tuple[dict[str, Any], dict[str, Any]]:
         comparison = engine.Comparison(pack, records)
-        summary: dict[str, Any] = {"champion": comparison.champion_summary(), "scenarios": []}
+        summary: dict[str, Any] = {
+            "method": method(),
+            "champion": comparison.champion_summary(),
+            "scenarios": [],
+        }
         groups: dict[str, Any] = {"champion": [r.group for r in comparison.rows], "scenarios": []}
         for name, changes, variant in parsed:
             rows, result = comparison.challenge(variant)
@@ -445,7 +464,7 @@ async def backtest_view(session: AsyncSession, row: PolicyBacktest) -> dict[str,
         "id": str(row.id),
         "dataset": dataset_view(data),
         "at": row.created_at.isoformat(),
-        "out_of_date": row.champion_hash != get_pack().content_hash,
+        "out_of_date": stale(row),
         "note": engine.LIMITS_NOTE,
         "champion": champion,
         "scenarios": [
@@ -471,7 +490,7 @@ async def backtests(session: AsyncSession) -> list[dict[str, Any]]:
             "id": str(run.id),
             "dataset_name": name,
             "at": run.created_at.isoformat(),
-            "out_of_date": run.champion_hash != get_pack().content_hash,
+            "out_of_date": stale(run),
             "scenarios": [s["name"] for s in run.scenarios],
         }
         for run, name in rows.all()
@@ -557,6 +576,13 @@ async def backtest_application(
         },
         "gates": [{"id": g, "title": engine.GATE_TITLES[g]} for g in engine.gate(record)],
         "recorded_outcome": record.outcome,
+        "booked_terms": {
+            "amount": None if record.booked_amount is None else str(record.booked_amount),
+            "term_months": record.booked_term_months,
+            "differs": engine.lent_differently(record),
+        }
+        if record.booked
+        else None,
         "repayment": {
             "booked": record.booked,
             "months_on_book": record.months_on_book,
@@ -680,9 +706,37 @@ def _current_report(row: PolicyProposal) -> dict[str, Any] | None:
         return None
     latest: dict[str, Any] = row.reports[-1]
     signature = optimiser.signature(_changes_of(row.changes))
-    if latest["signature"] != signature or latest["champion_hash"] != get_pack().content_hash:
+    if (
+        latest["signature"] != signature
+        or latest["champion_hash"] != get_pack().content_hash
+        or latest.get("method") != method()
+    ):
         return None
     return latest
+
+
+def guard_review(report_version: dict[str, Any] | None) -> dict[str, Any]:
+    """What the guards of a report ask of a reviewer."""
+    found = report_version["content"]["guards"] if report_version else []
+    failed = [g for g in found if g["state"] not in engine.PASSING]
+    brief = [{"id": g["id"], "title": g["title"], "words": g["words"]} for g in failed]
+    effects = {g["id"]: g["effect"] for g in failed}
+    return {
+        "blocking": [g for g in brief if effects[g["id"]] == "block"],
+        "to_acknowledge": [g for g in brief if effects[g["id"]] == "warn"],
+        "needs_evidence": any(g["state"] == "not_enough_evidence" or g.get("note") for g in found),
+    }
+
+
+def _refuse_blocked(report_version: dict[str, Any]) -> None:
+    blocking = guard_review(report_version)["blocking"]
+    if blocking:
+        raise ApiError(
+            409,
+            "guard_blocks",
+            "A portfolio limit is not met: "
+            f"{', '.join(g['title'] for g in blocking)}. Return the change or do not accept it.",
+        )
 
 
 async def add_report(
@@ -695,8 +749,13 @@ async def add_report(
     changes = _changes_of(row.changes)
     if not changes:
         raise ApiError(409, "no_changes", "This proposal changes nothing yet.")
-    if run.champion_hash != get_pack().content_hash:
-        raise ApiError(409, "out_of_date", "The policy changed after that backtest. Run it again.")
+    if stale(run):
+        raise ApiError(
+            409,
+            "out_of_date",
+            "The policy or the way figures are worked out changed after that backtest. "
+            "Run it again.",
+        )
     signature = optimiser.signature(changes)
     scenario = next((s for s in run.summary["scenarios"] if s["signature"] == signature), None)
     if scenario is None:
@@ -715,6 +774,7 @@ async def add_report(
             "backtest_id": str(run.id),
             "signature": signature,
             "champion_hash": run.champion_hash,
+            "method": method(),
             "content": content,
             "narrative": {"status": "not_requested"},
         },
@@ -770,6 +830,7 @@ async def review_proposal(
     *,
     action: str,
     note: str,
+    acknowledged: Sequence[str] = (),
 ) -> PolicyProposal:
     states = {
         "accept": PolicyProposalState.ACCEPTED,
@@ -786,10 +847,25 @@ async def review_proposal(
     me = uuid.UUID(user.id)
     if me in (row.created_by, row.submitted_by):
         raise ApiError(403, "own_proposal", "A second person must review this change.")
-    if action == "accept" and _current_report(row) is None:
-        raise ApiError(
-            409, "out_of_date", "The policy changed after this was submitted. Return it instead."
-        )
+    seen: list[str] = []
+    if action == "accept":
+        latest = _current_report(row)
+        if latest is None:
+            raise ApiError(
+                409,
+                "out_of_date",
+                "The policy changed after this was submitted. Return it instead.",
+            )
+        _refuse_blocked(latest)
+        warnings = guard_review(latest)["to_acknowledge"]
+        missed = [g["title"] for g in warnings if g["id"] not in acknowledged]
+        if missed:
+            raise ApiError(
+                422,
+                "acknowledge_guards",
+                f"Acknowledge each guard that is not passed and say why: {', '.join(missed)}.",
+            )
+        seen = [g["id"] for g in warnings]
     row.state = states[action]
     row.reviewed_by = me
     row.reviewed_at = datetime.now(UTC)
@@ -801,7 +877,7 @@ async def review_proposal(
         "policy_proposal",
         row.id,
         before={"state": "submitted"},
-        after={"state": row.state.value},
+        after={"state": row.state.value, "acknowledged_guards": seen},
         reason=row.review_note,
     )
     return row
@@ -858,6 +934,7 @@ async def proposal_view(
         "backtest_id": str(row.backtest_id) if row.backtest_id else None,
         "reports": row.reports,
         "report_is_current": _current_report(row) is not None,
+        "guard_review": guard_review(_current_report(row)),
         "may_review": row.state == PolicyProposalState.SUBMITTED
         and me not in (row.created_by, row.submitted_by),
         "history": [
@@ -878,12 +955,14 @@ async def export_proposal(
     row = await proposal(session, proposal_id)
     if row.state != PolicyProposalState.ACCEPTED:
         raise ApiError(409, "not_accepted_yet", "Only an accepted change can be exported.")
-    if row.base_hash != get_pack().content_hash:
+    latest = _current_report(row)
+    if row.base_hash != get_pack().content_hash or latest is None:
         raise ApiError(
             409,
             "out_of_date",
             "The policy has changed since this was reviewed. Make a revision and test it again.",
         )
+    _refuse_blocked(latest)
     try:
         result = export.export(_changes_of(row.changes), code_of(row), today())
     except export.ExportError as exc:

@@ -112,3 +112,13 @@ def span(
     return ls.trace(
         name=name, run_type="chain", inputs=inputs, metadata=metadata, tags=["mortgage"]
     )
+
+
+def untraced() -> contextlib.AbstractContextManager[Any]:
+    """Nothing inside is sent to LangSmith, whatever the environment says. For prompts that hold
+    data which must not leave: ``with untraced(): ...``."""
+    if not tracing_enabled():
+        return contextlib.nullcontext()
+    import langsmith as ls
+
+    return ls.tracing_context(enabled=False)

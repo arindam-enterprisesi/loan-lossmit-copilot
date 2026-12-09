@@ -24,6 +24,9 @@ class Permission(StrEnum):
     UNDERWRITING_REVIEW = "underwriting.review"
     LOSS_MITIGATION_ACT = "loss_mitigation.act"
     BORROWER_APPLY = "borrower.apply"
+    POLICY_VIEW = "policy.view"
+    POLICY_EDIT = "policy.edit"
+    POLICY_REVIEW = "policy.review"
 
 
 class Pillar(StrEnum):

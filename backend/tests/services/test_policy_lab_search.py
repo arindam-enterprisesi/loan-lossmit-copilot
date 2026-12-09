@@ -55,9 +55,13 @@ def test_the_search_keeps_only_candidates_inside_every_guard(
     failing = [c for c in result["candidates"] if not c["passes"]]
     assert passing and failing
     for candidate in passing:
-        assert all(g["state"] == "within" for g in candidate["guards"])
+        assert all(g["state"] in engine.PASSING for g in candidate["guards"])
         assert candidate["newly_within"] > candidate["no_longer_within"]
+    # Found on the earlier months, then checked on the last twelve.
+    assert result["periods"]["cut"] == "2024-11-30"
+    assert result["periods"]["searched"] > result["periods"]["checked"] > 2000
     for candidate in result["candidates"]:
+        assert candidate["later"]["applications"] == result["periods"]["checked"]
         for change in candidate["changes"]:
             assert change["class"] not in ("mandatory", "not_in_lab")
             raised = Decimal(change["to"]) > Decimal(change["from"])

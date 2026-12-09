@@ -34,6 +34,7 @@ ANGELA = case_id("Angela Whitfield — hardship")  # Pillar 2: the loss mitigati
 ANY = frozenset({Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN})
 ONLY_LM = frozenset({Role.LOSS_MITIGATION, Role.ADMIN})  # the administrator does everything
 ONLY_UW = frozenset({Role.UNDERWRITER, Role.ADMIN})
+ONLY_ADMIN = frozenset({Role.ADMIN})
 # One body that no schema accepts: a wrong enum, a wrong type, an empty string, an unknown key.
 NONSENSE: dict[str, Any] = {
     "action": "nope",
@@ -411,7 +412,7 @@ ENDPOINTS: tuple[Endpoint, ...] = (
         ep(
             method,
             f"/api/v1/lending/policy-lab{path}",
-            roles=ONLY_UW,
+            roles=ONLY_ADMIN,
             special="the policy lab: no case",
         )
         for method, path in (

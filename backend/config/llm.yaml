@@ -1,6 +1,6 @@
 # LLM provider and model per task. Switch a task's provider here; no code change needed.
 # Read by app/llm/config.py. Every result records the provider and model it used.
-version: '2026-12-07.2'
+version: '2026-12-09.1'
 label: illustrative
 
 default_provider: bedrock
@@ -93,6 +93,8 @@ tasks:
     options:
       effort: low
   policy_reader: # reads a policy document into rules that quote it; checked in code
+    # Sonnet, not the default Haiku: steadier on the same test (docs/policy-lab-ai-evaluation.md)
+    model: global.anthropic.claude-sonnet-4-6
     max_tokens: 8192
     options:
       effort: low

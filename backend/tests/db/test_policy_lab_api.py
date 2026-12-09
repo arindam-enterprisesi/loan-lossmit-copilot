@@ -3,9 +3,11 @@
 Models are scripted. The live policy, cases and policy evaluations must come out unchanged.
 """
 
+import contextlib
 import io
 import json
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -187,13 +189,59 @@ async def test_the_whole_journey_leaves_the_live_policy_and_cases_alone(
     assert (own.status_code, own.json()["code"]) == (403, "own_proposal")
     not_yet = await client.get(f"{url}/export", headers=ADMIN)
     assert not_yet.status_code == 409
-    reviewed = await client.post(
+    # Two points higher puts too many loans above today's line: nobody can accept it.
+    waiting = (await client.get(url, headers=second_admin())).json()
+    assert [g["id"] for g in waiting["guard_review"]["blocking"]] == ["G-HIGH-RATIO"]
+    blocked = await client.post(
         f"{url}/review", headers=second_admin(), json={"action": "accept", "note": "Reviewed."}
+    )
+    assert (blocked.status_code, blocked.json()["code"]) == (409, "guard_blocks"), blocked.text
+    returned = await client.post(
+        f"{url}/review", headers=second_admin(), json={"action": "return", "note": "Too far."}
+    )
+    assert returned.json()["state"] == "returned"
+    assert (await client.get(f"{url}/export", headers=ADMIN)).status_code == 409
+
+    # A lower money-left minimum breaks no written limit, but the reviewer must say they saw it.
+    revised = [
+        {"parameter_id": "POL-DSR-TARGET", "value": "0.36"},
+        {"parameter_id": "BB-08", "value": "250"},
+    ]
+    second = (
+        await client.post(
+            f"{LAB}/proposals",
+            headers=ADMIN,
+            json={"title": "Revised", "changes": revised, "revises": proposal["id"]},
+        )
+    ).json()
+    url = f"{LAB}/proposals/{second['id']}"
+    tested = (
+        await client.post(
+            f"{LAB}/backtests",
+            headers=ADMIN,
+            json={"dataset_id": dataset["id"], "scenarios": [{"changes": revised}]},
+        )
+    ).json()
+    await client.post(f"{url}/report", headers=ADMIN, json={"backtest_id": tested["id"]})
+    submitted = await client.post(f"{url}/submit", headers=ADMIN)
+    assert submitted.json()["state"] == "submitted", submitted.text
+    warnings = submitted.json()["guard_review"]
+    assert warnings["blocking"] == [], warnings
+    seen = [g["id"] for g in warnings["to_acknowledge"]]
+    assert "G-MONEY-LEFT" in seen
+    unseen = await client.post(
+        f"{url}/review", headers=second_admin(), json={"action": "accept", "note": "Reviewed."}
+    )
+    assert (unseen.status_code, unseen.json()["code"]) == (422, "acknowledge_guards")
+    reviewed = await client.post(
+        f"{url}/review",
+        headers=second_admin(),
+        json={"action": "accept", "note": "Seen and why.", "acknowledged": seen},
     )
     assert reviewed.json()["state"] == "accepted", reviewed.text
     assert [h["action"] for h in reviewed.json()["history"]][-1] == "policy_proposal.accept"
     exported = (await client.get(f"{url}/export", headers=ADMIN)).json()
-    assert 'value: "0.42"' in exported["files"]["base.yaml"]
+    assert 'value: "0.36"' in exported["files"]["base.yaml"]
     assert (await client.get(f"{LAB}/proposals", headers=ADMIN)).json()["items"][0]["reviewer"]
 
     assert get_pack().content_hash == live
@@ -465,9 +513,53 @@ async def test_the_chat_answers_only_from_what_it_tested(
     assert suggested["today"] == {"within_limits": "63.51%", "estimated_bad_rate": "2.28%"}
 
 
-@pytest.mark.parametrize("role", [Role.LOSS_MITIGATION])
+async def test_the_chat_may_cite_a_real_rule_it_looked_up(
+    docs_client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    dataset = await import_dataset(docs_client, rows=300)
+    reply = AdapterResponse("Some are stopped only by this rule [R-DSR]. So is this [R-NOPE].")
+    gateway, _ = scripted(
+        AdapterResponse(
+            "",
+            tool_calls=(
+                ToolCall(
+                    "t1", "list_applications", {"show": "blocked_only_by", "rule_id": "R-DSR"}
+                ),
+            ),
+        ),
+        reply,
+        reply,
+    )
+
+    answer = await copilot.ask(
+        session, "Which ones?", "", uuid.UUID(dataset["id"]), None, gateway=gateway
+    )
+
+    assert answer.text == "Some are stopped only by this rule [R-DSR]."
+
+
+@pytest.mark.parametrize("role", [Role.LOSS_MITIGATION, Role.UNDERWRITER])
 async def test_a_role_without_the_permission_cannot_open_the_lab(
     client: httpx.AsyncClient, role: Role
 ) -> None:
     response = await client.get(f"{LAB}/policy", headers=auth_headers(role))
     assert response.status_code == 403
+
+
+async def test_questions_about_imported_applications_are_not_traced(
+    docs_client: httpx.AsyncClient, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: list[bool] = []
+
+    @contextlib.contextmanager
+    def untraced() -> Iterator[None]:
+        held.append(True)
+        yield
+
+    monkeypatch.setattr(copilot.tracing, "untraced", untraced)
+    dataset = await import_dataset(docs_client, rows=100)
+    gateway, _ = scripted(AdapterResponse("Nothing to add."))
+
+    await copilot.ask(session, "Anything?", "", uuid.UUID(dataset["id"]), None, gateway=gateway)
+
+    assert held == [True]

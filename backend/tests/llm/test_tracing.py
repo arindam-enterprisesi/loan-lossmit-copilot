@@ -248,3 +248,17 @@ async def test_step_is_one_named_step_with_tool_names_only(
     assert step["inputs"]["tools"] == ["lookup"]
     assert step["outputs"]["tools_called"] == []
     assert (step["outputs"]["input_tokens"], step["outputs"]["output_tokens"]) == (3, 2)
+
+
+def test_nothing_inside_untraced_is_traced(monkeypatch: pytest.MonkeyPatch) -> None:
+    from langsmith import utils
+
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    utils.get_env_var.cache_clear()  # type: ignore[attr-defined]
+    try:
+        assert utils.tracing_is_enabled()
+        with tracing.untraced():
+            assert not utils.tracing_is_enabled()
+    finally:
+        monkeypatch.delenv("LANGSMITH_TRACING")
+        utils.get_env_var.cache_clear()  # type: ignore[attr-defined]

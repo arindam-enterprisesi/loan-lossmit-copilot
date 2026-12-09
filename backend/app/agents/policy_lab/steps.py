@@ -21,9 +21,10 @@ from app.prompts.schemas.policy_lab import (
     NarrativeReview,
     PolicyStatements,
 )
+from app.services.policy_lab.engine import PASSING
 from app.services.policy_lab.report import shown
 
-READER = ("policy_reader", "policy-reader@1")
+READER = ("policy_reader", "policy-reader@2")
 ADVISOR = ("policy_advisor", "policy-advisor@1")
 WRITER = ("policy_writer", "policy-writer@1")
 CRITIC = ("policy_critic", "policy-critic@1")
@@ -79,7 +80,8 @@ async def read_policy(
         usage.add(result)
         checks = verify_quotes(result.output, chosen)
         for statement, check in zip(result.output.statements, checks, strict=True):
-            found.append({**statement.model_dump(), "verified": check.verified})
+            row = statement.model_dump()
+            found.append({**row, "value": row["value"] or None, "verified": check.verified})
     usage.failures += [
         f"quote not found on its lines: {s['lines']}" for s in found if not s["verified"]
     ]
@@ -95,10 +97,13 @@ def candidate_text(candidate: dict[str, Any], today: dict[str, Any]) -> str:
         f"{', regional policy' if c['regional'] else ''})"
         for c in candidate["changes"]
     )
-    broken = [g["title"] for g in candidate["guards"] if g["state"] != "within"]
+    broken = [g["title"] for g in candidate["guards"] if g["state"] not in PASSING]
+    later = candidate.get("later")
+    # With two periods, say which one each result is from, or the model mixes them up.
+    searched = " on the earlier period" if later else ""
     parts = [
         candidate["id"],
-        f"passes every guard: {'yes' if candidate['passes'] else 'no'}",
+        f"passes every guard{searched}: {'yes' if candidate['passes'] else 'no'}",
         f"changes: {changes}",
         f"newly within limits: {candidate['newly_within']}",
         f"no longer within limits: {candidate['no_longer_within']}",
@@ -109,6 +114,12 @@ def candidate_text(candidate: dict[str, Any], today: dict[str, Any]) -> str:
     ]
     if broken:
         parts.append(f"guards not passed: {', '.join(broken)}")
+    if later:
+        parts.append(
+            f"passes every guard on the later period: {'yes' if later['passes'] else 'no'}"
+            f", with {shown(later['within_rate'], 'ratio')} within limits and an estimated bad "
+            f"rate of {shown(later['estimated_bad_rate'], 'ratio')}"
+        )
     if candidate["not_accepted_before"]:
         parts.append("a reviewer did not accept these values before")
     return " | ".join(parts)

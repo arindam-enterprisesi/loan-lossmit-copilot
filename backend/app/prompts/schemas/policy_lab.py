@@ -39,7 +39,9 @@ class PolicyStatement(Quoted):
     """One rule read from a policy document."""
 
     parameter_key: str | None  # one of the keys listed in the prompt, or null
-    value: str | None  # the number as the document means it: 40% is 0.40
+    # The number as the document means it (40% is 0.40), or "" when none is written. Not
+    # nullable on purpose: offered null, the model left whole replies without their numbers.
+    value: str
     condition: str | None
     exception: str | None
     suggested_class: Literal["mandatory", "configurable", "conditional", "exception_based"]

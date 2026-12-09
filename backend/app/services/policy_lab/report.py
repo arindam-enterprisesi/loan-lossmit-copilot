@@ -32,6 +32,7 @@ GUARD_WORDS = {
     "within": "Within the guard",
     "broken": "Guard broken",
     "not_enough_evidence": "Not enough evidence",
+    "existing_breach": "Already over the limit, not made worse",
 }
 
 
@@ -77,10 +78,27 @@ def rule_rows(champion: dict[str, Any], challenger: dict[str, Any]) -> list[dict
     return rows
 
 
-def limitations(synthetic: bool, changes: list[dict[str, Any]]) -> list[str]:
+def limitations(
+    synthetic: bool,
+    changes: list[dict[str, Any]],
+    different_terms: int = 0,
+    periods: dict[str, Any] | None = None,
+) -> list[str]:
     found = [engine.LIMITS_NOTE]
     if synthetic:
         found.insert(0, engine.SYNTHETIC_NOTE)
+    if different_terms:
+        found.append(
+            f"{different_terms:,} past loans were booked on another amount or term than asked. "
+            "Their repayment results count only for the terms they were booked on."
+        )
+    if periods is None:
+        found.append("The data is too short to check the change on a later period.")
+    elif synthetic:
+        found.append(
+            "The synthetic formula does not change over time, so the earlier and later periods "
+            "show the method and the size of chance, not whether a real result would last."
+        )
     if any(c["regional"] for c in changes):
         found.append(
             "At least one value comes from the regional policy (v0.9). Changing it needs a change "
@@ -109,5 +127,11 @@ def build(
             "proposed": challenger["segments"],
         },
         "guards": [{**g, "words": GUARD_WORDS[g["state"]]} for g in challenger["guards"]],
-        "limitations": limitations(dataset["source"] == "synthetic", changes),
+        "periods": challenger.get("periods"),
+        "limitations": limitations(
+            dataset["source"] == "synthetic",
+            changes,
+            int(champion["different_terms_count"]["value"]),
+            challenger.get("periods"),
+        ),
     }

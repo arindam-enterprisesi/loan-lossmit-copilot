@@ -1,6 +1,6 @@
 # Settings for the policy lab (docs/policy-lab.md). ILLUSTRATIVE. No policy value is restated here:
 # values live in config/credit_policy and the lab reads them from there.
-version: "2026-12-08.1"
+version: "2026-12-09.1"
 label: illustrative
 
 # What a challenger may do with each policy value, by parameter key.
@@ -87,6 +87,42 @@ guards:
   single_reason_share_max: "0.02" # v0.9 s5
   bad_rate_tolerance: "0"
   estimate_coverage_min: "0.80"
+  # "block": a reviewer cannot accept or export a change that breaks it. "warn": the reviewer must
+  # acknowledge it and say why. The three that block are the portfolio limits of v0.9 s5.
+  effects:
+    G-EXCEPTIONS: block
+    G-ONE-REASON: block
+    G-HIGH-RATIO: block
+    G-MONEY-LEFT: warn
+    G-BAD-RATE: warn
+
+# The lowest and highest value a challenger may try, in the value's own unit. Not policy limits:
+# they only keep experiments sensible. Illustrative.
+bounds:
+  dsr_target_max: { min: "0.25", max: "0.40" }
+  dsr_exception_above: { min: "0.30", max: "0.45" }
+  unsecured_net_multiple: { min: "3", max: "8" }
+  amount_min: { min: "500", max: "5000" }
+  amount_max: { min: "10000", max: "50000" }
+  term_min_months: { min: "6", max: "36" }
+  term_max_months: { min: "12", max: "120" }
+  variable_income_reduction: { min: "0", max: "0.50" }
+  other_income_reduction: { min: "0", max: "0.60" }
+  score_elevated_from: { min: "500", max: "700" }
+  score_standard_from: { min: "600", max: "750" }
+  score_low_from: { min: "650", max: "800" }
+  officer_exposure_max: { min: "5000", max: "50000" }
+  residual_income_min: { min: "100", max: "1000" }
+  living_cost_per_member: { min: "400", max: "1200" }
+  short_tenure_months: { min: "3", max: "36" }
+  arrears_days: { min: "30", max: "90" }
+  stress_add_on: { min: "0", max: "6" }
+  country_stress_rate: { min: "5", max: "20" }
+
+# The latest months of a dataset are held back: suggestions are searched on the earlier ones and
+# then checked on these.
+periods:
+  later_months: 12
 
 risk:
   window_months: 12
@@ -127,7 +163,7 @@ bands:
 
 synthetic:
   seed: 20261208
-  rows: 2700
+  rows: 8000
   first_date: 2022-12-01
   last_date: 2025-11-30
   observed_on: 2026-12-01

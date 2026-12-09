@@ -29,6 +29,16 @@ class Guards(_Strict):
     single_reason_share_max: Decimal
     bad_rate_tolerance: Decimal
     estimate_coverage_min: Decimal
+    effects: dict[str, Literal["block", "warn"]]
+
+
+class Bounds(_Strict):
+    min: Decimal
+    max: Decimal
+
+
+class Periods(_Strict):
+    later_months: int
 
 
 class Risk(_Strict):
@@ -82,6 +92,8 @@ class LabSettings(_Strict):
     suggestions_shown: int
     failures_shown: int
     guards: Guards
+    bounds: dict[str, Bounds]
+    periods: Periods
     risk: Risk
     near_miss: NearMiss
     data: Data

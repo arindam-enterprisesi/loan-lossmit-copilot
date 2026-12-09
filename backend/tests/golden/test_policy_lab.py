@@ -143,9 +143,9 @@ def test_the_estimate_for_a_never_lent_application_comes_from_similar_loans() ->
 def test_failed_or_missing_mandatory_checks_never_move(comparison: engine.Comparison) -> None:
     loose = challenger(
         ("POL-DSR-EXCEPTION", "0.45"),
-        ("POL-EXPOSURE", "20"),
-        ("BB-17-ELEVATED", "300"),
-        ("BB-08", "0"),
+        ("POL-EXPOSURE", "8"),
+        ("BB-17-ELEVATED", "500"),
+        ("BB-08", "100"),
     )
     rows, result = comparison.challenge(loose)
     assert rows[8].group == "outside" and "G-FRAUD" in rows[8].reasons
@@ -163,8 +163,10 @@ def test_failed_or_missing_mandatory_checks_never_move(comparison: engine.Compar
         ("RS-01", "5", "not changed in the policy lab"),
         ("POL-PORT-EXCEPTIONS", "0.5", "not changed in the policy lab"),
         ("POL-DSR-EXCEPTION", "42", "ratio"),
-        ("POL-DSR-EXCEPTION", "0.50", "not below"),
-        ("BB-17-ELEVATED", "700", "not below"),
+        ("POL-DSR-EXCEPTION", "0.50", "from 30.00% to 45.00%"),
+        ("BB-17-ELEVATED", "300", "from 500 to 700"),
+        ("POL-TERM-MAX", "600", "lab limit"),
+        ("BB-17-ELEVATED", "690", "not below"),
         ("NOPE", "1", "no policy value"),
     ],
 )
@@ -194,3 +196,82 @@ def test_mandatory_checks_are_the_five_in_the_design() -> None:
 def test_a_multiple_prints_without_padding_zeros() -> None:
     assert engine.shown("7.00", "multiple") == "7 times"
     assert engine.shown("6.5", "multiple") == "6.5 times"
+
+
+def guard(result: dict, guard_id: str) -> dict:
+    return next(g for g in result["guards"] if g["id"] == guard_id)
+
+
+def test_written_limits_block_and_the_others_warn(comparison: engine.Comparison) -> None:
+    found = {g["id"]: g["effect"] for g in comparison.champion_summary()["guards"]}
+    assert found == {
+        "G-EXCEPTIONS": "block",
+        "G-ONE-REASON": "block",
+        "G-HIGH-RATIO": "block",
+        "G-MONEY-LEFT": "warn",
+        "G-BAD-RATE": "warn",
+    }
+
+
+def test_a_limit_already_missed_is_not_called_within(comparison: engine.Comparison) -> None:
+    # One of today's three loans was made outside limits: 33.33% against a limit of 5%.
+    assert guard(comparison.champion_summary(), "G-EXCEPTIONS")["state"] == "existing_breach"
+
+
+def test_every_changeable_value_has_lab_limits() -> None:
+    settings = get_settings()
+    changeable = {p.key for p in get_pack().parameters if settings.changeable(p.key)}
+    assert changeable <= set(settings.bounds)
+
+
+# T-11 asked for 24,000 and was lent 6,000 over 48 months: instalment 145.07. With debts 1,750 the
+# request gives a ratio of (1,750 + 580.30) / 5,000 = 46.61% (outside policy) and the loan that was
+# made (1,750 + 145.07) / 5,000 = 37.90% (for review, within limits).
+REVISED = replace(
+    record(11, "1750", booked=True, amount=Decimal("24000")),
+    booked_amount=Decimal("6000"),
+    booked_term_months=48,
+)
+
+
+def test_a_loan_on_smaller_terms_is_judged_on_those_terms() -> None:
+    comparison = engine.Comparison(get_pack(), [*RECORDS, REVISED])
+    assert comparison.rows[10].group == "outside"
+    assert comparison.lent[10].group == "review"
+    # It is a past loan within limits, not one made outside them.
+    assert 10 not in comparison.evidence.outside_loans
+    assert 10 in comparison.measures["book"].members
+    assert 10 not in comparison.measures["book"].as_asked
+    summary = comparison.champion_summary()
+    assert summary["different_terms_count"]["value"] == "1"
+    assert guard(summary, "G-EXCEPTIONS")["value"] == "0.2500"  # 1 of 4
+
+
+def test_its_result_is_not_evidence_for_the_larger_request() -> None:
+    small = get_settings().model_copy(
+        update={"risk": get_settings().risk.model_copy(update={"min_sample": 1})}
+    )
+    bad_when_smaller = replace(REVISED, worst_days_past_due_12m=120)
+    comparison = engine.Comparison(get_pack(), [*RECORDS, bad_when_smaller], small)
+    assert comparison.evidence.estimates[10] == Decimal(1)  # the loan that was made
+    # No loan has been made on terms like the request, so nothing is claimed about it.
+    assert comparison.evidence.asked_estimates[10] is None
+
+
+def test_the_later_period_is_the_last_twelve_months() -> None:
+    def dated(number: int, day: date) -> Record:
+        base = record(number, "900")
+        return replace(base, inputs=replace(base.inputs, reference_date=day))
+
+    records = [
+        dated(1, date(2023, 3, 1)),
+        dated(2, date(2024, 11, 30)),
+        dated(3, date(2025, 11, 30)),
+    ]
+    assert engine.cut_date(records, 12) == date(2024, 11, 30)
+    comparison = engine.Comparison(get_pack(), records)
+    _, result = comparison.challenge(challenger(("POL-DSR-EXCEPTION", "0.42")))
+    assert result["periods"]["earlier"]["applications"] == 2
+    assert result["periods"]["later"]["applications"] == 1
+    # Everything within one year: there is nothing to hold back.
+    assert engine.cut_date(RECORDS, 12) is None

@@ -13,7 +13,13 @@ from decimal import Decimal
 from typing import Any
 
 from app.services.policy_lab import variants
-from app.services.policy_lab.engine import Comparison
+from app.services.policy_lab.engine import (
+    PASSING,
+    Comparison,
+    lent_rows,
+    period_view,
+    run_policy,
+)
 from app.services.policy_lab.variants import Change
 
 
@@ -38,7 +44,7 @@ class _Tried:
 
     @property
     def passes(self) -> bool:
-        return all(g["state"] == "within" for g in self.result["guards"])
+        return all(g["state"] in PASSING for g in self.result["guards"])
 
 
 def _single_steps(comparison: Comparison, on: date) -> Iterable[tuple[str, str, Change]]:
@@ -64,7 +70,8 @@ def _try(
         pack = variants.apply_changes(comparison.champion, changes, on, comparison.settings)
     except variants.ChangeError:
         return None
-    _, result = comparison.challenge(pack)
+    rows = run_policy(pack, comparison.records)
+    result = comparison.evaluate(pack, rows, lent_rows(pack, comparison.records, rows))
     return _Tried(changes, frozenset(keys), result)
 
 
@@ -85,7 +92,12 @@ def signature(changes: Iterable[Change]) -> str:
 def search(
     comparison: Comparison, on: date, not_accepted: set[str] | None = None
 ) -> dict[str, Any]:
+    """Candidates are found on the earlier period and then checked on the later one."""
     settings = comparison.settings
+    held = comparison.periods
+    later = None
+    if held is not None:
+        cut, _, comparison, _, later = held
     loosened: list[_Tried] = []
     tightened: list[_Tried] = []
     for direction, key, change in _single_steps(comparison, on):
@@ -121,8 +133,22 @@ def search(
         rows = variants.describe(comparison.champion, item.changes, settings)
         for row, change in zip(rows, item.changes, strict=True):
             row["direction"] = "looser" if change in looser else "tighter"
+        checked = None
+        if later is not None:
+            pack = variants.apply_changes(later.champion, item.changes, on, settings)
+            ran = run_policy(pack, later.records)
+            result = later.evaluate(pack, ran, lent_rows(pack, later.records, ran))
+            checked = period_view(result)
+            states = {g["title"]: g["state"] in PASSING for g in result["guards"]}
+            checked["passes"] = all(states.values())
+            checked["differs"] = [
+                g["title"]
+                for g in item.result["guards"]
+                if (g["state"] in PASSING) != states[g["title"]]
+            ]
         return {
             "id": f"C-{number:02d}",
+            "later": checked,
             "changes": rows,
             "passes": item.passes,
             "newly_within": item.newly,
@@ -133,7 +159,7 @@ def search(
             "estimated_bad_rate": item.result["risk"]["estimated_bad_rate"]["value"],
             "estimated_bad_rate_shown": item.result["risk"]["estimated_bad_rate"]["shown"],
             "guards": [
-                {"id": g["id"], "title": g["title"], "state": g["state"]}
+                {"id": g["id"], "title": g["title"], "state": g["state"], "effect": g["effect"]}
                 for g in item.result["guards"]
             ],
             "regional": any(r["regional"] for r in rows),
@@ -141,6 +167,9 @@ def search(
         }
 
     return {
+        "periods": None
+        if held is None
+        else {"cut": cut.isoformat(), "searched": len(held[1]), "checked": len(held[3])},
         "tried": len(everything),
         "candidates": [view(n, t) for n, t in enumerate([*passing, *failing], start=1)],
         "today": {

@@ -1,6 +1,6 @@
 # Settings for the seeded demo login. Read by app/services/auth_config.py.
 # Every setting is versioned and labelled; change the version when you change a value.
-version: "2026-12-07.1"
+version: "2026-12-09.1"
 label: illustrative
 
 # How long a login token stays valid. A demo convenience, not a policy.
@@ -13,3 +13,7 @@ permissions:
   underwriting.review: [admin, underwriter]
   loss_mitigation.act: [admin, loss_mitigation]
   borrower.apply: [borrower]
+  # The policy lab. A change is never reviewed by the person who wrote or submitted it.
+  policy.view: [admin]
+  policy.edit: [admin]
+  policy.review: [admin]

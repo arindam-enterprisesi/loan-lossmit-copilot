@@ -19,6 +19,7 @@ from app.db.enums import CheckResult
 from app.services import personal_loan as pl
 from app.services.credit_policy import PolicyPack
 from app.services.policy_lab.csv_data import CHECK_COLUMNS, COLUMNS
+from app.services.policy_lab.engine import BLOCKING
 from app.services.policy_lab.settings import LabSettings, get_settings
 
 # Applications per 2,700. Other sizes are scaled from these; the rest are clean.
@@ -41,6 +42,9 @@ MIX = (
 )
 # Loans made outside today's limits, per 2,700 applications.
 OUTSIDE_LOANS = {"ratio_only": 30, "exposure_only": 30}
+# Loans made on a smaller amount than asked for, per 2,700 applications.
+REVISED_LOANS = {"ratio_only": 25, "exposure_only": 25, "amount_over": 15}
+REVISED_AMOUNT = 0.6  # the share of the request that was lent
 LENT_WITHIN = 0.88
 FULL_SIZE = 2700
 
@@ -159,6 +163,15 @@ def _build(
     return inputs, checks
 
 
+def _smaller(inputs: pl.Inputs) -> pl.Inputs:
+    return replace(inputs, amount=_money(float(inputs.amount or 0) * REVISED_AMOUNT))
+
+
+def _within(pack: PolicyPack, inputs: pl.Inputs) -> bool:
+    """Revised terms are only made where they bring the loan within today's limits."""
+    return not any(r.status in BLOCKING for r in pl.evaluate(pack, inputs).results)
+
+
 def _bad_probability(inputs: pl.Inputs, category: str) -> float:
     score = inputs.credit_score
     if score is None:
@@ -204,6 +217,7 @@ def generate(
     categories += ["clean"] * (rows - len(categories))
     rng.shuffle(categories)
     lend_outside = {k: round(v * rows / FULL_SIZE) for k, v in OUTSIDE_LOANS.items()}
+    lend_revised = {k: round(v * rows / FULL_SIZE) for k, v in REVISED_LOANS.items()}
     # Bad loans are spread by running total, so a small group is not all good by chance.
     owed: dict[str, float] = {}
     span = (config.last_date - config.first_date).days
@@ -217,10 +231,13 @@ def generate(
         cells = _cells(inputs, checks)
         cells["reference"] = f"SYN-{number:05d}"
 
-        booked = False
+        booked = revised = False
         if lend_outside.get(category, 0) > 0:
             lend_outside[category] -= 1
             booked = True
+        elif lend_revised.get(category, 0) > 0 and _within(pack, _smaller(inputs)):
+            lend_revised[category] -= 1
+            booked = revised = True
         elif category in (
             "clean",
             "ratio_for_review",
@@ -239,19 +256,22 @@ def generate(
         if booked:
             seen = config.observed_on
             months = (seen.year - applied.year) * 12 + seen.month - applied.month
-            group = category if category in OUTSIDE_LOANS else "within"
-            owed[group] = owed.get(group, 0.5) + _bad_probability(inputs, category)
+            # A revised loan is smaller, so it carries none of the request's extra risk.
+            kind = "revised" if revised else category
+            lent = _smaller(inputs).amount if revised else inputs.amount
+            group = kind if kind in OUTSIDE_LOANS else "within"
+            owed[group] = owed.get(group, 0.5) + _bad_probability(inputs, kind)
             bad = owed[group] >= 1
             if bad:
                 owed[group] -= 1
             cells.update(
-                booked_amount=str(inputs.amount),
+                booked_amount=str(lent),
                 booked_term_months=inputs.term_months,
                 months_on_book=months,
                 worst_days_past_due_12m=rng.randint(90, 180)
                 if bad
                 else rng.choice((0, 0, 0, 0, 0, 0, 15, 30, 45)),
-                loss_amount=str(_money(float(inputs.amount or 0) * 0.4)) if bad else "0",
+                loss_amount=str(_money(float(lent or 0) * 0.4)) if bad else "0",
             )
         if category == "broken":
             fault = rng.choice(("amount", "net", "duplicate", "repayment"))

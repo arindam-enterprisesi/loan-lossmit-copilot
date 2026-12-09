@@ -7,6 +7,7 @@ tested change comes back as something a person may open as a challenger.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import uuid
 from typing import Any, Literal
 
@@ -15,8 +16,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import chat
-from app.db.enums import PolicyAiUse, PolicyWorkStatus
+from app.db.enums import PolicyAiUse, PolicyDatasetSource, PolicyWorkStatus
 from app.db.models import PolicyAiRun
+from app.llm import tracing
 from app.llm.gateway import Gateway
 from app.services import personal_loan
 from app.services.credit_policy import library
@@ -25,6 +27,7 @@ from app.services.policy_lab import analysis, engine, report, service, variants
 TASK = "policy_chat"
 PROMPT = "policy-chat@1"
 LIST_LIMIT = 15
+UNSEEN = "The person cannot see this list. Write the references in the answer."
 GROUP_RATES = {
     "clear": "no_exceptions_rate",
     "review": "review_rate",
@@ -56,6 +59,11 @@ class Explain(BaseModel):
     reference: str = Field(description="An application reference such as SYN-00012.")
 
 
+def _rules(ids: Any) -> list[dict[str, str]]:
+    """Real rule IDs in the form the check on the words accepts, so an answer may cite them."""
+    return [{"id": i, "title": analysis.RULES[i][0]} for i in ids if i in analysis.RULES]
+
+
 class Lab:
     """One question's view of the selected dataset and backtest."""
 
@@ -77,6 +85,7 @@ class Lab:
         entries = library(service.today())
         return {
             "note": "Illustrative demo values.",
+            "rules": _rules(analysis.RULES),
             "values": [
                 {
                     "id": p["id"],
@@ -118,7 +127,12 @@ class Lab:
         found = analysis.analyse(await self.comparison(session), service.today())
         return {
             "findings": [
-                {"id": f["id"], "text": f["text"], "share": report.shown(f["share"], "ratio")}
+                {
+                    "id": f["id"],
+                    "text": f["text"],
+                    "share": report.shown(f["share"], "ratio"),
+                    "rules": _rules(f["rule_ids"]),
+                }
                 for f in found["findings"]
             ],
             "consistency": [n["text"] for n in found["consistency"]],
@@ -176,6 +190,8 @@ class Lab:
                 if row.reasons == (args.rule_id,)
             ]
             return {
+                "note": UNSEEN,
+                "rules": _rules([args.rule_id]),
                 "total": len(found),
                 "shown": min(len(found), LIST_LIMIT),
                 "applications": [
@@ -194,6 +210,7 @@ class Lab:
             session, self.backtest_id, show=args.show, limit=LIST_LIMIT
         )
         return {
+            "note": UNSEEN,
             "total": listed["total"],
             "shown": len(listed["items"]),
             "applications": [
@@ -212,7 +229,7 @@ class Lab:
                 "reference": record.reference,
                 "result_today": engine.GROUP_LABELS[row.group],
                 "rules_not_within": [
-                    {"rule": r.rule_id, "title": r.title, "detail": r.detail, "clause": r.clause}
+                    {"id": r.rule_id, "title": r.title, "detail": r.detail, "clause": r.clause}
                     for r in result.results
                     if r.status != "within"
                 ],
@@ -244,7 +261,7 @@ class Lab:
                     "id": c["id"],
                     "passes_every_guard": c["passes"],
                     "guards_not_passed": [
-                        g["title"] for g in c["guards"] if g["state"] != "within"
+                        g["title"] for g in c["guards"] if g["state"] not in engine.PASSING
                     ],
                     "changes": [
                         {"id": x["parameter_id"], "from": x["from"], "to": x["to"]}
@@ -254,6 +271,7 @@ class Lab:
                     "no_longer_within": c["no_longer_within"],
                     "within_limits": report.shown(c["within_rate"], "ratio"),
                     "estimated_bad_rate": report.shown(c["estimated_bad_rate"], "ratio"),
+                    "checked_on_later_period": c.get("later"),
                 }
                 for c in search["candidates"]
             ],
@@ -267,7 +285,9 @@ class Lab:
                 self.get_policy,
             ),
             "dataset_summary": (
-                "The selected past applications and today's results on them.",
+                "The selected past applications and today's results on them: how many and what "
+                "share are within limits, for review, need an exception or are outside policy, "
+                "and the observed bad rate.",
                 NoArguments,
                 self.dataset_summary,
             ),
@@ -344,16 +364,24 @@ async def ask(
     gateway: Gateway | None = None,
 ) -> chat.Answer:
     lab = Lab(dataset_id, backtest_id)
-    answer = await chat.ask(
-        session,
-        question,
-        earlier,
-        gateway=gateway,
-        tools=lab.tools(),
-        task=TASK,
-        prompt=PROMPT,
-        cite=lab.citations,
+    data = await service.dataset(session, dataset_id)
+    # The look-ups can return single applications. Only synthetic ones may be traced.
+    guard = (
+        contextlib.nullcontext()
+        if data.source == PolicyDatasetSource.SYNTHETIC
+        else tracing.untraced()
     )
+    with guard:
+        answer = await chat.ask(
+            session,
+            question,
+            earlier,
+            gateway=gateway,
+            tools=lab.tools(),
+            task=TASK,
+            prompt=PROMPT,
+            cite=lab.citations,
+        )
     # The panel shows plain text, so bold marks would be printed as they are.
     answer.text = answer.text.replace("**", "")
     return answer
