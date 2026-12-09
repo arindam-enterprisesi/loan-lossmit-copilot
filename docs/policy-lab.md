@@ -4,6 +4,8 @@ Built 8 Dec 2026 inside Personal Banking (`/personal-banking/policy-lab`). It is
 [product-plan.md](product-plan.md). A credit policy person sees how today's unsecured personal loan policy performs on
 past applications, tests changes against it, and sends a change to a second person for review.
 
+Full detail: [functional specification](fsd-policy-lab.md) · [technical specification](tsd-policy-lab.md).
+
 **It never changes the policy in force.** An accepted change is exported as config files that a person applies.
 
 ## Who does what
@@ -49,9 +51,16 @@ Only values can be tested: a new kind of rule needs code.
 
 ## Guards
 
-Exceptions at most 5% and no single reason above 2% (v0.9 §5); loans above today's 40% line at most 3%; estimated bad
-rate no worse than today's. A guard today's policy already breaks counts as broken only if it gets worse. A small
-sample reads "Not enough evidence" and does not pass.
+Exceptions at most 5%, no single reason above 2% and loans above today's 40% line at most 3% (v0.9 §5): a change that
+breaks one of these **cannot be accepted or exported**. Lowering the money-left minimum or raising the estimated bad
+rate warns, and the reviewer must acknowledge it and say why. A limit today's policy already misses reads "Already over
+the limit, not made worse". A small sample reads "Not enough evidence".
+
+## Booked terms and the later period
+
+A loan booked on another amount or term than asked is judged on what was booked. The last 12 months of data are held
+back: suggestions are searched on the earlier months and checked on those. A challenger can only try values inside the
+lab limits in `policy_lab.yaml`.
 
 ## What the figures cannot show
 
@@ -75,13 +84,12 @@ email, phone, account number) are refused. If more than 5% of rows have errors t
 
 ## Not finished
 
-- Access uses the underwriting review permission as a stand-in, so underwriters can open the lab. Separate
-  `policy.view`, `policy.edit` and `policy.review` permissions were planned and are not added.
-- The AI steps were run once with the real model on 8 Dec. Their wording can still be loose: read it against the
-  figures, which come from code.
+- Saved copilot chats, a choice of search goal, and Word or scanned policy files are not built.
+- AI wording can still be loose: read it against the figures, which come from code. Scored results are in
+  [policy-lab-ai-evaluation.md](policy-lab-ai-evaluation.md).
 - Quotes from two-column tables in a PDF often fail the exact-quote check and show as `Unclear` for a person.
 - The suggestion search takes a few minutes on a laptop.
-- The screens have not been clicked through in a browser.
+- Not every screen action has been checked in a browser.
 - The lab does not support reverting a policy from the screen.
 
 ## Code

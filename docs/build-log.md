@@ -670,3 +670,16 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
 - **Checked with the real model:** reader, advisor, report and copilot, once each on synthetic data.
 - **Not done:** copilot chats are not saved; no browser click-through.
 - **For Amogh:** `frontend/` gained the Policy lab screens and a regenerated `api-types.ts`.
+
+### 2026-12-09: policy lab review gaps
+
+- **Built:** blocking and warning guards, booked terms judged as booked, earlier and later period, lab limits on
+  experiments, scored AI evaluation, no tracing of imported rows, `policy.view`/`edit`/`review` for admin.
+- **Stand-ins:** synthetic applications now 8,000, with loans booked at 60% of the request (invented). Lab limits in
+  `policy_lab.yaml` are illustrative, not bank values. The permission stand-in of 8 Dec is gone.
+- **Fixed after the evaluation:** the reader left numbers empty (now `policy-reader@2`); the copilot's word check
+  removed sentences citing rule IDs; the copilot did not look up today's exception share, and called a list the
+  person could not see "shown above"; the advisor was not told which period each result came from.
+- **Model:** the policy reader now runs on Claude Sonnet 4.6 (steadier than Haiku 4.5 over five runs each).
+- **Not done:** no browser click-through of the new review rules; the evaluation sheet has no ratings by a person.
+- **For Amogh:** `frontend/` policy lab screens and `api-types.ts` changed.

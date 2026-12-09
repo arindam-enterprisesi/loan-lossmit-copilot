@@ -185,8 +185,9 @@ loan is later reduced below them, all are counted again and the result shows "fo
 
 - **States:** draft → submitted → accepted, not accepted or returned.
 - **Moves:** submit needs a backtest of exactly these values against today's policy, and its report. The reviewer must
-  differ from the author and the person who submitted, and writes a note. A revision is a new proposal linked to the old
-  one.
+  differ from the author and the person who submitted, and writes a note. Accept and export are refused when a written
+  portfolio limit is not met; any other guard not passed must be acknowledged. A revision is a new proposal linked to
+  the old one.
 - **Kept in:** `policy_proposals.state`; every move is an audit event.
 - **As built (8 Dec):** accepting does not change the policy. A person exports the files and applies them (see
   [policy-lab.md](policy-lab.md)). `policy_versions` keeps each version seen. There is no revert or shadow run.
