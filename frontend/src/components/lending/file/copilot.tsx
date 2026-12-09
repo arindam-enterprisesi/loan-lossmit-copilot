@@ -52,11 +52,11 @@ function Condition({ condition, open, locked, act, busy }: Pick<PartProps, "act"
         <span className={condition.decision === "rejected" ? "line-through" : ""}>{condition.edited_text ?? condition.text}</span>
         <Pill tone={condition.decision === "pending" ? "watch" : "plain"}>{humanize(condition.decision)}</Pill>
         <span className="text-xs text-muted-foreground">
-          {condition.source === "user" ? "Added by" : "Suggested by the copilot"}
+          {condition.source === "user" ? "Added by" : "Suggested by the agent"}
           {condition.source === "user" ? ` ${condition.by}` : condition.by ? ` · ${condition.by}` : ""}
         </span>
       </div>
-      {condition.edited_text ? <div className="text-xs text-muted-foreground">Copilot wrote: {condition.text}</div> : null}
+      {condition.edited_text ? <div className="text-xs text-muted-foreground">Agent wrote: {condition.text}</div> : null}
       {condition.reason ? <div className="text-xs text-muted-foreground">Reason: {condition.reason}</div> : null}
       {open && condition.source === "agent" ? (
         <div className="flex flex-wrap items-center gap-1">
@@ -92,7 +92,7 @@ function Condition({ condition, open, locked, act, busy }: Pick<PartProps, "act"
   );
 }
 
-/** The personal loan underwriting copilot: its run, the memo it drafted and the sign-off. */
+/** The personal loan underwriting agent: its run, the memo it drafted and the sign-off. */
 export function Copilot({ file, act, busy }: PartProps) {
   const [note, setNote] = useState("");
   const [own, setOwn] = useState("");
@@ -107,12 +107,12 @@ export function Copilot({ file, act, busy }: PartProps) {
 
   return (
     <Section
-      title="Underwriting copilot"
+      title="Underwriting agent"
       note="A supervisor plans, agents read the credit policy and try other terms, a writer drafts the memo, and a critic and code check it. You sign it off and record the outcome."
     >
       {locked ? null : (
         <Button size="sm" disabled={busy || running} onClick={() => act("memo")}>
-          {report ? "Run it again" : "Run the underwriting copilot"}
+          {report ? "Run it again" : "Run the underwriting agent"}
         </Button>
       )}
       {running && job ? (

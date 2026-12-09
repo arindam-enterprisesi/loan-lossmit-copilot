@@ -115,6 +115,7 @@ function Hint({ parameter }: { parameter?: Parameter }) {
     parameter.regional ? "regional policy" : null,
     parameter.reprices ? "also changes some interest rates" : null,
     parameter.class === "conditional" ? "applies only to variable rates" : null,
+    parameter.lab_limits ? `lab limits ${parameter.lab_limits.min} to ${parameter.lab_limits.max}` : null,
   ].filter(Boolean);
   return <span className="text-xs text-muted-foreground">{notes.join(" · ")}</span>;
 }

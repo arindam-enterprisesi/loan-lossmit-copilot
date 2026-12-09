@@ -8,7 +8,7 @@ export const PB_NAV: { slug: string; label: string; icon: LucideIcon; perCase?: 
   { slug: "affordability", label: "Affordability and policy", icon: Calculator, perCase: true },
   { slug: "checks", label: "Checks and exceptions", icon: ClipboardCheck, perCase: true },
   { slug: "revised-terms", label: "Revised terms", icon: Repeat, perCase: true },
-  { slug: "underwriting-copilot", label: "Underwriting copilot", icon: Bot, perCase: true },
+  { slug: "underwriting-copilot", label: "Underwriting agent", icon: Bot, perCase: true },
   { slug: "messages", label: "Messages", icon: Mail, perCase: true },
   { slug: "policy-lab", label: "Policy lab", icon: FlaskConical },
 ];

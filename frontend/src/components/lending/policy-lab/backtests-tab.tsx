@@ -6,7 +6,7 @@ import { ErrorNotice } from "@/components/shared/error-notice";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { groupLabel, policyLab, type ApplicationDetail, type ApplicationRow, type Backtest, type Side } from "@/lib/policy-lab";
-import { Grid, GuardPill, SELECT, message, useAction } from "./shared";
+import { Grid, GuardGrid, PeriodGrid, SELECT, message, useAction } from "./shared";
 
 const SHOW: [string, string][] = [
   ["changed", "All that changed"],
@@ -75,7 +75,8 @@ export function BacktestsTab({ backtestId, onSelect, onProposed }: {
                   </li>
                 ))}
               </ul>
-              <Grid label={`Guards for ${scenario.name}`} head={["Guard", "Figure", "Result"]} rows={scenario.result.guards.map((g) => [g.title, g.shown, <GuardPill key="s" state={g.state} />])} />
+              <GuardGrid label={`Guards for ${scenario.name}`} guards={scenario.result.guards} />
+              <PeriodGrid label={`Periods for ${scenario.name}`} periods={scenario.result.periods} />
               <Grid
                 label={`Rules for ${scenario.name}`}
                 head={["Rule that keeps files out of limits", "Today", "Challenger"]}
@@ -191,6 +192,12 @@ function Applications({ run }: { run: Backtest }) {
                   ? `A loan was made: ${open.repayment.months_on_book} months on book, worst ${open.repayment.worst_days_past_due_12m} days past due in 12 months.`
                   : "No loan was made, so there is no repayment history."}
               </p>
+              {open.booked_terms?.differs ? (
+                <p>
+                  <Pill tone="watch">Booked on other terms</Pill> Asked for BBD {open.application?.amount} over {open.application?.term_months} months;
+                  lent BBD {open.booked_terms.amount} over {open.booked_terms.term_months} months. The repayment history is about the loan that was made.
+                </p>
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-2">
                 <OneSide title="Today" side={open.today} />
                 <OneSide title="Challenger" side={open.proposed} />

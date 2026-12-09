@@ -5,7 +5,7 @@ import { FIELD, Labelled, Pill, Section, day } from "@/components/lending/parts"
 import { ErrorNotice } from "@/components/shared/error-notice";
 import { Button } from "@/components/ui/button";
 import { policyLab, type Proposal, type ProposalSummary, type Report } from "@/lib/policy-lab";
-import { Grid, download, message, useAction, usePoll } from "./shared";
+import { Grid, GuardGrid, PeriodGrid, download, message, useAction, usePoll } from "./shared";
 
 const STATE: Record<ProposalSummary["state"], [string, string]> = {
   draft: ["plain", "Draft"],
@@ -69,19 +69,33 @@ function One({ proposal, datasetId, onChanged, onSelect }: {
 }) {
   const { busy, error, run } = useAction();
   const [note, setNote] = useState("");
+  const [seen, setSeen] = useState<string[]>([]);
   const [exported, setExported] = useState<Awaited<ReturnType<typeof policyLab.exportChange>> | null>(null);
   useEffect(() => {
     setExported(null);
     setNote("");
+    setSeen([]);
   }, [proposal.id]);
   const report = proposal.reports.at(-1);
   const changes = proposal.changes.map((c) => ({ parameter_id: c.parameter_id, value: c.to }));
-  const review = (action: "accept" | "do_not_accept" | "return") => run(async () => onChanged(await policyLab.review(proposal.id, action, note)));
+  const review = (action: "accept" | "do_not_accept" | "return") => run(async () => onChanged(await policyLab.review(proposal.id, action, note, seen)));
+  const guards = proposal.guard_review ?? { blocking: [], to_acknowledge: [], needs_evidence: false };
+  const open = proposal.state === "draft" || proposal.state === "submitted";
+  const unseen = guards.to_acknowledge.some((g) => !seen.includes(g.id));
 
   return (
     <>
       <Section title={`${proposal.code}: ${proposal.title}`}>
-        <p><Pill tone={STATE[proposal.state][0]}>{STATE[proposal.state][1]}</Pill></p>
+        <p>
+          <Pill tone={STATE[proposal.state][0]}>{STATE[proposal.state][1]}</Pill>{" "}
+          {guards.needs_evidence ? <Pill tone="watch">Needs more evidence</Pill> : null}
+        </p>
+        {open && guards.blocking.length ? (
+          <div className="rounded-lg border border-destructive p-3 text-sm" role="alert">
+            <p className="font-semibold">This change cannot be accepted: a portfolio limit is not met.</p>
+            {guards.blocking.map((g) => <p key={g.id}>{g.title}: {g.words}</p>)}
+          </div>
+        ) : null}
         {proposal.out_of_date ? <p className="text-sm"><Pill tone="bad">The policy has changed since this was tested</Pill></p> : null}
         <ul className="text-sm">
           {proposal.changes.map((c) => (
@@ -127,11 +141,26 @@ function One({ proposal, datasetId, onChanged, onSelect }: {
         ) : null}
         {proposal.may_review ? (
           <div className="space-y-2 rounded-lg border p-3">
+            {guards.to_acknowledge.length ? (
+              <fieldset className="space-y-1 text-sm">
+                <legend className="font-semibold">Guards not passed. To accept, tick each and say why in your note.</legend>
+                {guards.to_acknowledge.map((g) => (
+                  <label key={g.id} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={seen.includes(g.id)}
+                      onChange={(e) => setSeen(e.target.checked ? [...seen, g.id] : seen.filter((id) => id !== g.id))}
+                    />
+                    {g.title}: {g.words}
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
             <Labelled label="Your note (needed)">
               <textarea className={FIELD} rows={3} aria-label="Review note" value={note} onChange={(e) => setNote(e.target.value)} />
             </Labelled>
             <div className="flex flex-wrap gap-2">
-              <Button disabled={busy || !note.trim()} onClick={() => review("accept")}>Accept change</Button>
+              <Button disabled={busy || !note.trim() || unseen || guards.blocking.length > 0} onClick={() => review("accept")}>Accept change</Button>
               <Button variant="outline" disabled={busy || !note.trim()} onClick={() => review("do_not_accept")}>Do not accept</Button>
               <Button variant="outline" disabled={busy || !note.trim()} onClick={() => review("return")}>Return for revision</Button>
             </div>
@@ -194,7 +223,8 @@ function ImpactReport({ report, code }: { report: Report; code: string }) {
       ) : null}
       <Grid label="Report figures" head={["ID", "Measure", "Today", "Proposed"]} rows={content.metrics.map((m) => [m.id, m.label, m.today, m.proposed])} />
       <Grid label="Report rules" head={["Rule", "Today", "Proposed"]} rows={content.rules.map((r) => [`${r.title} (${r.rule_id})`, r.today, r.proposed])} />
-      <Grid label="Report guards" head={["Guard", "Figure", "Result"]} rows={content.guards.map((g) => [g.title, g.shown, g.words])} />
+      <GuardGrid label="Report guards" guards={content.guards} />
+      <PeriodGrid label="Report periods" periods={content.periods} />
       <div className="text-sm">
         <p className="font-semibold text-navy">Limitations</p>
         <ul className="list-disc pl-5">

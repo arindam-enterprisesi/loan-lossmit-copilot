@@ -42,8 +42,41 @@ describe("ReviewsTab", () => {
     fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "Looked at the guards." } });
     fireEvent.click(accept);
 
-    expect(api.review).toHaveBeenCalledWith("p1", "accept", "Looked at the guards.");
+    expect(api.review).toHaveBeenCalledWith("p1", "accept", "Looked at the guards.", []);
     expect(container.textContent).not.toMatch(WORDS);
+  });
+
+  it("cannot accept a change that does not meet a portfolio limit", async () => {
+    api.proposals.mockResolvedValue({ items: [summary] });
+    api.proposal.mockResolvedValue({
+      ...proposal,
+      guard_review: { blocking: [{ id: "G-HIGH-RATIO", title: "Above today's line", words: "Guard broken" }], to_acknowledge: [], needs_evidence: false },
+    });
+    render(<ReviewsTab proposalId="p1" onSelect={vi.fn()} datasetId={null} />);
+
+    const accept = await screen.findByRole("button", { name: "Accept change" });
+    fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "Seen." } });
+    expect(accept).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Return for revision" })).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("cannot be accepted");
+  });
+
+  it("needs each warning ticked before accepting", async () => {
+    api.proposals.mockResolvedValue({ items: [summary] });
+    api.proposal.mockResolvedValue({
+      ...proposal,
+      guard_review: { blocking: [], to_acknowledge: [{ id: "G-BAD-RATE", title: "Estimated bad rate", words: "Guard broken" }], needs_evidence: true },
+    });
+    api.review.mockResolvedValue(proposal);
+    render(<ReviewsTab proposalId="p1" onSelect={vi.fn()} datasetId={null} />);
+
+    const accept = await screen.findByRole("button", { name: "Accept change" });
+    fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "Inside chance." } });
+    expect(accept).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(accept);
+    expect(api.review).toHaveBeenLastCalledWith("p1", "accept", "Inside chance.", ["G-BAD-RATE"]);
+    expect(screen.getByText("Needs more evidence")).toBeInTheDocument();
   });
 
   it("tells the author that a second person must review", async () => {

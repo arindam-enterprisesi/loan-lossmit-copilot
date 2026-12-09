@@ -299,7 +299,7 @@ describe("underwriting copilot", () => {
     const job = { status: "running", stage: "writing", progress: 0.45, error: null };
     render(<Copilot file={{ case: { status: "with_our_team" }, report: null, agents_job: job } as unknown as StaffFile} act={vi.fn()} busy={false} />);
     expect(screen.getByRole("status")).toHaveTextContent("Writing the memo");
-    expect(screen.getByRole("button", { name: "Run the underwriting copilot" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run the underwriting agent" })).toBeDisabled();
   });
 });
 

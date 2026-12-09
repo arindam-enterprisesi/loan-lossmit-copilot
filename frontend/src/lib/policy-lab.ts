@@ -54,6 +54,7 @@ export interface Parameter {
   reprices: boolean;
   used: boolean;
   rule_id: string | null;
+  lab_limits?: { min: string; max: string } | null;
 }
 
 export interface Passage {
@@ -103,8 +104,28 @@ export interface Metric {
 export interface Guard {
   id: string;
   title: string;
-  state: "within" | "broken" | "not_enough_evidence";
+  state: "within" | "broken" | "not_enough_evidence" | "existing_breach";
   shown: string;
+  effect?: "block" | "warn";
+  note?: string | null;
+}
+
+/** A guard in one of these states does not count against a change. */
+export const passes = (state: string) => state === "within" || state === "existing_breach";
+
+export interface PeriodFigures {
+  applications: number;
+  within_rate: string;
+  newly_within: number;
+  estimated_bad_rate: string;
+  guards_not_passed: string[];
+}
+
+export interface Periods {
+  cut: string;
+  earlier: PeriodFigures;
+  later: PeriodFigures;
+  differs: string[];
 }
 
 export interface Summary {
@@ -114,6 +135,7 @@ export interface Summary {
   lending_volume: Metric;
   risk: { observed_bad_rate: Metric; estimated_bad_rate: Metric; observed_interval: string[] | null };
   guards: Guard[];
+  different_terms_count?: Metric;
 }
 
 export interface Candidate {
@@ -128,6 +150,7 @@ export interface Candidate {
   guards: { id: string; title: string; state: string }[];
   regional: boolean;
   not_accepted_before: boolean;
+  later?: (PeriodFigures & { passes: boolean; differs: string[] }) | null;
 }
 
 export interface SuggestionRun {
@@ -135,7 +158,12 @@ export interface SuggestionRun {
   status: "queued" | "running" | "done" | "failed";
   error: string | null;
   output: {
-    search: { tried: number; candidates: Candidate[]; today: { within_rate_shown: string; estimated_bad_rate_shown: string } };
+    search: {
+      tried: number;
+      candidates: Candidate[];
+      today: { within_rate_shown: string; estimated_bad_rate_shown: string };
+      periods?: { cut: string; searched: number; checked: number } | null;
+    };
     advice?: { suggestions: { candidate_id: string; why: string; check_first: string[]; finding_ids: string[] }[]; note: string };
     advice_unavailable?: string;
   } | null;
@@ -188,7 +216,7 @@ export interface Backtest {
     changes: DescribedChange[];
     metrics: MetricRow[];
     rules: RuleRow[];
-    result: Summary & { movement: Movement; segments: Segments };
+    result: Summary & { movement: Movement; segments: Segments; periods?: Periods | null };
   }[];
 }
 
@@ -222,6 +250,8 @@ export interface ApplicationDetail {
   reference: string;
   gates: { id: string; title: string }[];
   recorded_outcome: string | null;
+  application?: { amount: string; term_months: number };
+  booked_terms?: { amount: string | null; term_months: number | null; differs: boolean } | null;
   repayment: { booked: boolean; months_on_book: number | null; worst_days_past_due_12m: number | null };
   today: Side;
   proposed: Side;
@@ -252,6 +282,7 @@ export interface Report {
     movement: Movement;
     guards: (Guard & { words: string })[];
     limitations: string[];
+    periods?: Periods | null;
   };
   narrative: {
     status: "not_requested" | "queued" | "ready" | "not_available";
@@ -262,11 +293,18 @@ export interface Report {
   };
 }
 
+export interface GuardReview {
+  blocking: { id: string; title: string; words: string }[];
+  to_acknowledge: { id: string; title: string; words: string }[];
+  needs_evidence: boolean;
+}
+
 export interface Proposal extends ProposalSummary {
   changes: DescribedChange[];
   rationale: string;
   reports: Report[];
   report_is_current: boolean;
+  guard_review?: GuardReview;
   may_review: boolean;
   history: { at: string; action: string; by: string; reason: string | null }[];
 }
@@ -344,8 +382,8 @@ export const policyLab = {
     send<Proposal>("POST", "/proposals", body),
   report: (id: string, backtest_id: string) => send<Proposal>("POST", `/proposals/${id}/report`, { backtest_id }),
   submit: (id: string) => send<Proposal>("POST", `/proposals/${id}/submit`),
-  review: (id: string, action: "accept" | "do_not_accept" | "return", note: string) =>
-    send<Proposal>("POST", `/proposals/${id}/review`, { action, note }),
+  review: (id: string, action: "accept" | "do_not_accept" | "return", note: string, acknowledged: string[] = []) =>
+    send<Proposal>("POST", `/proposals/${id}/review`, { action, note, acknowledged }),
   exportChange: (id: string) => send<{ files: Record<string, string>; diff: string; notes: string[] }>("GET", `/proposals/${id}/export`),
   documents: () => send<{ items: PolicyDocumentSummary[] }>("GET", "/documents"),
   document: (id: string) => send<PolicyDocument>("GET", `/documents/${id}`),

@@ -5,8 +5,8 @@ import { Pill, Section } from "@/components/lending/parts";
 import { ErrorNotice } from "@/components/shared/error-notice";
 import { StatCard } from "@/components/shared/stat-card";
 import { Button } from "@/components/ui/button";
-import { GROUPS, policyLab, type Analysis, type Candidate, type SuggestionRun } from "@/lib/policy-lab";
-import { Bar, Grid, GuardPill, message, useAction, usePoll, type Draft } from "./shared";
+import { GROUPS, passes, policyLab, type Analysis, type Candidate, type SuggestionRun } from "@/lib/policy-lab";
+import { Bar, GuardGrid, message, useAction, usePoll, type Draft } from "./shared";
 
 const waiting = (run: SuggestionRun | null) => run?.status === "queued" || run?.status === "running";
 
@@ -60,7 +60,12 @@ export function AnalysisTab({ datasetId, onUse }: { datasetId: string; onUse: (d
         </ul>
       </Section>
       <Section title="Portfolio guards today">
-        <Grid label="Guards today" head={["Guard", "Figure", "Result"]} rows={summary.guards.map((g) => [g.title, g.shown, <GuardPill key="s" state={g.state} />])} />
+        <GuardGrid label="Guards today" guards={summary.guards} />
+        {summary.different_terms_count && summary.different_terms_count.value !== "0" ? (
+          <p className="text-sm text-muted-foreground">
+            {summary.different_terms_count.shown} past loans were booked on another amount or term than asked. Each is judged on the terms it was booked on.
+          </p>
+        ) : null}
       </Section>
       <Section title="Suggested changes" note="Code makes and tests each candidate. The AI only picks among those that pass every guard and says why.">
         <Button
@@ -85,6 +90,12 @@ function Suggestions({ output, onUse }: { output: NonNullable<SuggestionRun["out
       <p className="text-sm text-muted-foreground">
         {search.tried} combinations tested. Today: {search.today.within_rate_shown} within limits, estimated bad rate {search.today.estimated_bad_rate_shown}.
       </p>
+      {search.periods ? (
+        <p className="text-sm text-muted-foreground">
+          Searched on {search.periods.searched.toLocaleString("en-US")} applications up to {search.periods.cut}, then checked on the{" "}
+          {search.periods.checked.toLocaleString("en-US")} after it.
+        </p>
+      ) : null}
       {advice?.note ? <p className="text-sm">{advice.note}</p> : null}
       {unavailable ? <p className="text-sm text-muted-foreground">AI explanation not available: {unavailable}</p> : null}
       {search.candidates.length === 0 ? <p className="text-sm">No change adds applications within limits.</p> : null}
@@ -107,9 +118,16 @@ function Suggestions({ output, onUse }: { output: NonNullable<SuggestionRun["out
           <p className="mt-1">
             {c.newly_within} newly within limits, {c.no_longer_within} no longer within. Within limits {c.within_rate_shown}; estimated bad rate {c.estimated_bad_rate_shown}.
           </p>
-          {c.guards.filter((g) => g.state !== "within").map((g) => (
+          {c.guards.filter((g) => !passes(g.state)).map((g) => (
             <p key={g.id} className="text-muted-foreground">Not passed: {g.title}</p>
           ))}
+          {c.later ? (
+            <div className="mt-1">
+              <Pill tone={c.later.passes ? "good" : "watch"}>{c.later.passes ? "Holds on the later period" : "Does not hold on the later period"}</Pill>{" "}
+              {c.later.newly_within} newly within limits, estimated bad rate {c.later.estimated_bad_rate}.
+              {c.later.guards_not_passed.length ? <span className="block text-muted-foreground">Not passed later: {c.later.guards_not_passed.join(", ")}</span> : null}
+            </div>
+          ) : null}
           {why(c) ? (
             <div className="mt-2 rounded bg-accent p-2">
               <p>{why(c)?.why} <span className="text-muted-foreground">{why(c)?.finding_ids.join(", ")}</span></p>
