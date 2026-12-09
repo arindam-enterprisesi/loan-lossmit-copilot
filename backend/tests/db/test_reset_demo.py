@@ -1,7 +1,8 @@
 """``python -m app.db.reset_demo``: one command back to a clean demo state.
 
-It empties the database by undoing and redoing the migrations (the audit table refuses DELETE and
-TRUNCATE on purpose), removes the stored files, seeds the users and the two cases with their
+It empties the database by dropping its schemas and applying the migrations again (the audit table
+refuses DELETE and TRUNCATE on purpose), removes the stored files, seeds the users and the two
+cases with their
 profiles and Angela's simulated loan record (no sample results), and optionally uploads each
 borrower's documents and reads them in-process (no Redis or worker). These tests run it against
 throwaway databases and moto S3.
@@ -269,6 +270,53 @@ def test_a_missing_rendered_folder_says_how_to_make_it(
             upload=True,
             fake_reader=True,
             rendered_dir=tmp_path / "nothing-here",
+        )
+
+
+# --- the personal loans ---------------------------------------------------------------------
+
+
+def test_personal_loans_are_filed_afresh_with_nothing_recorded_on_them(
+    fresh_db_url: str, s3_storage: Storage
+) -> None:
+    def reset_with_loans() -> reset.ResetSummary:
+        return reset.reset_demo(
+            fresh_db_url,
+            s3_storage,
+            personal_loans=True,
+            fake_reader=True,
+            ingestion_config=FAST,
+        )
+
+    reset_with_loans()
+    # The second run empties a database that holds borrower accounts and filed applications.
+    summary = reset_with_loans()
+
+    filed = query(
+        fresh_db_url,
+        "SELECT case_ref, borrower_names, status FROM cases "
+        "WHERE product = 'personal_loan' ORDER BY case_ref",
+    )
+    assert [tuple(r) for r in filed] == [
+        ("PL-0001", ["Marcus Alleyne"], "with_our_team"),
+        ("PL-0002", ["Shanelle Greenidge"], "with_our_team"),
+        ("PL-0003", ["Trevor Boyce"], "with_our_team"),
+    ]
+    assert (summary.applications, summary.documents) == (3, 15)
+    untouched = query(
+        fresh_db_url,
+        "SELECT (SELECT count(*) FROM agent_runs), (SELECT count(*) FROM reports), "
+        "(SELECT count(*) FROM review_conditions), (SELECT count(*) FROM application_outcomes)",
+    )
+    assert tuple(untouched[0]) == (0, 0, 0, 0)
+
+
+def test_filing_personal_loans_needs_storage_before_anything_is_emptied(
+    fresh_db_url: str,
+) -> None:
+    with pytest.raises(reset.ResetError, match="S3_BUCKET"):
+        reset.reset_demo(
+            fresh_db_url, Storage(_settings(bucket="")), personal_loans=True, fake_reader=True
         )
 
 
