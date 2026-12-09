@@ -41,6 +41,10 @@ Log in with `POST /api/v1/auth/login` (`{"username", "password"}`) and send the 
 `Authorization: Bearer <token>`. `make seed` (`python -m app.db.seed`) adds only the users and the
 two empty cases, without the reset.
 
+Day to day, after the first setup: `python start.py` starts postgres, redis, the api and the worker,
+applies migrations and runs the real frontend on :3000 (not the placeholder). Ctrl+C stops it all;
+`python start.py --help` lists the options.
+
 Other `make` targets: `make down` (`docker compose down`), `make test` (`cd backend && uv run pytest`).
 `docs/handover-abhay.md` says how to run and test each module.
 
@@ -263,7 +267,7 @@ in for the models and the agents.
 ## Demo reset
 
 `make reset-demo` (`cd backend && uv run python -m app.db.reset_demo --yes --upload`) puts the demo
-back to a clean state: it undoes and redoes the migrations (which also clears the append-only audit
+back to a clean state: it drops the tables and applies the migrations again (which also clears the audit
 history), removes the stored files, seeds the demo users, both cases with their profiles and Angela's
 simulated loan record, then uploads and reads every demo document in the same process, with no worker.
 It seeds no result: every hardship profile, budget, waterfall and report comes from a run a person
@@ -271,6 +275,19 @@ starts. Run `make data` first and have S3 set up in `.env`. `--fake-reader` read
 with the rule-based reader when no model provider works; leave `--upload` off to skip the documents.
 It needs `--yes` and refuses any database that is not local, because it empties the database it is
 pointed at.
+
+The reset removes the Barbados personal loans too. Add `--personal-loans` to file all three again
+(Marcus Alleyne, Shanelle Greenidge, Trevor Boyce) with their documents, submitted and with no memo
+or outcome on them (needs S3, not `make data`):
+
+```bash
+cd backend && uv run python -m app.db.reset_demo --yes --upload --personal-loans --fake-reader
+```
+
+Their borrower accounts are `marcus.alleyne@`, `shanelle.greenidge@` and `trevor.boyce@example.test`,
+password `demo-borrower`.
+
+After a reset, run `docker compose restart api worker`.
 
 ## Layout
 
