@@ -4616,7 +4616,10 @@ paths:
       tags: [policy-lab]
       operationId: reviewPolicyProposal
       summary: A second person's review of a submitted change
-      description: The author and the person who submitted it are refused. Nothing goes live.
+      description: >-
+        The author and the person who submitted it are refused. Accept is refused (409 guard_blocks)
+        when a portfolio limit is not met, and needs each other guard that is not passed listed in
+        acknowledged. Nothing goes live.
       security: [{bearerAuth: []}]
       parameters:
       - {name: proposal_id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -4630,6 +4633,11 @@ paths:
               properties:
                 action: {type: string, enum: [accept, do_not_accept, return]}
                 note: {type: string, maxLength: 4000}
+                acknowledged:
+                  type: array
+                  maxItems: 10
+                  items: {type: string}
+                  description: IDs of the warning guards the reviewer has seen.
       responses:
         '200': {description: The proposal, content: {application/json: {schema: {type: object}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}

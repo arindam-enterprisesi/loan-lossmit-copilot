@@ -2172,7 +2172,7 @@ export interface paths {
         put?: never;
         /**
          * A second person's review of a submitted change
-         * @description The author and the person who submitted it are refused. Nothing goes live.
+         * @description The author and the person who submitted it are refused. Accept is refused (409 guard_blocks) when a portfolio limit is not met, and needs each other guard that is not passed listed in acknowledged. Nothing goes live.
          */
         post: operations["reviewPolicyProposal"];
         delete?: never;
@@ -9683,6 +9683,8 @@ export interface operations {
                     /** @enum {string} */
                     action: "accept" | "do_not_accept" | "return";
                     note: string;
+                    /** @description IDs of the warning guards the reviewer has seen. */
+                    acknowledged?: string[];
                 };
             };
         };
