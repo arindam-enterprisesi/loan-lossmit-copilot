@@ -1,6 +1,6 @@
 "use client";
 
-import { Banknote, Home, LayoutDashboard, Landmark, MessageSquare, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Banknote,Home, LayoutDashboard, Landmark, MessageSquare, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { SignOutButton } from "@/components/auth/sign-out-button";
@@ -48,19 +48,17 @@ export function StaffSidebar({ user }: { user: SessionUser | null }) {
 
   return (
     <nav aria-label={`${title} navigation`} className="flex w-64 shrink-0 flex-col gap-4 border-r bg-sidebar px-3 py-5">
+      {banking ? (
+        // The other copilots are one step away, in Home's menu.
+        <Link href="/" className="flex items-center gap-1.5 px-2 text-xs font-semibold text-muted-foreground hover:text-teal">
+          <ArrowLeft className="size-3.5" />
+          Home
+        </Link>
+      ) : null}
       <div className="px-2">
         <div className="font-heading text-base font-bold text-teal">{title}</div>
         <div className="mt-0.5 text-[11px] uppercase tracking-wider text-muted-foreground">Synthetic data only</div>
       </div>
-      {banking ? (
-        <div className="flex flex-wrap gap-x-3 px-3 text-xs">
-          {WORKSPACE_LINKS.filter((l) => l.href !== "/personal-banking").map((l) => (
-            <Link key={l.href} href={l.href} className="font-semibold text-teal underline">
-              {l.label}
-            </Link>
-          ))}
-        </div>
-      ) : null}
       <ul className="flex flex-col gap-0.5">
         {items.map(({ href, label, icon: Icon, active, soon }) => (
           <li key={label}>

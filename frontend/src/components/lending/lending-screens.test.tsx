@@ -235,6 +235,9 @@ describe("Personal Banking menu", () => {
     expect(screen.getByText("Personal Banking Copilot")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Affordability and policy" })).toHaveAttribute("href", "/personal-banking/affordability?case=c9");
     expect(screen.getByRole("link", { name: "Cases" })).toHaveAttribute("aria-current", "page");
+    // One way back, not a second menu.
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("link", { name: "Loss mitigation" })).toBeNull();
   });
 
   it("leaves the general menu elsewhere", () => {

@@ -31,6 +31,22 @@ function Counts({ values, label }: { values: Record<string, number>; label: (key
   );
 }
 
+/** The two figures a card leads with, kept apart so they cannot be read as one number. */
+function Headline({ total, waiting }: { total: number; waiting: number }) {
+  return (
+    <dl className="grid grid-cols-2 divide-x rounded-lg bg-accent py-3">
+      <div className="px-4">
+        <dt className="text-xs text-muted-foreground">Cases</dt>
+        <dd className="text-3xl font-bold text-teal">{total}</dd>
+      </div>
+      <div className="px-4">
+        <dt className="text-xs text-muted-foreground">Waiting on us</dt>
+        <dd className="text-3xl font-bold text-navy">{waiting}</dd>
+      </div>
+    </dl>
+  );
+}
+
 /** What the policy checks found across personal loan files, and the portfolio limits. */
 function PersonalBankingSummary({ summary }: { summary: Dashboard["personal_banking"] }) {
   return (
@@ -82,29 +98,29 @@ export function DashboardScreen() {
           <div className="grid gap-4 lg:grid-cols-3">
             {data.cards.map((card) => (
               <Section key={card.key} title={card.label} note={`Amounts in ${card.currency}`}>
-                <div className="flex items-baseline gap-4">
-                  <div>
-                    <div className="text-3xl font-bold text-teal">{card.total}</div>
-                    <div className="text-xs text-muted-foreground">cases</div>
-                  </div>
-                  <div>
-                    <div className="text-3xl font-bold text-navy">{card.needing_attention}</div>
-                    <div className="text-xs text-muted-foreground">waiting on us</div>
-                  </div>
+                <Headline total={card.total} waiting={card.needing_attention} />
+                {/* Room for two rows, so the footers of neighbouring cards line up. */}
+                <div className="min-h-11">
+                  <Counts values={card.by_status} label={(k) => k} />
                 </div>
-                <Counts values={card.by_status} label={(k) => k} />
-                {card.oldest_waiting ? (
-                  <p className="text-xs">
-                    Longest waiting:{" "}
-                    <Link href={casePath(card.oldest_waiting.id, card.oldest_waiting.case_ref)} className="font-semibold text-teal underline">
-                      {card.oldest_waiting.case_ref}
-                    </Link>{" "}
-                    ({card.oldest_waiting.days} days)
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                  <p className="text-xs text-muted-foreground">
+                    {card.oldest_waiting ? (
+                      <>
+                        Longest waiting:{" "}
+                        <Link href={casePath(card.oldest_waiting.id, card.oldest_waiting.case_ref)} className="font-semibold text-teal underline">
+                          {card.oldest_waiting.case_ref}
+                        </Link>{" "}
+                        ({card.oldest_waiting.days} {card.oldest_waiting.days === 1 ? "day" : "days"})
+                      </>
+                    ) : (
+                      "Nothing waiting"
+                    )}
                   </p>
-                ) : null}
-                <Link href={OPEN_AT[card.key]} className="text-sm font-semibold text-teal underline">
-                  Open
-                </Link>
+                  <Link href={OPEN_AT[card.key]} className="text-sm font-semibold text-teal underline">
+                    Open
+                  </Link>
+                </div>
               </Section>
             ))}
           </div>
@@ -132,15 +148,8 @@ export function PersonalBankingDashboard() {
       {data && card ? (
         <>
           <Section title="Applications">
-            <div className="flex items-baseline gap-8">
-              <div>
-                <div className="text-3xl font-bold text-teal">{card.total}</div>
-                <div className="text-xs text-muted-foreground">cases</div>
-              </div>
-              <div>
-                <div className="text-3xl font-bold text-navy">{card.needing_attention}</div>
-                <div className="text-xs text-muted-foreground">waiting on us</div>
-              </div>
+            <div className="max-w-sm">
+              <Headline total={card.total} waiting={card.needing_attention} />
             </div>
             <Counts values={card.by_status} label={(k) => k} />
           </Section>
