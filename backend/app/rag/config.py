@@ -19,12 +19,21 @@ class RagConfig(BaseModel):
     version: str
     label: Literal["illustrative", "authoritative"]
     source: str
-    retrieval: Literal["lexical"]
+    retrieval: Literal["lexical", "hybrid"]
     top_k: int = Field(ge=1, le=20)
     min_coverage: Decimal = Field(ge=0, le=1)
     max_quote_chars: int = Field(ge=20)
     bm25_k1: Decimal
     bm25_b: Decimal
+    # Search by meaning (used when retrieval is "hybrid").
+    min_similarity: Decimal = Field(ge=0, le=1)
+    rrf_k: int = Field(ge=1)
+    keyword_weight: Decimal = Field(ge=0)
+    meaning_weight: Decimal = Field(ge=0)
+    query_timeout_seconds: Decimal = Field(gt=0)
+    prepare_timeout_seconds: int = Field(gt=0)
+    retry_after_seconds: int = Field(gt=0)
+    passage_text: Literal["titled", "untitled", "sentences"]
     regulation_notice: str
 
 

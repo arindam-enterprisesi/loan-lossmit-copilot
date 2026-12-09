@@ -17,30 +17,47 @@ import sqlalchemy as sa
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import EmploymentType, Pillar, Role
+from app.db.enums import CaseStatus, EmploymentType, Pillar, Product, Role
 from app.db.models import Case, Document
-from app.services import audit
+from app.services import audit, case_participants
 from app.services.security import CurrentUser
 
 ROLE_PILLARS: dict[Role, frozenset[Pillar]] = {
     Role.UNDERWRITER: frozenset({Pillar.UNDERWRITING}),
-    Role.LM_SPECIALIST: frozenset({Pillar.LOSS_MITIGATION}),
+    Role.LOSS_MITIGATION: frozenset({Pillar.LOSS_MITIGATION}),
     Role.ADMIN: frozenset({Pillar.UNDERWRITING, Pillar.LOSS_MITIGATION}),
+    Role.BORROWER: frozenset(),  # borrowers never read cases through the staff services
 }
 
 # Human case references: LP-0001 (the underwriting pillar, "loan processing" in the schema doc)
 # and LM-0001 (loss mitigation). Each prefix has its own Postgres sequence, created by migration
 # 0001, so a number is never reused after a case is deleted.
 CASE_REF_PREFIX: dict[Pillar, str] = {Pillar.UNDERWRITING: "LP", Pillar.LOSS_MITIGATION: "LM"}
-CASE_REF_SEQUENCE: dict[Pillar, str] = {
-    Pillar.UNDERWRITING: "case_ref_lp_seq",
-    Pillar.LOSS_MITIGATION: "case_ref_lm_seq",
+PERSONAL_LOAN_PREFIX = "PL"
+SEQUENCE_OF_PREFIX: dict[str, str] = {
+    "LP": "case_ref_lp_seq",
+    "LM": "case_ref_lm_seq",
+    PERSONAL_LOAN_PREFIX: "case_ref_pl_seq",
 }
 
+# A lookup returns mortgage cases unless the caller asks otherwise, so a personal loan can never
+# reach a mortgage screen, checklist or agent by accident.
+MORTGAGE_ONLY: tuple[Product, ...] = (Product.MORTGAGE,)
+ANY_PRODUCT: tuple[Product, ...] = tuple(Product)
 
-async def next_case_ref(session: AsyncSession, pillar: Pillar) -> str:
-    number = await session.scalar(select(sa.Sequence(CASE_REF_SEQUENCE[pillar]).next_value()))
-    return f"{CASE_REF_PREFIX[pillar]}-{number:04d}"
+
+async def next_case_ref(
+    session: AsyncSession, pillar: Pillar, product: Product = Product.MORTGAGE
+) -> str:
+    prefix = PERSONAL_LOAN_PREFIX if product is Product.PERSONAL_LOAN else CASE_REF_PREFIX[pillar]
+    number = await session.scalar(select(sa.Sequence(SEQUENCE_OF_PREFIX[prefix]).next_value()))
+    return f"{prefix}-{number:04d}"
+
+
+def staff_may_see() -> sa.ColumnElement[bool]:
+    """A borrower's draft is theirs until they submit it. A hardship request is the exception:
+    it is seen from the first upload, so no deadline runs unseen."""
+    return sa.or_(Case.status != CaseStatus.DRAFT, Case.pillar == Pillar.LOSS_MITIGATION)
 
 
 async def advance_case_ref_sequences(session: AsyncSession) -> None:
@@ -48,8 +65,8 @@ async def advance_case_ref_sequences(session: AsyncSession) -> None:
 
     Needed after rows are inserted with explicit refs (the seed), which do not touch the sequence.
     """
-    for pillar, prefix in CASE_REF_PREFIX.items():
-        sequence = CASE_REF_SEQUENCE[pillar]  # a constant from this module, never user input
+    for prefix, sequence in SEQUENCE_OF_PREFIX.items():
+        # both are constants from this module, never user input
         await session.execute(
             sa.text(
                 f"""
@@ -86,7 +103,10 @@ def _with_document_count() -> Any:
 
 
 async def list_cases(
-    session: AsyncSession, role: Role, pillar: Pillar | None = None
+    session: AsyncSession,
+    role: Role,
+    pillar: Pillar | None = None,
+    products: tuple[Product, ...] = MORTGAGE_ONLY,
 ) -> list[CaseView]:
     visible = ROLE_PILLARS[role]
     if pillar is not None:
@@ -94,17 +114,27 @@ async def list_cases(
         visible = visible & {pillar}
     rows = await session.execute(
         _with_document_count()
-        .where(Case.pillar.in_(visible))
+        .where(Case.pillar.in_(visible), Case.product.in_(products), staff_may_see())
         .order_by(Case.created_at.desc(), Case.title)
     )
     return [CaseView(case, count) for case, count in rows.all()]
 
 
-async def get_case(session: AsyncSession, role: Role, case_id: uuid.UUID) -> CaseView | None:
+async def get_case(
+    session: AsyncSession,
+    role: Role,
+    case_id: uuid.UUID,
+    products: tuple[Product, ...] = MORTGAGE_ONLY,
+) -> CaseView | None:
     """The case, or None when it does not exist or the role cannot see it."""
     row = (
         await session.execute(
-            _with_document_count().where(Case.id == case_id, Case.pillar.in_(ROLE_PILLARS[role]))
+            _with_document_count().where(
+                Case.id == case_id,
+                Case.pillar.in_(ROLE_PILLARS[role]),
+                Case.product.in_(products),
+                staff_may_see(),
+            )
         )
     ).one_or_none()
     return CaseView(row[0], row[1]) if row is not None else None
@@ -168,6 +198,8 @@ async def set_profile(
     case.employment_type = employment_type
     case.reference_date = reference_date
     await session.flush()
+    # The names stay on the case (what everything reads); the same people are written as parties.
+    await case_participants.sync_participants(session, case, borrower_names)
 
     await audit.record(
         session,

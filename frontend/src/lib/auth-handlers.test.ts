@@ -125,7 +125,7 @@ describe("signing in goes wrong", () => {
     ["a blank username", { username: "   ", password: "pw" }],
     ["no password", { username: "u", password: "" }],
     ["a number as the username", { username: 5, password: "pw" }],
-    ["a username that is too long", { username: "x".repeat(65), password: "pw" }],
+    ["a username that is too long", { username: "x".repeat(255), password: "pw" }],
     ["a password that is too long", { username: "u", password: "x".repeat(257) }],
   ])("asks for a username and a password when given %s, without calling the backend", async (_name, body) => {
     const res = await loginHandler(login(body));

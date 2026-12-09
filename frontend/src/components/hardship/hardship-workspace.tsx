@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { JobProgress } from "@/components/documents/job-progress";
 import { SELECT_CLASS } from "@/components/documents/select-class";
@@ -13,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { adjustBudgetItem, confirmProfileItem, getLatestHardship, runHardshipAssessment } from "@/lib/api";
 import { ApiError } from "@/lib/api-error";
 import { formatDate } from "@/lib/format";
-import type { HardshipAssessment, ProfileKey } from "@/lib/hardship-types";
+import type { HardshipAssessment, ProfileConfirmation, ProfileKey } from "@/lib/hardship-types";
 import type { Case } from "@/lib/types";
 import { useJobPoll } from "@/lib/use-job";
 import { BudgetTable } from "./budget-table";
@@ -46,6 +47,8 @@ export function HardshipWorkspace({ cases, pillarSlug }: HardshipWorkspaceProps)
   const [running, setRunning] = useState(false);
   const [selectedKey, setSelectedKey] = useState<ProfileKey | null>(null);
   const [hoveredKey, setHoveredKey] = useState<ProfileKey | null>(null);
+  /** The last confirmation carried a paused pipeline pass on. */
+  const [resumed, setResumed] = useState(false);
 
   // Loads the latest result. "Not run yet" (404) is a normal state, not an error.
   const load = useCallback(async () => {
@@ -87,21 +90,30 @@ export function HardshipWorkspace({ cases, pillarSlug }: HardshipWorkspaceProps)
     }
   };
 
-  // Confirming has no window, so a failure is a toast. The screen is fine, so it gives another try.
-  const onConfirmItem = async (key: ProfileKey) => {
+  const answer = async (confirmation: ProfileConfirmation) => {
     if (!caseId) return;
     try {
-      setAssessment(await confirmProfileItem(caseId, { key, action: "confirm" }));
+      const next = await confirmProfileItem(caseId, confirmation);
+      setAssessment(next);
+      if (next.resumed_job) setResumed(true);
+    } catch (e) {
+      // 503: the confirmation was saved and only the pipeline could not be resumed, so show what was saved.
+      if (e instanceof ApiError && e.status === 503) void load();
+      throw e;
+    }
+  };
+
+  // Confirming has no window, so a failure is a toast. The screen is fine, so it gives another try.
+  const onConfirmItem = async (key: ProfileKey) => {
+    try {
+      await answer({ key, action: "confirm" });
     } catch (e) {
       toast.error(messageOf(e, "Could not confirm the item."), { retry: () => onConfirmItem(key) });
     }
   };
 
   // A correction and a budget adjustment have windows, so a failure is thrown for the window to show.
-  const onCorrectItem = async (key: ProfileKey, value: string, reason: string) => {
-    if (!caseId) return;
-    setAssessment(await confirmProfileItem(caseId, { key, action: "correct", value, reason }));
-  };
+  const onCorrectItem = (key: ProfileKey, value: string, reason: string) => answer({ key, action: "correct", value, reason });
   const onAdjust = async (itemId: string, amount: string | null, reason: string) => {
     if (!caseId) return;
     setAssessment(await adjustBudgetItem(caseId, itemId, { amount, reason }));
@@ -125,6 +137,7 @@ export function HardshipWorkspace({ cases, pillarSlug }: HardshipWorkspaceProps)
               setRunning(false);
               setSelectedKey(null);
               setHoveredKey(null);
+              setResumed(false);
               setCaseId(e.target.value);
             }}
           >
@@ -142,6 +155,14 @@ export function HardshipWorkspace({ cases, pillarSlug }: HardshipWorkspaceProps)
 
       {running && job ? <JobProgress job={job} subject="Hardship analysis" /> : null}
       {error ? <ErrorNotice message={error.message} onRetry={error.retry} /> : null}
+      {resumed ? (
+        <p role="status" className="rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm text-navy">
+          All four items are confirmed, so the pipeline resumed.{" "}
+          <Link href={`/${pillarSlug}/pipeline`} className="font-semibold text-teal underline underline-offset-4">
+            See the pipeline
+          </Link>
+        </p>
+      ) : null}
 
       {!loaded ? (
         <div className="space-y-4">

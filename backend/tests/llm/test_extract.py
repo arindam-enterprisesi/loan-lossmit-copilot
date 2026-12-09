@@ -135,9 +135,13 @@ def test_every_field_has_guidance_and_a_plain_schema_name(doc_type: DocumentType
     assert name.replace("_", "").isalnum(), name
 
 
-def test_classify_only_types_have_no_field_schema() -> None:
-    no_schema = {t for t, spec in REGISTRY.items() if spec.fields_model is None}
-    assert no_schema == {DocumentType.HARDSHIP_LETTER}
+def test_every_registered_type_has_a_field_schema() -> None:
+    assert [t for t, spec in REGISTRY.items() if spec.fields_model is None] == []
+
+
+def test_of_the_hardship_letter_only_the_writers_name_is_read_as_a_field() -> None:
+    fields = REGISTRY[DocumentType.HARDSHIP_LETTER].fields_model
+    assert fields is not None and list(fields.model_fields) == ["borrower_name"]
 
 
 def test_field_list_shows_row_columns() -> None:
@@ -240,14 +244,10 @@ async def test_a_page_cited_outside_its_batch_is_unknown() -> None:
     assert outcome.unknown_line_ids == ["p2-L16"]
 
 
-async def test_classify_only_and_unrecognized_types_are_refused() -> None:
+async def test_an_unrecognized_type_is_refused() -> None:
     gateway = gateway_for(FakeAdapter([]))
-    for doc_type in (
-        DocumentType.HARDSHIP_LETTER,
-        DocumentType.UNRECOGNIZED,
-    ):
-        with pytest.raises(ExtractionNotSupportedError):
-            await extract(PAY_STUB, doc_type, gateway=gateway)
+    with pytest.raises(ExtractionNotSupportedError):
+        await extract(PAY_STUB, DocumentType.UNRECOGNIZED, gateway=gateway)
 
 
 async def test_extract_needs_the_extraction_config() -> None:

@@ -148,7 +148,7 @@ describe("the loss mitigation recommendation, real mode", () => {
     expect(out.waterfall).toHaveLength(2);
   });
 
-  it("POSTs a trimmed note on one part, and says plainly when the backend has no endpoint for notes", async () => {
+  it("POSTs a trimmed note on one part, and passes on the backend's refusal", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(reply(200, { ...realAngelaRecommendation(), annotations: [{ id: "a1", section: "waterfall", text: "Seen", by: "u-1", at: "2026-11-24T10:00:00Z" }] }))
@@ -162,11 +162,11 @@ describe("the loss mitigation recommendation, real mode", () => {
       body: { section: "waterfall", text: "Seen" },
     });
     expect(out.annotations).toHaveLength(1);
-    await expect(addLmAnnotation("c2", { section: "waterfall", text: "x" })).rejects.toThrow("Adding a note is not available on this backend yet.");
+    await expect(addLmAnnotation("c2", { section: "waterfall", text: "x" })).rejects.toMatchObject({ status: 404 });
   });
 
   it("re-runs one agent and signs off on the recommendation's own paths", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => reply(201, { sign_off: { id: "s", report_version: 1, signed_by: "u", role: "lm_specialist", signed_at: "2026-11-24T10:00:00Z", note: null, statement: "Records a review. Not a decision." }, report_status: "signed_off", pending_conditions: 0 }));
+    const fetchMock = vi.fn().mockImplementation(async () => reply(201, { sign_off: { id: "s", report_version: 1, signed_by: "u", role: "loss_mitigation", signed_at: "2026-11-24T10:00:00Z", note: null, statement: "Records a review. Not a decision." }, report_status: "signed_off", pending_conditions: 0 }));
     vi.stubGlobal("fetch", fetchMock);
     const { rerunLmAgent, signOffLm } = await loadApi("false");
     await rerunLmAgent("c2", "writer");
@@ -196,5 +196,39 @@ describe("both screens on demo data", () => {
     const api = await loadApi("true");
     const { ANGELA_CASE_ID } = await import("@/mocks/data");
     await expect(api.runUnderwritingReport(ANGELA_CASE_ID)).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+
+describe("starting and re-running answer with the job to follow, real mode", () => {
+  it("returns the job's id from a start, for the underwriting copilot and the recommendation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(reply(202, { job: { id: "j7", status: "queued" } }))));
+    const { runUnderwritingReport, runLmRecommendation } = await loadApi("false");
+
+    expect(await runUnderwritingReport("c1")).toBe("j7");
+    expect(await runLmRecommendation("c2")).toBe("j7");
+  });
+
+  it("returns the job's id from a re-run of one agent", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(reply(202, { job: { id: "j8" } }))));
+    const { rerunUnderwritingAgent, rerunLmAgent } = await loadApi("false");
+
+    expect(await rerunUnderwritingAgent("c1", "critic")).toBe("j8");
+    expect(await rerunLmAgent("c2", "writer")).toBe("j8");
+  });
+
+  it("returns null when the backend names no job, so the screen falls back to asking for the latest report", async () => {
+    for (const body of [{}, { job: {} }, { job: { id: 5 } }, null]) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(202, body)));
+      const { runUnderwritingReport } = await loadApi("false");
+      expect(await runUnderwritingReport("c1")).toBeNull();
+    }
+  });
+
+  it("returns null in mock mode, which has no jobs for the agents", async () => {
+    const { DANIEL_CASE_ID, ANGELA_CASE_ID } = await import("@/mocks/data");
+    // The mock backend refuses a re-run while a run is active, so each call gets a fresh copy of it.
+    expect(await (await loadApi("true")).runUnderwritingReport(DANIEL_CASE_ID)).toBeNull();
+    expect(await (await loadApi("true")).runLmRecommendation(ANGELA_CASE_ID)).toBeNull();
   });
 });

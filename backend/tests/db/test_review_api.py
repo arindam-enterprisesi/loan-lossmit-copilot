@@ -258,15 +258,15 @@ async def test_a_document_you_cannot_see_looks_like_one_that_does_not_exist(
     rendered: Rendered,
 ) -> None:
     stub = await read_stub(docs_client, s3_storage, session_factory, rendered)
-    hidden = await docs_client.get(f"{stub.base}/extraction", headers=headers(Role.LM_SPECIALIST))
+    hidden = await docs_client.get(f"{stub.base}/extraction", headers=headers(Role.LOSS_MITIGATION))
     missing = await docs_client.get(
         f"/api/v1/cases/{DANIEL}/documents/{uuid.uuid4()}/extraction",
-        headers=headers(Role.LM_SPECIALIST),
+        headers=headers(Role.LOSS_MITIGATION),
     )
     assert hidden.status_code == missing.status_code == 404 and hidden.json() == missing.json()
     other_case = await docs_client.get(
         f"/api/v1/cases/{ANGELA}/documents/{stub.doc}/extraction",
-        headers=headers(Role.LM_SPECIALIST),
+        headers=headers(Role.LOSS_MITIGATION),
     )
     assert other_case.status_code == 404  # Daniel's document is not in Angela's case
     malformed = await docs_client.get(
@@ -600,7 +600,7 @@ async def test_a_field_that_does_not_exist_is_404(
         stub,
         "net_pay_current",
         {"action": "confirm", "expected_version": 1},
-        Role.LM_SPECIALIST,
+        Role.LOSS_MITIGATION,
     )
     assert hidden.status_code == 404
 
@@ -789,7 +789,7 @@ async def test_a_type_change_that_cannot_be_queued_is_saved_and_reported(
 
 
 @pytest.mark.parametrize(
-    "body", [{}, {"doc_type": "passport"}, {"doc_type": "w2", "reason": "x" * 501}]
+    "body", [{}, {"doc_type": "boat_title"}, {"doc_type": "w2", "reason": "x" * 501}]
 )
 async def test_a_bad_type_is_a_validation_error(
     docs_client: httpx.AsyncClient,
@@ -811,7 +811,7 @@ async def test_the_type_of_a_document_you_cannot_see_is_404(
 ) -> None:
     stub = await read_stub(docs_client, s3_storage, session_factory, rendered)
     hidden = await docs_client.put(
-        f"{stub.base}/type", json={"doc_type": "w2"}, headers=headers(Role.LM_SPECIALIST)
+        f"{stub.base}/type", json={"doc_type": "w2"}, headers=headers(Role.LOSS_MITIGATION)
     )
     assert hidden.status_code == 404
     assert (await docs_client.put(f"{stub.base}/type", json={"doc_type": "w2"})).status_code == 401
@@ -877,9 +877,9 @@ async def test_a_job_you_cannot_see_looks_like_one_that_does_not_exist(
 ) -> None:
     body = await upload_files(docs_client, rendered, [STUB])
     url = f"/api/v1/jobs/{body['job']['id']}"
-    hidden = await docs_client.get(url, headers=headers(Role.LM_SPECIALIST))
+    hidden = await docs_client.get(url, headers=headers(Role.LOSS_MITIGATION))
     missing = await docs_client.get(
-        f"/api/v1/jobs/{uuid.uuid4()}", headers=headers(Role.LM_SPECIALIST)
+        f"/api/v1/jobs/{uuid.uuid4()}", headers=headers(Role.LOSS_MITIGATION)
     )
     assert hidden.status_code == missing.status_code == 404 and hidden.json() == missing.json()
     assert (await docs_client.get("/api/v1/jobs/not-a-uuid", headers=headers())).status_code == 404

@@ -40,7 +40,9 @@ CLASSIFY_PAGES = 2
 # Every tag a prompt wraps untrusted text in. Text cannot close one of them early.
 _CLOSING_TAG_RE = re.compile(
     r"</\s*(document|transactions|letter|application|flags|evidence|question|passages|"
-    r"case_facts|case|dossier|findings|guidance|fixes|waterfall|hardship|code_checks|draft)\s*>",
+    r"case_facts|case|dossier|findings|finding|guidance|fixes|waterfall|hardship|code_checks|draft|"
+    r"tool_results|working_notes|items|sections|facts|audience|draft_type|earlier|"
+    r"candidates|reviewer_notes|policy_text)\s*>",
     re.IGNORECASE,
 )
 
@@ -93,7 +95,7 @@ async def classify(
         "numbered_lines": format_numbered_lines(first_pages),
     }
     call = await (gateway or get_gateway()).run(
-        "classify", "classify@1", variables, ClassifyResult, provider=provider
+        "classify", "classify@2", variables, ClassifyResult, provider=provider
     )
     known = {ln.line_id for ln in first_pages}
     unknown = [lid for lid in call.output.justification_line_ids if lid not in known]
@@ -258,7 +260,7 @@ async def extract(
         *(
             gw.run(
                 "extract",
-                "extract@1",
+                "extract@3",
                 {
                     "doc_type_label": spec.label,
                     "field_list": field_list,
@@ -327,6 +329,10 @@ def format_transactions(transactions: Sequence[TransactionInput]) -> str:
     )
 
 
+# The prompt bank statement lines are labelled with, as recorded beside a labelling.
+LABEL_PROMPT_ID = "label-transactions@1"
+
+
 async def label_transactions(
     transactions: Sequence[TransactionInput],
     *,
@@ -358,7 +364,7 @@ async def label_transactions(
             break
         call = await gw.run(
             "label_transactions",
-            "label-transactions@1",
+            LABEL_PROMPT_ID,
             {**variables, "transactions": format_transactions(pending)},
             LabelTransactionsResult,
             provider=provider,

@@ -21,20 +21,28 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.agents.jobs import queue_resume
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_permission,
+)
 from app.api.errors import ApiError
 from app.api.schemas.hardship import (
     BudgetAdjustIn,
     ConfirmationsIn,
+    ConfirmationsOut,
     HardshipAssessmentOut,
     HardshipRunAccepted,
     assessment_from_view,
 )
 from app.api.schemas.jobs import JobOut
-from app.db.enums import Role
+from app.db.enums import Permission
 from app.db.session import get_session
 from app.prompts.schemas.hardship import HardshipConfig
-from app.services import budget_runs, hardship, hardship_runs
+from app.services import budget_runs, case_pipeline, hardship, hardship_runs
 from app.services import cases as case_service
 from app.services.documents import UploadFailedError
 from app.services.queue import JobQueue, get_queue
@@ -43,9 +51,9 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/hardship-assessment",
     tags=["hardship"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
-Reviewer = Depends(require_roles(Role.LM_SPECIALIST))
+Reviewer = Depends(require_permission(Permission.LOSS_MITIGATION_ACT))
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]
@@ -76,6 +84,7 @@ async def run_hardship_reading(
     """Queue a reading of the case's hardship letter. Poll the job, then read ``/latest``. The
     earlier reading, such as the seeded sample, stays as history."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         job = await hardship.start_reading(session, queue, user, case_id)
     except hardship.HardshipError as exc:
@@ -99,16 +108,23 @@ async def get_latest_hardship_assessment(
 
 @router.put(
     "/latest/confirmations",
-    response_model=HardshipAssessmentOut,
+    response_model=ConfirmationsOut,
     operation_id="confirmHardshipItems",
     dependencies=[Reviewer],
 )
 async def confirm_hardship_items(
-    case_id: CaseIdPath, body: ConfirmationsIn, user: User, session: Session, config: Config
-) -> HardshipAssessmentOut:
+    case_id: CaseIdPath,
+    body: ConfirmationsIn,
+    user: User,
+    session: Session,
+    config: Config,
+    queue: Queue,
+) -> ConfirmationsOut:
     """Confirm the reading's reason, onset, duration or intent, or correct it with a reason. The
-    value as read stays beside the confirmation (labelled "reviewer-confirmed")."""
+    value as read stays beside the confirmation (labelled "reviewer-confirmed"). When all four are
+    confirmed and a pipeline pass is waiting for them, the pass is resumed (``resumed_job``)."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     given = {
         item: hardship.ItemConfirmation(sent.value, sent.reason)
         for item in hardship.ITEMS
@@ -118,7 +134,21 @@ async def confirm_hardship_items(
         view = await hardship.confirm_items(session, user, case_id, given, config=config)
     except hardship.HardshipError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from None
-    return assessment_from_view(view, config, await budget_runs.load_view(session, view.run))
+    resumed = None
+    waiting = await case_pipeline.paused_pass(session, case_id)
+    if waiting is not None and case_pipeline.all_confirmed(view):
+        try:
+            resumed = JobOut.model_validate(await queue_resume(session, queue, user, case_id))
+        except UploadFailedError as exc:
+            raise ApiError(
+                503,
+                exc.kind,
+                "Your confirmations were saved, but the pipeline could not be resumed. "
+                "Start it again from the pipeline screen.",
+            ) from None
+        view = await hardship_runs.latest(session, case_id) or view
+    assessment = assessment_from_view(view, config, await budget_runs.load_view(session, view.run))
+    return ConfirmationsOut(**assessment.model_dump(), resumed_job=resumed)
 
 
 @router.patch(
@@ -138,6 +168,7 @@ async def adjust_budget_line(
     """Count a different observed amount for a budget line (for example, part of it was one-off),
     with a reason, or clear an earlier adjustment. The measures update at once, with no model."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         wanted = uuid.UUID(line_id)
     except ValueError:

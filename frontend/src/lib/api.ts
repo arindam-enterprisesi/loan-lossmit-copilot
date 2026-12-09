@@ -18,12 +18,28 @@ import {
   getLatestIncomeMock,
   getLatestLmMock,
   getLatestUnderwritingMock,
+  getComplianceClockMock,
+  getIntakeMock,
+  markTimingDealtWithMock,
+  overrideTimingHoldMock,
+  getPipelineMock,
+  recordCaseEventMock,
+  listPipelineEventsMock,
+  startPipelineMock,
+  createDraftMock,
+  editDraftSectionMock,
+  getDraftMock,
+  listDraftsMock,
+  regenerateDraftSectionMock,
+  releaseDraftMock,
+  reviewDraftMock,
   getLoanScenarioMock,
   listAuditMock,
   listDocumentsMock,
   listGuidelineSourcesMock,
   overrideCompletenessItemMock,
   overrideConditionMock,
+  returnReviewMock,
   pageImageUrlMock,
   putLoanScenarioMock,
   reviewFieldMock,
@@ -83,6 +99,14 @@ import {
   type RealSignOffResult,
 } from "./copilot-real";
 import { cleanReason } from "./documents";
+import { toComplianceClock, type RealComplianceClock } from "./clock-real";
+import type { ComplianceClock, HoldOverrideRequest } from "./clock-types";
+import { toIntake, type RealIntake } from "./intake-real";
+import type { CaseEventRequest, Intake } from "./intake-types";
+import { toPipeline, type RealPipeline } from "./pipeline-real";
+import { toDraft, toDraftRelease, type RealDraft, type RealDraftRelease } from "./drafts-real";
+import type { Draft, DraftAccepted, DraftList, DraftRelease, DraftType } from "./drafts-types";
+import type { Pipeline, PipelineEventPage } from "./pipeline-types";
 import { toSettings, type RealSettings } from "./settings-real";
 import type { Settings } from "./settings-types";
 import { componentRequest, toIncomeAnalysis, type RealIncomeAnalysis } from "./income-real";
@@ -107,7 +131,7 @@ import type {
   Pillar,
 } from "./types";
 
-export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
 
 /**
@@ -128,13 +152,15 @@ async function rawRequest(path: string, init?: RequestInit): Promise<Response> {
     // The token ended or was refused: go to the sign-in page, which says the session ended.
     if (res.status === 401 && typeof window !== "undefined") sessionEnded.redirect();
     let message = `API ${res.status} on ${path}`;
+    let code: string | undefined;
     try {
-      const body = (await res.json()) as { message?: string };
+      const body = (await res.json()) as { code?: string; message?: string };
       if (body.message) message = body.message;
+      code = body.code;
     } catch {
       // keep the default message
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, code);
   }
   return res;
 }
@@ -525,6 +551,12 @@ export async function sendGuidelineFeedback(answerId: string, rating: FeedbackRa
 // them answers 404 or 405, which is turned into a plain message. Statuses and sections are translated in
 // copilot-real.ts.
 
+/** The job a start or re-run answered with ({"job": {"id": ...}}), or null when the backend names none. */
+const jobIdOf = (accepted: unknown): string | null => {
+  const id = (accepted as { job?: { id?: unknown } } | null)?.job?.id;
+  return typeof id === "string" && id ? id : null;
+};
+
 const agentsNotReady = (e: unknown, what: string): never => {
   if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
     throw new ApiError(e.status, `${what} is not available on this backend yet: the agents are still to come.`);
@@ -532,13 +564,16 @@ const agentsNotReady = (e: unknown, what: string): never => {
   throw e;
 };
 
-/** POST /cases/{id}/underwriting-report: starts the Researcher, Writer and Critic. Poll getLatestUnderwritingReport for their progress. */
-export async function runUnderwritingReport(caseId: string): Promise<void> {
-  if (USE_MOCKS) return runCopilotMock("underwriting", caseId);
+/** POST /cases/{id}/underwriting-report: starts the agents. Answers with the job to follow (GET /jobs/{id}), or null when the backend names none. */
+export async function runUnderwritingReport(caseId: string): Promise<string | null> {
+  if (USE_MOCKS) {
+    runCopilotMock("underwriting", caseId);
+    return null;
+  }
   try {
-    await request<unknown>(`/cases/${caseId}/underwriting-report`, { method: "POST" });
+    return jobIdOf(await request<unknown>(`/cases/${caseId}/underwriting-report`, { method: "POST" }));
   } catch (e) {
-    agentsNotReady(e, "Starting the underwriting copilot");
+    return agentsNotReady(e, "Starting the underwriting copilot");
   }
 }
 
@@ -549,12 +584,15 @@ export async function getLatestUnderwritingReport(caseId: string): Promise<Under
 }
 
 /** POST .../underwriting-report/latest/agents/{agent}/rerun: runs one agent again, alone. */
-export async function rerunUnderwritingAgent(caseId: string, agent: AgentName): Promise<void> {
-  if (USE_MOCKS) return rerunCopilotAgentMock("underwriting", caseId, agent);
+export async function rerunUnderwritingAgent(caseId: string, agent: AgentName): Promise<string | null> {
+  if (USE_MOCKS) {
+    rerunCopilotAgentMock("underwriting", caseId, agent);
+    return null;
+  }
   try {
-    await request<unknown>(`/cases/${caseId}/underwriting-report/latest/agents/${agent}/rerun`, { method: "POST" });
+    return jobIdOf(await request<unknown>(`/cases/${caseId}/underwriting-report/latest/agents/${agent}/rerun`, { method: "POST" }));
   } catch (e) {
-    agentsNotReady(e, "Re-running an agent");
+    return agentsNotReady(e, "Re-running an agent");
   }
 }
 
@@ -597,12 +635,15 @@ export async function signOffUnderwriting(caseId: string, note?: string): Promis
 }
 
 /** POST /cases/{id}/lm-recommendation: applies the investor's rules at once and starts the three agents. */
-export async function runLmRecommendation(caseId: string): Promise<void> {
-  if (USE_MOCKS) return runCopilotMock("lm", caseId);
+export async function runLmRecommendation(caseId: string): Promise<string | null> {
+  if (USE_MOCKS) {
+    runCopilotMock("lm", caseId);
+    return null;
+  }
   try {
-    await request<unknown>(`/cases/${caseId}/lm-recommendation`, { method: "POST" });
+    return jobIdOf(await request<unknown>(`/cases/${caseId}/lm-recommendation`, { method: "POST" }));
   } catch (e) {
-    agentsNotReady(e, "Starting the recommendation");
+    return agentsNotReady(e, "Starting the recommendation");
   }
 }
 
@@ -613,12 +654,15 @@ export async function getLatestLmRecommendation(caseId: string): Promise<LmRecom
 }
 
 /** POST .../lm-recommendation/latest/agents/{agent}/rerun: runs one agent again, alone. */
-export async function rerunLmAgent(caseId: string, agent: AgentName): Promise<void> {
-  if (USE_MOCKS) return rerunCopilotAgentMock("lm", caseId, agent);
+export async function rerunLmAgent(caseId: string, agent: AgentName): Promise<string | null> {
+  if (USE_MOCKS) {
+    rerunCopilotAgentMock("lm", caseId, agent);
+    return null;
+  }
   try {
-    await request<unknown>(`/cases/${caseId}/lm-recommendation/latest/agents/${agent}/rerun`, { method: "POST" });
+    return jobIdOf(await request<unknown>(`/cases/${caseId}/lm-recommendation/latest/agents/${agent}/rerun`, { method: "POST" }));
   } catch (e) {
-    agentsNotReady(e, "Re-running an agent");
+    return agentsNotReady(e, "Re-running an agent");
   }
 }
 
@@ -640,22 +684,14 @@ export async function overrideLmCondition(caseId: string, conditionId: string, r
 
 /**
  * POST .../lm-recommendation/latest/annotations: a note on one part of the report (Feature Design 8.2, step 5).
- * The backend has no endpoint for notes yet, so a real backend answers 404 or 405 and the screen says so.
  * Notes are only added: nothing the agents wrote is changed. Answers with the recommendation as it now stands.
  */
 export async function addLmAnnotation(caseId: string, req: AnnotationRequest): Promise<LmRecommendation> {
   const body: AnnotationRequest = { section: req.section, text: req.text.trim() };
   if (USE_MOCKS) return addAnnotationMock(caseId, body);
-  try {
-    return toLmRecommendation(
-      await request<RealLmRecommendation>(`/cases/${caseId}/lm-recommendation/latest/annotations`, { method: "POST", body: JSON.stringify(body) }),
-    );
-  } catch (e) {
-    if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
-      throw new ApiError(e.status, "Adding a note is not available on this backend yet.");
-    }
-    throw e;
-  }
+  return toLmRecommendation(
+    await request<RealLmRecommendation>(`/cases/${caseId}/lm-recommendation/latest/annotations`, { method: "POST", body: JSON.stringify(body) }),
+  );
 }
 
 /** POST .../lm-recommendation/latest/sign-off: records that a person reviewed this version. It is not a decision. */
@@ -664,6 +700,121 @@ export async function signOffLm(caseId: string, note?: string): Promise<SignOffR
   if (USE_MOCKS) return signOffMock("lm", caseId, note);
   return toSignOffResult(
     await request<RealSignOffResult>(`/cases/${caseId}/lm-recommendation/latest/sign-off`, { method: "POST", body: JSON.stringify(body) }),
+  );
+}
+
+/** POST .../lm-recommendation/latest/return: the second reviewer sends the report back, with a reason. Not a decision. */
+export async function returnLmReview(caseId: string, reason: string): Promise<LmRecommendation> {
+  const body = { reason: reason.trim() };
+  if (USE_MOCKS) return returnReviewMock(caseId, body.reason);
+  return toLmRecommendation(
+    await request<RealLmRecommendation>(`/cases/${caseId}/lm-recommendation/latest/return`, { method: "POST", body: JSON.stringify(body) }),
+  );
+}
+
+/**
+ * POST /cases/{id}/lm-pipeline: starts the loss mitigation pipeline, or continues it. It runs what code
+ * can and stops where a person must act. A second start while one is running answers with that job.
+ */
+export async function startPipeline(caseId: string): Promise<Job> {
+  if (USE_MOCKS) return startPipelineMock(caseId);
+  return (await request<{ job: Job }>(`/cases/${caseId}/lm-pipeline`, { method: "POST" })).job;
+}
+
+/** GET /cases/{id}/intake: the investor and loan status with their source, the rule set and the dates. */
+export async function getIntake(caseId: string): Promise<Intake> {
+  if (USE_MOCKS) return getIntakeMock(caseId);
+  return toIntake(await request<RealIntake>(`/cases/${caseId}/intake`));
+}
+
+/** POST /cases/{id}/events: records a date, or corrects one with a reason. The earlier value stays. */
+export async function recordCaseEvent(caseId: string, event: CaseEventRequest): Promise<Intake> {
+  if (USE_MOCKS) return recordCaseEventMock(caseId, event);
+  return toIntake(await request<RealIntake>(`/cases/${caseId}/events`, { method: "POST", body: JSON.stringify(event) }));
+}
+
+/** GET /cases/{id}/compliance-clock: the timing items, their dates, statuses and holds. */
+export async function getComplianceClock(caseId: string): Promise<ComplianceClock> {
+  if (USE_MOCKS) return getComplianceClockMock(caseId);
+  return toComplianceClock(await request<RealComplianceClock>(`/cases/${caseId}/compliance-clock`));
+}
+
+async function actOnTimingItem(caseId: string, itemId: string, action: string, body: object): Promise<ComplianceClock> {
+  const path = `/cases/${caseId}/compliance-clock/items/${itemId}/${action}`;
+  return toComplianceClock(await request<RealComplianceClock>(path, { method: "POST", body: JSON.stringify(body) }));
+}
+
+/** Records, with a reason, that a person dealt with the item. It says nothing about compliance. */
+export async function markTimingDealtWith(caseId: string, itemId: string, reason: string): Promise<ComplianceClock> {
+  if (USE_MOCKS) return markTimingDealtWithMock(caseId, itemId, reason);
+  return actOnTimingItem(caseId, itemId, "dealt-with", { reason });
+}
+
+/** Lets one held step proceed, with a reason. The override stays visible. */
+export async function overrideTimingHold(caseId: string, itemId: string, override: HoldOverrideRequest): Promise<ComplianceClock> {
+  if (USE_MOCKS) return overrideTimingHoldMock(caseId, itemId, override);
+  return actOnTimingItem(caseId, itemId, "hold-override", override);
+}
+
+/** GET /cases/{id}/lm-pipeline: each stage's status, the next thing to do and the newest job. */
+export async function getPipeline(caseId: string): Promise<Pipeline> {
+  if (USE_MOCKS) return getPipelineMock(caseId);
+  return toPipeline(await request<RealPipeline>(`/cases/${caseId}/lm-pipeline`));
+}
+
+/** GET /cases/{id}/lm-pipeline/events: what people, stages and agents did, newest first. */
+export async function listPipelineEvents(caseId: string, cursor: string | null = null, limit = 50): Promise<PipelineEventPage> {
+  if (USE_MOCKS) return listPipelineEventsMock(caseId, cursor, limit);
+  const query = new URLSearchParams({ limit: String(limit), ...(cursor ? { cursor } : {}) });
+  return request<PipelineEventPage>(`/cases/${caseId}/lm-pipeline/events?${query}`);
+}
+
+/**
+ * POST /cases/{id}/drafts: drafts one case communication, or drafts it again as a new version. 409 while
+ * it cannot be drafted yet. Nothing is sent.
+ */
+export async function createDraft(caseId: string, type: DraftType): Promise<DraftAccepted> {
+  if (USE_MOCKS) return createDraftMock(caseId, type);
+  return request<DraftAccepted>(`/cases/${caseId}/drafts`, { method: "POST", body: JSON.stringify({ type }) });
+}
+
+/** GET /cases/{id}/drafts: the case's drafts, and which types can be drafted now. */
+export async function listDrafts(caseId: string): Promise<DraftList> {
+  if (USE_MOCKS) return listDraftsMock(caseId);
+  return request<DraftList>(`/cases/${caseId}/drafts`);
+}
+
+/** GET /cases/{id}/drafts/{draft}: the latest version, its checks and what people recorded about it. */
+export async function getDraft(caseId: string, draftId: string): Promise<Draft> {
+  if (USE_MOCKS) return getDraftMock(caseId, draftId);
+  return toDraft(await request<RealDraft>(`/cases/${caseId}/drafts/${draftId}`));
+}
+
+/** PATCH .../sections/{section}: a person's text for one written section. A new version, checked again. */
+export async function editDraftSection(caseId: string, draftId: string, sectionId: string, text: string, version: number): Promise<Draft> {
+  if (USE_MOCKS) return editDraftSectionMock(caseId, draftId, sectionId, text, version);
+  return toDraft(
+    await request<RealDraft>(`/cases/${caseId}/drafts/${draftId}/sections/${sectionId}`, { method: "PATCH", body: JSON.stringify({ text, version }) }),
+  );
+}
+
+/** POST .../sections/{section}/regenerate: has one written section drafted again. */
+export async function regenerateDraftSection(caseId: string, draftId: string, sectionId: string): Promise<Job> {
+  if (USE_MOCKS) return regenerateDraftSectionMock(caseId, draftId, sectionId);
+  return (await request<{ job: Job }>(`/cases/${caseId}/drafts/${draftId}/sections/${sectionId}/regenerate`, { method: "POST" })).job;
+}
+
+/** POST .../review: records that you reviewed this version. It is not a decision. */
+export async function reviewDraft(caseId: string, draftId: string, version: number): Promise<Draft> {
+  if (USE_MOCKS) return reviewDraftMock(caseId, draftId, version);
+  return toDraft(await request<RealDraft>(`/cases/${caseId}/drafts/${draftId}/review`, { method: "POST", body: JSON.stringify({ version }) }));
+}
+
+/** POST .../release: records the release of a reviewed version and returns its text to copy. Nothing is sent. */
+export async function releaseDraft(caseId: string, draftId: string, version: number): Promise<DraftRelease> {
+  if (USE_MOCKS) return releaseDraftMock(caseId, draftId, version);
+  return toDraftRelease(
+    await request<RealDraftRelease>(`/cases/${caseId}/drafts/${draftId}/release`, { method: "POST", body: JSON.stringify({ version }) }),
   );
 }
 

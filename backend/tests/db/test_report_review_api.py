@@ -21,10 +21,10 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.demo.reports import seed_lm_recommendation, seed_underwriting_report
 from app.db.enums import Role
 from app.db.seed import case_id, seed
 from tests.db.conftest import auth_headers
+from tests.samples.reports import seed_lm_recommendation, seed_underwriting_report
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
@@ -47,7 +47,7 @@ def headers(role: Role = Role.UNDERWRITER) -> dict[str, str]:
 
 
 def lm_headers() -> dict[str, str]:
-    return headers(Role.LM_SPECIALIST)
+    return headers(Role.LOSS_MITIGATION)
 
 
 async def report(client: httpx.AsyncClient) -> dict[str, Any]:
@@ -199,7 +199,9 @@ async def test_an_edit_keeps_the_agents_text_beside_the_reviewers(
     assert edited["current_text"] == edited["edited_text"]
     assert edited["decision"] == "edited" and edited["reason"].startswith("The bank record")
     stored = (
-        await rows(session, "SELECT text, edited_text FROM conditions WHERE id = :i", i=first["id"])
+        await rows(
+            session, "SELECT text, edited_text FROM review_conditions WHERE id = :i", i=first["id"]
+        )
     )[0]
     assert stored.text == first["text"] and stored.edited_text == edited["edited_text"]
     event = await audit_event(session, "underwriting.condition_edited")
@@ -489,8 +491,6 @@ async def test_an_override_needs_a_reason_a_real_condition_and_one_the_rules_dec
 async def test_the_specialist_signs_off_the_recommendation_review(
     client: httpx.AsyncClient,
 ) -> None:
-    await override(client, "loan_modification.target_payment", "not_met")
-
     response = await client.post(
         f"{LM}/latest/sign-off",
         json={"note": "Added a note to request the August statement."},
@@ -500,10 +500,26 @@ async def test_the_specialist_signs_off_the_recommendation_review(
     assert response.status_code == 201, response.text
     result = response.json()
     assert result["sign_off"]["statement"] == "Records a review. Not a decision."
-    assert (result["report_status"], result["sign_off"]["role"]) == ("signed_off", "lm_specialist")
+    assert (result["report_status"], result["sign_off"]["role"]) == (
+        "signed_off",
+        "loss_mitigation",
+    )
     assert (await waterfall(client))["report"]["sign_offs"][0]["note"].startswith("Added a note")
     again = await client.post(f"{LM}/latest/sign-off", json={}, headers=lm_headers())
     assert again.status_code == 409
+
+
+async def test_an_override_after_the_report_was_written_leaves_it_out_of_date(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    assert (await waterfall(client))["report_out_of_date"] is False
+
+    await override(client, "loan_modification.target_payment", "not_met")
+
+    assert (await waterfall(client))["report_out_of_date"] is True
+    refused = await client.post(f"{LM}/latest/sign-off", json={}, headers=lm_headers())
+    assert (refused.status_code, refused.json()["code"]) == (409, "out_of_date")
+    assert (await rows(session, "SELECT id FROM sign_offs")) == []
 
 
 # --- who may act -----------------------------------------------------------------------------
@@ -514,7 +530,7 @@ async def test_only_the_underwriter_reviews_the_underwriting_report(
 ) -> None:
     condition = (await report(client))["conditions"][0]["id"]
 
-    for role in (Role.ADMIN, Role.LM_SPECIALIST):
+    for role in (Role.LOSS_MITIGATION,):
         assert (await decide(client, condition, {"decision": "accepted"}, role)).status_code == 403
         added = await client.post(
             f"{UW}/latest/conditions", json={"text": "x"}, headers=headers(role)
@@ -530,7 +546,7 @@ async def test_only_the_underwriter_reviews_the_underwriting_report(
 async def test_only_the_loss_mitigation_specialist_reviews_the_recommendation(
     client: httpx.AsyncClient,
 ) -> None:
-    for role in (Role.ADMIN, Role.UNDERWRITER):
+    for role in (Role.UNDERWRITER,):
         denied = await client.put(
             f"{LM}/latest/conditions/loan_modification.intent/override",
             json={"status": "not_met", "reason": "x"},
@@ -678,6 +694,63 @@ async def test_an_override_is_in_the_specialists_audit_trail(client: httpx.Async
     )
     assert event["reason"] == "Documents not verified."
     assert event["before"]["status"] == "met" and event["after"]["status"] == "not_met"
+
+
+# --- notes on a report -------------------------------------------------------------------------
+
+ANNOTATIONS = f"{LM}/latest/annotations"
+
+
+async def annotate(
+    client: httpx.AsyncClient, section: str, text: str, role: Role = Role.LOSS_MITIGATION
+) -> httpx.Response:
+    return await client.post(
+        f"{LM}/latest/annotations", json={"section": section, "text": text}, headers=headers(role)
+    )
+
+
+async def test_a_note_is_added_to_the_report_and_never_changes_its_text(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    before = await waterfall(client)
+    assert before["annotations"] == []
+
+    first = await annotate(client, "options", "  Check the statement date.  ")
+    second = await annotate(client, "lender_view", "Property value is a sample.")
+
+    assert (first.status_code, second.status_code) == (201, 201), second.text
+    view = await waterfall(client)
+    assert view == second.json()
+    assert [(a["section"], a["text"]) for a in view["annotations"]] == [
+        ("options", "Check the statement date."),
+        ("lender_view", "Property value is a sample."),
+    ]
+    assert all(a["by"] and a["at"] and a["id"] for a in view["annotations"])
+    assert view["report"]["report"]["sections"] == before["report"]["report"]["sections"]
+    audit = (await client.get(f"/api/v1/cases/{ANGELA}/audit", headers=lm_headers())).json()
+    event = audit["items"][0]
+    assert (event["action"], event["entity_type"]) == ("lm.report_annotated", "report")
+    assert event["after"]["section"] == "lender_view"
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"section": "somewhere", "text": "x"}, 422),
+        ({"section": "options", "text": "   "}, 422),
+        ({"section": "options"}, 422),
+    ],
+)
+async def test_a_note_needs_a_part_of_the_report_and_some_text(
+    client: httpx.AsyncClient, body: dict[str, str], status: int
+) -> None:
+    response = await client.post(ANNOTATIONS, json=body, headers=lm_headers())
+    assert response.status_code == status, response.text
+
+
+async def test_only_the_specialist_leaves_a_note(client: httpx.AsyncClient) -> None:
+    assert (await annotate(client, "options", "x", Role.UNDERWRITER)).status_code == 404
+    assert (await waterfall(client))["annotations"] == []
 
 
 # --- wording ---------------------------------------------------------------------------------

@@ -1,0 +1,513 @@
+"""The staff chat across all cases and the personal loan policy. The model chooses look-ups and
+words the answer; code runs them, does any counting, and then checks the words: every figure, case
+reference and rule ID must come from a look-up, and decision wording is removed. Nothing here
+writes to a case.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any, Literal
+
+import sqlalchemy as sa
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.enums import EvaluationMode, FlagStatus, RequestStatus
+from app.db.models import (
+    Application,
+    ApplicationOutcome,
+    Document,
+    ExtractionRun,
+    Flag,
+    InformationRequest,
+    LoanRecord,
+    PolicyEvaluation,
+    Report,
+    VerificationCheck,
+)
+from app.db.models import Field as DocumentField
+from app.llm.checks import check_figures, decision_words, numbers_in
+from app.llm.gateway import Gateway, get_gateway
+from app.llm.tasks import clean_text
+from app.llm.types import Message, ToolCall, ToolResult, ToolSpec
+from app.services import lending_views, pl_underwriting
+from app.services.case_status import BORROWER_LABEL
+from app.services.credit_policy import library
+from app.settings import get_settings
+
+logger = logging.getLogger(__name__)
+
+TASK = "portfolio_chat"
+PROMPT = "portfolio-chat@2"
+MAX_STEPS = 6
+MAX_CALLS_PER_STEP = 5
+LIST_LIMIT = 25
+
+OFF = "The chat needs a model, which is switched off in this setup."
+FAILED = "The chat could not reach the model. Please try again."
+NOTHING = "I could not give an answer from the records. Open the case to check."
+
+LANES = {
+    "information_missing": "Information missing",
+    "outside_policy": "Outside policy",
+    "exceptions_to_review": "Exceptions to review",
+    "no_exceptions_found": "No exceptions found",
+}
+COPILOTS = {
+    "mortgage_underwriting": "Mortgage underwriting",
+    "loss_mitigation": "Mortgage loss mitigation",
+    "personal_loan": "Personal loan",
+}
+_CASE_REF = re.compile(r"\b(?:LP|LM|PL)-\d+\b")
+_LIST_MARKER = re.compile(r"^\s*\d{1,2}[.)]\s+", re.MULTILINE)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_BRACKETED = re.compile(r"\[([^\[\]]+)\]")  # rule IDs: [BB-07] or [RS-01, RS-02]
+
+Copilot = Literal["mortgage_underwriting", "loss_mitigation", "personal_loan"]
+
+# Every status staff can see on a case.
+STATUSES = ("Open", "Referred", "Started, not submitted", *BORROWER_LABEL.values())
+WAITING = "Only cases waiting on the lender's team, counted as the dashboard counts them."
+
+
+class ListCases(BaseModel):
+    copilot: Copilot | None = None
+    status: str | None = Field(default=None, description=f"One of: {' | '.join(STATUSES)}")
+    lane: str | None = Field(
+        default=None, description=f"A personal loan queue lane: {' | '.join(LANES.values())}"
+    )
+    waiting_on_us: bool = Field(default=False, description=WAITING)
+    search: str | None = Field(default=None, description="Part of a borrower name or case ref.")
+
+
+class CountCases(BaseModel):
+    group_by: Literal["copilot", "status", "lane", "outcome"]
+    copilot: Copilot | None = None
+    waiting_on_us: bool = Field(default=False, description=WAITING)
+
+
+class OneCase(BaseModel):
+    case_ref: str = Field(description="For example PL-0001.")
+
+
+class NoArguments(BaseModel):
+    pass
+
+
+@dataclass
+class Answer:
+    text: str
+    citations: list[dict[str, Any]] = field(default_factory=list)
+    calls: list[tuple[str, dict[str, Any], dict[str, Any]]] = field(default_factory=list)
+
+
+Cite = Callable[[AsyncSession, Answer], Awaitable[list[dict[str, Any]]]]
+
+
+# --- look-ups (read only) ------------------------------------------------------------------------
+
+
+async def _cases(session: AsyncSession) -> list[dict[str, Any]]:
+    items = await lending_views.staff_cases(session)  # drafts staff may not see are left out
+    return [
+        {
+            "case_ref": i["case_ref"],
+            "id": i["id"],
+            "borrower": ", ".join(i["borrower_names"]) or i["title"],
+            "copilot": lending_views.copilot_of(i),
+            "status": i["status_label"],
+            "waiting_on_us": i["status"] in lending_views.NEEDS_STAFF,
+            "lane": LANES.get(i["lane"] or ""),
+            "open_flags": i["open_flags"],
+            "last_activity": i["last_activity_at"][:10],
+        }
+        for i in items
+    ]
+
+
+def _public(case: dict[str, Any]) -> dict[str, Any]:
+    return {**{k: v for k, v in case.items() if k != "id"}, "copilot": COPILOTS[case["copilot"]]}
+
+
+class UnknownFilterError(ValueError):
+    """A filter value that names nothing. Answering "no cases" to it would be false."""
+
+    def __init__(self, what: str, known: tuple[str, ...]) -> None:
+        super().__init__(f"unknown {what}")
+        self.known = list(known)
+
+
+def _known(what: str, value: str, known: tuple[str, ...]) -> str:
+    wanted = value.strip().rstrip(".").lower().replace("_", " ")
+    for label in known:
+        if label.lower() == wanted:
+            return label
+    raise UnknownFilterError(what, known)
+
+
+async def _list_cases(session: AsyncSession, args: ListCases) -> dict[str, Any]:
+    rows = await _cases(session)
+    if args.copilot:
+        rows = [r for r in rows if r["copilot"] == args.copilot]
+    if args.waiting_on_us:
+        rows = [r for r in rows if r["waiting_on_us"]]
+    if args.status:
+        status = _known("status", args.status, STATUSES)
+        rows = [r for r in rows if r["status"] == status]
+    if args.lane:
+        lane = _known("lane", args.lane, tuple(LANES.values()))
+        rows = [r for r in rows if r["lane"] == lane]
+    if args.search:
+        needle = args.search.strip().lower()
+        rows = [r for r in rows if needle in f"{r['case_ref']} {r['borrower']}".lower()]
+    return {
+        "total": len(rows),
+        "shown": min(len(rows), LIST_LIMIT),
+        "cases": [_public(r) for r in rows[:LIST_LIMIT]],
+    }
+
+
+async def _count_cases(session: AsyncSession, args: CountCases) -> dict[str, Any]:
+    rows = await _cases(session)
+    if args.copilot:
+        rows = [r for r in rows if r["copilot"] == args.copilot]
+    if args.waiting_on_us:
+        rows = [r for r in rows if r["waiting_on_us"]]
+    counts: dict[str, int] = {}
+    if args.group_by == "outcome":
+        ids = [uuid.UUID(r["id"]) for r in rows]
+        found = await session.execute(
+            sa.select(ApplicationOutcome.outcome, sa.func.count())
+            .where(ApplicationOutcome.case_id.in_(ids))
+            .group_by(ApplicationOutcome.outcome)
+        )
+        counts = {outcome.value: n for outcome, n in found.all()}
+    else:
+        for row in rows:
+            value = row[args.group_by]
+            if value is None:
+                continue
+            key = COPILOTS[value] if args.group_by == "copilot" else str(value)
+            counts[key] = counts.get(key, 0) + 1
+    return {"group_by": args.group_by, "cases_counted": len(rows), "counts": counts}
+
+
+async def _find(session: AsyncSession, case_ref: str) -> dict[str, Any] | None:
+    wanted = case_ref.strip().upper()
+    return next((c for c in await _cases(session) if c["case_ref"] == wanted), None)
+
+
+def _figure(figure: dict[str, Any]) -> dict[str, Any]:
+    value = figure["value"]
+    if figure.get("unit") == "ratio":
+        value = f"{Decimal(value) * 100:.2f}%"
+    return {"name": figure["name"], "value": value, "working": figure.get("working")}
+
+
+async def _case_summary(session: AsyncSession, args: OneCase) -> dict[str, Any]:
+    case = await _find(session, args.case_ref)
+    if case is None:
+        return {"found": False, "case_ref": args.case_ref}
+    case_id = uuid.UUID(case["id"])
+    out: dict[str, Any] = {"found": True, "case": _public(case)}
+
+    application = await session.scalar(sa.select(Application).where(Application.case_id == case_id))
+    if application is not None and application.amount is not None:
+        out["requested"] = {
+            "amount": f"{application.amount:.2f}",
+            "currency": application.currency_code,
+            "term_months": application.term_months,
+            "purpose": application.purpose,
+        }
+    evaluation = await session.scalar(
+        sa.select(PolicyEvaluation)
+        .where(PolicyEvaluation.case_id == case_id, PolicyEvaluation.mode == EvaluationMode.LIVE)
+        .order_by(PolicyEvaluation.created_at.desc())
+        .limit(1)
+    )
+    if evaluation is not None:
+        out["affordability_figures"] = [_figure(f) for f in evaluation.figures]
+        out["rules_not_within_policy"] = [
+            {k: r[k] for k in ("rule_id", "title", "status", "detail", "clause")}
+            for r in evaluation.results
+            if r["status"] != "within"
+        ]
+    checks = await session.scalars(
+        sa.select(VerificationCheck).where(VerificationCheck.case_id == case_id)
+    )
+    out["recorded_checks"] = [{"kind": c.kind.value, "result": c.result.value} for c in checks]
+    out["exceptions"] = [
+        {"rule_id": e.rule_id, "status": e.status.value, "reason": e.reason}
+        for e in await pl_underwriting.exceptions_of(session, case_id)
+    ]
+    out["revised_terms"] = [
+        {"amount": f"{p.amount:.2f}", "term_months": p.term_months, "status": p.status.value}
+        for p in await pl_underwriting.proposals_of(session, case_id)
+    ]
+    out["waiting_on_borrower_for"] = await session.scalar(
+        sa.select(InformationRequest.message).where(
+            InformationRequest.case_id == case_id,
+            InformationRequest.status == RequestStatus.OPEN,
+        )
+    )
+    out["recorded_outcomes"] = [
+        {"outcome": o.outcome.value, "reasons": o.reasons, "date": o.created_at.date().isoformat()}
+        for o in await pl_underwriting.outcomes_of(session, case_id)
+    ]
+    report = await session.scalar(
+        sa.select(Report)
+        .where(Report.case_id == case_id)
+        .order_by(Report.created_at.desc())
+        .limit(1)
+    )
+    if report is not None:
+        out["latest_report"] = {
+            "kind": report.kind.value,
+            "version": report.version,
+            "status": report.status.value,
+        }
+    record = await session.scalar(sa.select(LoanRecord).where(LoanRecord.case_id == case_id))
+    if record is not None:
+        out["loan_record"] = {
+            "investor": record.investor,
+            "monthly_payment": f"{record.monthly_payment:.2f}",
+            "months_delinquent": record.months_delinquent,
+            "arrears_amount": f"{record.arrears_amount:.2f}",
+        }
+    flags = await session.scalars(
+        sa.select(Flag).where(Flag.case_id == case_id, Flag.status == FlagStatus.OPEN).limit(30)
+    )
+    out["open_flags"] = [
+        {"code": f.code, "severity": f.severity.value, "message": f.message} for f in flags
+    ]
+    return out
+
+
+async def _case_documents(session: AsyncSession, args: OneCase) -> dict[str, Any]:
+    case = await _find(session, args.case_ref)
+    if case is None:
+        return {"found": False, "case_ref": args.case_ref}
+    case_id = uuid.UUID(case["id"])
+    documents = list(
+        await session.scalars(
+            sa.select(Document).where(Document.case_id == case_id).order_by(Document.created_at)
+        )
+    )
+    values = await session.execute(
+        sa.select(DocumentField.document_id, DocumentField)
+        .join(ExtractionRun, ExtractionRun.id == DocumentField.run_id)
+        .where(ExtractionRun.active, DocumentField.document_id.in_([d.id for d in documents]))
+        .order_by(DocumentField.name)
+        .limit(150)
+    )
+    by_document: dict[uuid.UUID, list[dict[str, Any]]] = {}
+    for document_id, value in values.all():
+        by_document.setdefault(document_id, []).append(
+            {
+                "name": value.name,
+                "value": value.normalized_value or value.value,
+                "certainty": value.certainty.value,
+                "review": value.review_status.value,
+            }
+        )
+    return {
+        "found": True,
+        "case_ref": case["case_ref"],
+        "documents": [
+            {
+                "file_name": d.file_name,
+                "type": str(d.doc_type or d.declared_type or "unknown"),
+                "status": d.status.value,
+                "values": by_document.get(d.id, []),
+            }
+            for d in documents
+        ],
+    }
+
+
+async def _loan_policy(session: AsyncSession, args: NoArguments) -> dict[str, Any]:
+    entries = library(datetime.now(UTC).date())
+    return {"rules": [{"id": key, **entry} for key, entry in entries.items()]}
+
+
+def cited(text: str) -> list[str]:
+    """The rule IDs written in square brackets."""
+    return list(
+        dict.fromkeys(ref.strip() for group in _BRACKETED.findall(text) for ref in group.split(","))
+    )
+
+
+Runner = Callable[[AsyncSession, Any], Awaitable[dict[str, Any]]]
+TOOLS: dict[str, tuple[str, type[BaseModel], Runner]] = {
+    "list_cases": ("List or search cases, newest activity first.", ListCases, _list_cases),
+    "count_cases": ("Count cases by copilot, status, lane or outcome.", CountCases, _count_cases),
+    "case_summary": (
+        "One case: terms, figures, rules not within policy, checks, outcomes, flags.",
+        OneCase,
+        _case_summary,
+    ),
+    "case_documents": (
+        "One case's documents and the values read from them.",
+        OneCase,
+        _case_documents,
+    ),
+    "loan_policy": (
+        "The whole Barbados personal loan policy: every limit and rate, and the quoted clauses, "
+        "each with its ID. Use it for any question about the rules.",
+        NoArguments,
+        _loan_policy,
+    ),
+}
+
+
+Tools = dict[str, tuple[str, type[BaseModel], Runner]]
+
+
+async def _run_tool(
+    session: AsyncSession, call: ToolCall, tools: Tools = TOOLS
+) -> tuple[dict[str, Any], bool]:
+    if call.name not in tools:
+        return {"error": f"unknown tool {call.name}"}, True
+    _, args_model, runner = tools[call.name]
+    try:
+        args = args_model.model_validate(call.arguments)
+    except ValidationError:
+        return {"error": "the arguments are not valid for this tool"}, True
+    try:
+        return await runner(session, args), False
+    except UnknownFilterError as exc:
+        return {"error": str(exc), "known": exc.known}, True
+
+
+# --- checking the words --------------------------------------------------------------------------
+
+
+def problems(text: str, evidence: str) -> list[str]:
+    """What is wrong with ``text`` given the evidence it may draw on."""
+    found = [f"decision wording: {w}" for w in decision_words(text)]
+    plain = _CASE_REF.sub(" ", _LIST_MARKER.sub("", text))
+    found += [
+        f"a figure that was not looked up: {n}" for n in check_figures(plain, numbers_in(evidence))
+    ]
+    known = set(_CASE_REF.findall(evidence))
+    found += [
+        f"a case that was not looked up: {ref}"
+        for ref in dict.fromkeys(_CASE_REF.findall(text))
+        if ref not in known
+    ]
+    found += [
+        f"a rule that was not looked up: {ref}"
+        for ref in cited(text)
+        if f'"id": "{ref}"' not in evidence
+    ]
+    return found
+
+
+def cleaned(text: str, evidence: str) -> str:
+    """The answer without the sentences that fail the checks."""
+    lines = []
+    for line in text.splitlines():
+        marker = _LIST_MARKER.match(line)
+        prefix = marker.group(0) if marker else ""
+        kept = [s for s in _SENTENCE.split(line[len(prefix) :]) if not problems(s, evidence)]
+        if joined := " ".join(kept).strip():
+            lines.append(prefix + joined)
+    return "\n".join(lines).strip()
+
+
+# --- the loop ------------------------------------------------------------------------------------
+
+
+async def ask(
+    session: AsyncSession,
+    question: str,
+    earlier: str,
+    *,
+    gateway: Gateway | None = None,
+    tools: Tools | None = None,
+    task: str = TASK,
+    prompt: str = PROMPT,
+    cite: Cite | None = None,
+) -> Answer:
+    """One answer. The policy lab passes its own look-ups, prompt and citations; the loop and
+    the checks on the words are the same."""
+    if gateway is None:
+        if get_settings().pipeline_llm == "fake":
+            return Answer(OFF)
+        gateway = get_gateway()
+    tools = TOOLS if tools is None else tools
+    specs = [
+        ToolSpec.from_model(name, description, model)
+        for name, (description, model, _) in tools.items()
+    ]
+    variables = {
+        "today": datetime.now(UTC).date().isoformat(),
+        # Typed text and stored messages cannot close the tags the prompt wraps them in.
+        "earlier": "\n".join(map(clean_text, earlier.splitlines())) or "none",
+        "question": clean_text(question),
+    }
+    answer = Answer("")
+    history: list[Message] = []
+    looked_up = [question, earlier, variables["today"]]
+    corrected = False
+    try:
+        for _ in range(MAX_STEPS):
+            turn = await gateway.step(task, prompt, variables, specs, history=history)
+            if turn.tool_calls:
+                results = []
+                for index, call in enumerate(turn.tool_calls):
+                    if index >= MAX_CALLS_PER_STEP:
+                        results.append(
+                            ToolResult(call.id, "too many calls in one turn", is_error=True)
+                        )
+                        continue
+                    output, failed = await _run_tool(session, call, tools)
+                    content = json.dumps(output, default=str)
+                    looked_up.append(content)
+                    answer.calls.append((call.name, call.arguments, output))
+                    results.append(ToolResult(call.id, content, is_error=failed))
+                history = turn.extend(history, results)
+                continue
+            answer.text = turn.text.strip()
+            wrong = problems(answer.text, "\n".join(looked_up))
+            if not wrong or corrected:
+                break
+            corrected = True
+            history = [
+                *turn.extend(history, []),
+                Message("user", "Rewrite the answer without these problems:\n" + "\n".join(wrong)),
+            ]
+    except Exception as exc:  # never fail the screen because a model failed
+        logger.warning("chat failed: %s", type(exc).__name__)
+        return Answer(FAILED, calls=answer.calls)
+    evidence = "\n".join(looked_up)
+    if problems(answer.text, evidence):
+        answer.text = cleaned(answer.text, evidence)
+    answer.text = answer.text or NOTHING
+    answer.citations = await (cite or _citations)(session, answer)
+    return answer
+
+
+async def _citations(session: AsyncSession, answer: Answer) -> list[dict[str, Any]]:
+    ids = {c["case_ref"]: c["id"] for c in await _cases(session)}
+    citations: list[dict[str, Any]] = [
+        {"type": "case", "case_ref": ref, "id": ids[ref]}
+        for ref in dict.fromkeys(_CASE_REF.findall(answer.text))
+        if ref in ids
+    ]
+    if any(name == "loan_policy" for name, _, _ in answer.calls):
+        rules = library(datetime.now(UTC).date())
+        citations += [
+            {"type": "policy", "id": ref, **rules[ref]}
+            for ref in cited(answer.text)
+            if ref in rules
+        ]
+    return citations

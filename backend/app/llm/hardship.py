@@ -42,6 +42,10 @@ class HardshipOutcome:
         return [check for check in self.quote_checks if not check.verified]
 
 
+# The prompt a letter is read with. A stored reading is current only for this prompt.
+HARDSHIP_PROMPT_ID = "hardship@1"
+
+
 def describe_categories(config: HardshipConfig) -> str:
     return "\n".join(
         f"- {c.key}: {c.label}{' (sensitive)' if c.sensitive else ''}" for c in config.categories
@@ -65,7 +69,7 @@ async def read_hardship_letter(
     reasons = "\n".join(f"- {clean_text(r)}" for r in application_reasons) or "(none ticked)"
     call = await (gateway or get_gateway()).run(
         "hardship",
-        "hardship@1",
+        HARDSHIP_PROMPT_ID,
         {
             "max_quote_chars": settings.max_quote_chars,
             "categories": describe_categories(settings),

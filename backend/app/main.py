@@ -13,18 +13,30 @@ from app.api.routers import (
     asset_liability,
     audit,
     auth,
+    borrower,
     cases,
+    chat,
     completeness,
+    compliance_clock,
     credit_analysis,
     documents,
+    drafts,
     guidelines,
     hardship,
     income,
+    intake,
     jobs,
+    lending,
+    lm_pipeline,
     lm_recommendation,
+    policy_lab,
     underwriting,
 )
+from app.db.tenant import log_rls_status
+from app.llm.tracing import configure_tracing
+from app.rag import meaning
 from app.services.queue import close_queue
+from app.services.sap_sync.connection import log_startup_check
 from app.settings import get_settings
 
 API_PREFIX = "/api/v1"
@@ -51,6 +63,10 @@ def install_cors(app: FastAPI, origins: list[str]) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    configure_tracing()  # LangSmith, when LANGSMITH_TRACING is on; before any model call
+    await log_startup_check()  # one console line: is the SAP replica connected? (never fatal)
+    await log_rls_status()  # and one: is tenant isolation really in force? (never fatal)
+    meaning.enable_meaning_search()  # prepares in the background when retrieval is hybrid
     yield
     await close_queue()  # the job queue's Redis connection is opened on first use
 
@@ -63,6 +79,11 @@ app = FastAPI(
 register_error_handlers(app)
 install_cors(app, get_settings().cors_origin_list)
 app.include_router(auth.router, prefix=API_PREFIX)
+app.include_router(borrower.public, prefix=API_PREFIX)
+app.include_router(borrower.router, prefix=API_PREFIX)
+app.include_router(lending.router, prefix=API_PREFIX)
+app.include_router(chat.router, prefix=API_PREFIX)
+app.include_router(policy_lab.router, prefix=API_PREFIX)
 app.include_router(cases.router, prefix=API_PREFIX)
 app.include_router(documents.router, prefix=API_PREFIX)
 app.include_router(jobs.router, prefix=API_PREFIX)
@@ -71,6 +92,10 @@ app.include_router(credit_analysis.router, prefix=API_PREFIX)
 app.include_router(asset_liability.router, prefix=API_PREFIX)
 app.include_router(underwriting.router, prefix=API_PREFIX)
 app.include_router(lm_recommendation.router, prefix=API_PREFIX)
+app.include_router(lm_pipeline.router, prefix=API_PREFIX)
+app.include_router(drafts.router, prefix=API_PREFIX)
+app.include_router(intake.router, prefix=API_PREFIX)
+app.include_router(compliance_clock.router, prefix=API_PREFIX)
 app.include_router(audit.router, prefix=API_PREFIX)
 app.include_router(guidelines.router, prefix=API_PREFIX)
 app.include_router(completeness.router, prefix=API_PREFIX)

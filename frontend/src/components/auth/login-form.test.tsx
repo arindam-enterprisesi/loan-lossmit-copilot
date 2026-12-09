@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 const fill = (username: string, password: string) => {
-  fireEvent.change(screen.getByLabelText("Username"), { target: { value: username } });
+  fireEvent.change(screen.getByLabelText("Username or email"), { target: { value: username } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
 };
 const submit = () => fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -28,11 +28,11 @@ const submit = () => fireEvent.click(screen.getByRole("button", { name: "Sign in
 describe("LoginForm", () => {
   it("has a username box, a password box that hides what is typed, and a Sign in button that waits for both", () => {
     render(<LoginForm />);
-    expect(screen.getByLabelText("Username")).toHaveAttribute("autocomplete", "username");
+    expect(screen.getByLabelText("Username or email")).toHaveAttribute("autocomplete", "username");
     expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
     expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
     expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "underwriter" } });
+    fireEvent.change(screen.getByLabelText("Username or email"), { target: { value: "underwriter" } });
     expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "x" } });
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
@@ -44,13 +44,10 @@ describe("LoginForm", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
   });
 
-  it("fills the username from the demo user buttons, and never fills the password", () => {
+  it("lists no accounts and says nothing about where the password is set", () => {
     render(<LoginForm />);
-    fireEvent.click(screen.getByRole("button", { name: "Use the Loss mitigation specialist username" }));
-    expect(screen.getByLabelText("Username")).toHaveValue("lm_specialist");
-    expect(screen.getByLabelText("Password")).toHaveValue("");
-    fireEvent.click(screen.getByRole("button", { name: "Use the Administrator username" }));
-    expect(screen.getByLabelText("Username")).toHaveValue("admin");
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Sign in"]);
+    expect(screen.queryByText(/demo user|DEMO_PASSWORD|\.env/i)).not.toBeInTheDocument();
   });
 
   it("sends the credentials to this app's own sign-in address, not the backend", async () => {
@@ -64,7 +61,7 @@ describe("LoginForm", () => {
   });
 
   it("goes to the person's own pillar after signing in", async () => {
-    fetchMock.mockResolvedValue(ok("lm_specialist"));
+    fetchMock.mockResolvedValue(ok("loss_mitigation"));
     render(<LoginForm />);
     fill("lm_specialist", "pw");
     submit();
@@ -93,7 +90,7 @@ describe("LoginForm", () => {
     submit();
     expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect username or password.");
     expect(router.replace).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Username")).toHaveValue("underwriter");
+    expect(screen.getByLabelText("Username or email")).toHaveValue("underwriter");
     expect(screen.getByLabelText("Password")).toHaveValue("wrong");
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled(); // can try again
   });

@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 
-from app.api.deps import get_storage
+from app.api.deps import AccountLookup, get_account_lookup, get_storage
 from app.db.enums import Role
 from app.db.models import User
 from app.db.seed import DEMO_USERS
@@ -140,6 +140,13 @@ async def session(conn: AsyncConnection) -> AsyncIterator[AsyncSession]:
         yield s
 
 
+async def trust_the_token() -> AccountLookup:
+    async def lookup(claims: CurrentUser) -> CurrentUser:
+        return claims
+
+    return lookup
+
+
 @pytest_asyncio.fixture
 async def client(session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
     """The real app, talking to the test transaction (nothing is committed)."""
@@ -148,6 +155,9 @@ async def client(session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
         yield session
 
     app.dependency_overrides[get_session] = use_test_session
+    # Most tests sign tokens for people who are not in the database. test_account_access.py
+    # removes this override and checks the real lookup.
+    app.dependency_overrides[get_account_lookup] = trust_the_token
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -239,7 +249,7 @@ S3_PREFIX = "dev/test/"
 _DEMO = {username: (name, role) for username, name, role in DEMO_USERS}
 _USERNAME = {
     Role.UNDERWRITER: "underwriter",
-    Role.LM_SPECIALIST: "lm_specialist",
+    Role.LOSS_MITIGATION: "lm_specialist",
     Role.ADMIN: "admin",
 }
 

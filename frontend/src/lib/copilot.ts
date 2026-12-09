@@ -16,6 +16,7 @@ import type {
   Finding,
   OverrideStatus,
   Priority,
+  RunLogAgent,
   WaterfallOption,
   WaterfallOptionKey,
   WaterfallStatus,
@@ -113,6 +114,48 @@ export function agentSteps(runs: AgentRun[]): AgentRun[] {
         finished_at: null,
       },
   );
+}
+
+// ---- The run log ----------------------------------------------------------------------------------
+
+/** The order the agents work in, for the log. */
+export const RUN_LOG_ORDER: RunLogAgent[] = [
+  "supervisor",
+  "guideline_researcher",
+  "regulation_researcher",
+  "whatif_analyst",
+  "researcher",
+  "writer",
+  "critic",
+  "communications_drafter",
+];
+
+export const RUN_LOG_LABEL: Record<RunLogAgent, string> = {
+  ...AGENT_LABEL,
+  supervisor: "Supervisor",
+  guideline_researcher: "Investor guide researcher",
+  regulation_researcher: "Regulation X researcher",
+  whatif_analyst: "What-if analyst",
+  communications_drafter: "Communications drafter",
+};
+
+const REMOVAL_PART: Record<string, string> = {
+  option_reasons: "The reason for an option",
+  lender_view: "Lender view",
+  borrower_situation: "The borrower's situation",
+  missing_information: "Missing information",
+  compliance_points: "Compliance points",
+  items_for_human_review: "Items for human review",
+  references: "Research: a guideline statement",
+  scenarios: "Research: a what-if scenario",
+  facts_to_check: "Research: a fact to check",
+  gaps: "Research: a gap in the guidelines",
+};
+
+/** "option_reasons[0]" becomes "The reason for an option". An unknown part is shown humanized. */
+export function removalPart(where: string): string {
+  const name = where.split(/[[.]/)[0];
+  return REMOVAL_PART[name] ?? humanize(name);
 }
 
 /** True while any agent is waiting for its turn or running. */
@@ -320,6 +363,7 @@ export const ANNOTATION_SECTION_LABEL: Record<AnnotationSection, string> = {
   waterfall: "Waterfall",
   lender_view: "Lender view",
   borrower_situation: "The borrower's situation",
+  options: "Options",
   missing_information: "Missing information",
   compliance_points: "Compliance points",
   items_for_human_review: "Items for human review",
@@ -330,3 +374,35 @@ export const ANNOTATION_SECTIONS = Object.keys(ANNOTATION_SECTION_LABEL) as Anno
 /** The notes on one part of the recommendation, in the order they were written. */
 export const notesFor = (annotations: Annotation[], section: AnnotationSection): Annotation[] =>
   annotations.filter((a) => a.section === section);
+
+// --- how far a run has got --------------------------------------------------------------------
+
+const STAGE_LABEL: Record<string, string> = {
+  agents: "Starting the agents",
+  inputs: "Checking the case's documents",
+  planning: "Planning the research",
+  researching: "Searching the guidelines",
+  reviewing: "Checking what the research found",
+  merging: "Putting the research together",
+  writing: "Writing the draft report",
+  checking: "The Critic is checking the draft",
+  redrafting: "Writing the draft again with the Critic's fixes",
+  guardrails: "Running the final checks",
+  report: "Saving the report",
+  done: "Finished",
+};
+
+/**
+ * The job's stage in words a person can read. The worker names a step ("planning") or, while it runs an
+ * analysis the report is built on, "running income analysis". A queued job has no stage yet.
+ */
+export function jobStageLabel(stage: string | null | undefined, status?: string): string {
+  if (!stage) return status === "queued" ? "Waiting to start" : "Starting";
+  const analysis = /^running (\w+) analysis$/.exec(stage);
+  if (analysis) return `Running the ${analysis[1]} analysis first`;
+  return STAGE_LABEL[stage] ?? humanize(stage);
+}
+
+/** A job's progress (0 to 1) as a whole percentage, kept between 0 and 100. */
+export const progressPercent = (progress: number | null | undefined): number =>
+  Math.min(100, Math.max(0, Math.round((progress ?? 0) * 100)));

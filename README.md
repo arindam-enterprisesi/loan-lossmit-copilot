@@ -13,7 +13,7 @@ installed by default: `winget install GnuWin32.Make`, or run the command beside 
 | --- | --- | --- | --- |
 | 1 | `cp .env.example .env` | your settings; add keys for a model provider, and `S3_BUCKET` plus AWS credentials to upload documents | seconds |
 | 2 | `make up` (`docker compose up -d --build`) | web, api, worker, postgres with pgvector, redis | first build: minutes, not timed here |
-| 3 | `make migrate` (`docker compose exec api alembic upgrade head`) | the schema, migrations 0001 to 0009 | not timed here |
+| 3 | `make migrate` (`docker compose exec api alembic upgrade head`) | the schema, migrations 0001 to 0032 | not timed here |
 | 4 | `make data` (`cd backend && uv run python ../data/synthetic/generate.py`) | renders the two borrowers' documents into `data/synthetic/rendered/` | 7 s |
 | 5 | `make reset-demo ARGS="--upload --fake-reader"` | empties the local database and files, seeds the demo, uploads and reads every document | 30 s without `--upload` |
 
@@ -25,20 +25,25 @@ images, and step 5 with `--upload` needs S3, so they are not timed here.
 rule-based reader (no model provider needed: it reads the generated pay stub, bank statement, credit
 report, mortgage statement and application, so the budget, the credit analysis and DTI 44.70% all
 show); `--upload` alone uses a model provider (`PIPELINE_LLM=auto`, see *Document pipeline*); an empty
-`ARGS=` seeds the users, cases and sample reports only and needs no S3.
+`ARGS=` seeds the users, cases and Angela's simulated loan record only and needs no S3.
 
 API on :8000 (`/health`, docs at http://localhost:8000/docs), web placeholder on :3000. The seed
-creates three demo users, all with the password from `DEMO_PASSWORD` (default `demo`), and two cases:
+creates four demo users, all with the password from `DEMO_PASSWORD` (default `demo`), and two cases:
 
 | Username | Role | Sees |
 | --- | --- | --- |
 | `underwriter` | underwriter | Pillar 1 (`underwriting`) cases, e.g. Daniel Reyes |
-| `lm_specialist` | lm_specialist | Pillar 2 (`loss_mitigation`) cases, e.g. Angela Whitfield |
+| `lm_specialist` | loss_mitigation | Pillar 2 (`loss_mitigation`) cases, e.g. Angela Whitfield |
+| `lm_reviewer` | loss_mitigation | the same as `lm_specialist`: a second person, for second review |
 | `admin` | admin | both, read only: the administrator makes no case decisions |
 
 Log in with `POST /api/v1/auth/login` (`{"username", "password"}`) and send the token as
 `Authorization: Bearer <token>`. `make seed` (`python -m app.db.seed`) adds only the users and the
 two empty cases, without the reset.
+
+Day to day, after the first setup: `python start.py` starts postgres, redis, the api and the worker,
+applies migrations and runs the real frontend on :3000 (not the placeholder). Ctrl+C stops it all;
+`python start.py --help` lists the options.
 
 Other `make` targets: `make down` (`docker compose down`), `make test` (`cd backend && uv run pytest`).
 `docs/handover-abhay.md` says how to run and test each module.
@@ -119,7 +124,7 @@ The worker takes each uploaded document through five stages, each safe to run tw
 
 **Page images.** `GET /api/v1/cases/{id}/documents/{doc}/pages/{n}` returns `{page, url, expires_at, width, height}`: a 5-minute link to the stored page image and its size in pixels. Evidence boxes are fractions of that image (0 to 1, origin top left), so a viewer multiplies by `width` and `height`. A hidden case, unknown document or page that is not there is a 404; storage down is a 503. If the frontend reads the image with `fetch` or a canvas instead of an `<img>` tag, the S3 bucket needs its own CORS rule in AWS.
 
-**Hardship profile (read side).** `GET /api/v1/cases/{id}/hardship-assessment/latest` returns the borrower's letter read into a profile: primary and other reasons, onset, duration, intent, a timeline and the enclosed documents, each with its quote, the line IDs it came from and `verified` (code found the quote in those lines). A quote that fails the check also raises a flag. Until a model provider is used for it, the profile is a seeded sample (`source: seeded_sample`, the Feature Design 7.8 reading in `app/db/demo/angela_hardship_profile.json`), checked in code against the letter's lines; reading the letter, confirming values and the budget are in the next section. The table is `hardship_profiles` (migration 0006).
+**Hardship profile (read side).** `GET /api/v1/cases/{id}/hardship-assessment/latest` returns the borrower's letter read into a profile: primary and other reasons, onset, duration, intent, a timeline and the enclosed documents, each with its quote, the line IDs it came from and `verified` (code found the quote in those lines). A quote that fails the check also raises a flag. There is no profile until the letter has been read; the app seeds none. Reading the letter, confirming values and the budget are in the next section. The table is `hardship_profiles` (migration 0006).
 
 ## Assets, liabilities and DTI (Feature 3)
 
@@ -150,7 +155,7 @@ The tables are `credit_scores`, `tradelines` and `credit_inquiries` (migration 0
 ## Hardship reading, confirmations and the budget (Feature 7)
 
 `POST /api/v1/cases/{id}/hardship-assessment` queues a reading of the letter (the model, behind a
-`HardshipReader`; the seeded sample stays as history) and builds the budget from the case's
+`HardshipReader`; earlier readings stay as history) and builds the budget from the case's
 documents, which is plain code (`app/services/budget.py`). `PUT .../hardship-assessment/latest/confirmations`
 confirms or corrects the reason, onset, duration and intent with a reason: the reading is never
 overwritten, the confirmation sits beside it labelled "reviewer-confirmed", and only the loss
@@ -177,15 +182,32 @@ next evaluation. Angela's worked example: modification conditions met (target pa
 1,720.00), foreclosure loss 16,310.00, modification cost 13,893.00, advantage 2,417.00. Months
 delinquent comes from `loan_records`, the simulated servicing record that `make reset-demo` seeds.
 
+## Loss mitigation pipeline
+
+`POST /api/v1/cases/{id}/lm-pipeline` (specialist only, poll the job) takes a case through intake,
+documents, the hardship letter reading and the budget, then stops until the specialist has confirmed
+the reason, onset, duration and intent. The last confirmation resumes the same pass: rules and lender
+view, then the report. `GET .../lm-pipeline` shows each stage's status, the next thing to do and the
+rule set of the investor on the loan record; `GET .../lm-pipeline/events` is the case's event log (IDs
+and counts, never document text). The graph is `backend/app/agents/case_graph.py`; the settings are
+`backend/config/lm_pipeline.yaml`.
+
+When something changes later (a corrected value, a document type, an override, a budget adjustment),
+the stages that are plain code are recalculated at once with no model call, and the research and report
+show as out of date until the pipeline is started again. An out-of-date report stays readable and
+cannot be signed off. The rules need a loan record naming an investor with a configured rule set.
+
 ## Reports, review, sign-off, audit and guidelines
 
 `GET .../underwriting-report/latest` and `.../lm-recommendation/latest` read the newest report with its
 findings, conditions and agent runs; `app/services/report_writer.py` is how Arindam's agents write
-them. Until the agents run, a seeded sample fills them and every response says `seeded_sample`. The
+them. Until a run writes one, there is no underwriting report and no loss mitigation recommendation
+(the screens say so). The
 underwriter accepts, edits or rejects each condition (the agents' text stays beside the edit) or adds
 their own, and signs off; the loss mitigation specialist overrides conditions and signs off. A
 sign-off records that a person reviewed a version of the report: "Records a review. Not a decision."
-The recommendation's sign-off needs a report on the newest evaluation (409 `no_report` otherwise).
+The recommendation's sign-off needs a report on the newest evaluation (409 `no_report` otherwise) that
+nothing has changed since (409 `out_of_date`).
 `GET .../audit` lists a case's events newest first (filters `action`, `entity_type`, paging with
 `before`); `GET /api/v1/guidelines/sources` and `/guidelines/passages/{id}` read the cited passages.
 
@@ -231,8 +253,8 @@ completes. Settings (review priority per flag code, research topics, blocked wor
 | `POST /cases/{id}/lm-recommendation` | applies the rules in code, then the agents write the report on the same run |
 | `POST /cases/{id}/lm-recommendation/latest/agents/{agent}/rerun` | as above, for the recommendation |
 
-Each workflow takes about a minute with Claude. With `PIPELINE_LLM=fake` the agents are not run and
-the seeded sample reports stay.
+Each workflow takes about a minute with Claude. With `PIPELINE_LLM=fake` the agents are not run, so no
+agent report is written.
 
 ## API tests
 
@@ -245,26 +267,39 @@ in for the models and the agents.
 ## Demo reset
 
 `make reset-demo` (`cd backend && uv run python -m app.db.reset_demo --yes --upload`) puts the demo
-back to a clean state: it undoes and redoes the migrations (which also clears the append-only audit
-history), removes the stored files, seeds the three users, both cases with their profiles, Angela's
-simulated loan record and hardship profile, and the sample reports to review (labelled
-`seeded_sample`), then uploads and reads every demo document in the same process, with no worker, and
-builds Angela's budget. Run `make data` first and have S3 set up in `.env`. `--fake-reader` reads
+back to a clean state: it drops the tables and applies the migrations again (which also clears the audit
+history), removes the stored files, seeds the demo users, both cases with their profiles and Angela's
+simulated loan record, then uploads and reads every demo document in the same process, with no worker.
+It seeds no result: every hardship profile, budget, waterfall and report comes from a run a person
+starts. Run `make data` first and have S3 set up in `.env`. `--fake-reader` reads
 with the rule-based reader when no model provider works; leave `--upload` off to skip the documents.
 It needs `--yes` and refuses any database that is not local, because it empties the database it is
 pointed at.
+
+The reset removes the Barbados personal loans too. Add `--personal-loans` to file all three again
+(Marcus Alleyne, Shanelle Greenidge, Trevor Boyce) with their documents, submitted and with no memo
+or outcome on them (needs S3, not `make data`):
+
+```bash
+cd backend && uv run python -m app.db.reset_demo --yes --upload --personal-loans --fake-reader
+```
+
+Their borrower accounts are `marcus.alleyne@`, `shanelle.greenidge@` and `trevor.boyce@example.test`,
+password `demo-borrower`.
+
+After a reset, run `docker compose restart api worker`.
 
 ## Layout
 
 | Path | What | Owner |
 | --- | --- | --- |
-| `contracts/openapi.yaml` | API contract (source of truth for the frontend types) | Arindam |
-| `backend/app/llm` | LLM Gateway and provider adapters | Arindam |
-| `backend/app/prompts` | Versioned prompts (`name@version.md`) and output schemas | Arindam |
-| `backend/app/rag`, `backend/app/agents` | Guideline retrieval and answers; the three agents (plain asyncio) | Arindam |
+| `contracts/openapi.yaml` | API contract (source of truth for the frontend types) | Abhay, Amogh |
+| `backend/app/llm` | LLM Gateway and provider adapters | Abhay, Amogh |
+| `backend/app/prompts` | Versioned prompts (`name@version.md`) and output schemas | Abhay, Amogh |
+| `backend/app/rag`, `backend/app/agents` | Guideline retrieval and answers; the three agents (a LangGraph graph) | Abhay, Amogh |
 | `backend/app/api`, `services`, `db` | REST endpoints, calculations, rules, storage | Abhay |
-| `backend/config` | Checklists, methods, thresholds, `llm.yaml` | Abhay (`llm.yaml`: Arindam) |
-| `data/` | Synthetic scenarios (Abhay) and guideline sources in `data/sources` (Arindam) | Abhay, Arindam |
+| `backend/config` | Checklists, methods, thresholds, `llm.yaml` | Abhay |
+| `data/` | Synthetic scenarios and guideline sources in `data/sources` | Abhay (`data/sources`: also Amogh) |
 | `frontend/` | Next.js app | Amogh |
 | `docs/` | Feature Design, FSD, ADRs, demo scripts | All |
 

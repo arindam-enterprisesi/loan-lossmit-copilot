@@ -8,6 +8,7 @@ dependencies = [
     "pyyaml>=6.0",
     "anthropic[bedrock]>=0.70",
     "langchain-core>=1.8.1",
+    "langsmith>=0.15.0",
     "langchain-openai>=1.8.0",
     "langchain-google-genai>=4.5.0",
     "langchain-aws>=1.9.3",
@@ -27,6 +28,8 @@ dependencies = [
     "pillow>=13.0.0",
     "pytesseract>=0.3.13",
     "opencv-python-headless>=5.1.0.95",
+    "langgraph>=1.2",
+    "pgvector>=0.5.1",
 ]
 
 [dependency-groups]
@@ -76,3 +79,9 @@ module = [
     "moto.*",
 ]
 ignore_missing_imports = true
+
+# LangGraph's modules import names (such as RunnableConfig) that its own signatures use, without
+# listing them as exports; strict mode would refuse them even though they are its public types.
+[[tool.mypy.overrides]]
+module = ["langgraph", "langgraph.*"]
+implicit_reexport = true

@@ -1,0 +1,38 @@
+# Barbados personal loan rate sheet. ILLUSTRATIVE: no published personal loan rate was found.
+version: "2026-12-07.1"
+label: illustrative
+parameters:
+  - id: RS-01
+    key: rate_low
+    value: "7.50"
+    unit: percent
+    basis: proposed
+    source: "RS-01"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: RS-02
+    key: rate_standard
+    value: "8.75"
+    unit: percent
+    basis: proposed
+    source: "RS-02"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: RS-03
+    key: rate_elevated
+    value: "10.50"
+    unit: percent
+    basis: proposed
+    source: "RS-03"
+    status: confirmed
+    confirmed_by: product owner
+    confirmed_on: 2026-12-07
+  - id: RS-06
+    key: fees
+    value: null
+    unit: bbd
+    basis: open
+    source: "amounts not supplied"
+    status: unconfirmed

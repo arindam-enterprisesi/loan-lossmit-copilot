@@ -79,7 +79,7 @@ describe("UnderwritingCopilotWorkspace when something goes wrong", () => {
 
   it("when starting fails, says why and Try again starts again", async () => {
     latest.mockRejectedValue(new ApiError(404, "No report yet"));
-    start.mockRejectedValueOnce(new ApiError(404, "Starting the underwriting copilot is not available on this backend yet: the agents are still to come.")).mockResolvedValue(undefined);
+    start.mockRejectedValueOnce(new ApiError(404, "Starting the underwriting copilot is not available on this backend yet: the agents are still to come.")).mockResolvedValue(null);
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: "Run copilot" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("not available on this backend yet");
@@ -91,7 +91,7 @@ describe("UnderwritingCopilotWorkspace when something goes wrong", () => {
 
   it("waits out a 404 straight after starting, then shows the agents and the report", async () => {
     latest.mockRejectedValueOnce(new ApiError(404, "No report yet")); // the first look, before any run
-    start.mockResolvedValue(undefined);
+    start.mockResolvedValue(null);
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: "Run copilot" }));
     latest.mockRejectedValueOnce(new ApiError(404, "Nothing written yet")).mockResolvedValueOnce(working()).mockResolvedValue(finished());
@@ -102,7 +102,7 @@ describe("UnderwritingCopilotWorkspace when something goes wrong", () => {
 
   it("shows an error when checking the agents' progress fails", async () => {
     latest.mockRejectedValueOnce(new ApiError(404, "No report yet"));
-    start.mockResolvedValue(undefined);
+    start.mockResolvedValue(null);
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: "Run copilot" }));
     latest.mockRejectedValue(new ApiError(500, "Could not read the run"));
@@ -160,7 +160,7 @@ describe("UnderwritingCopilotWorkspace when something goes wrong", () => {
 
   it("when re-running the Critic fails, a message offers Try again and the Critic stays failed", async () => {
     latest.mockResolvedValue(finished(true));
-    rerun.mockRejectedValueOnce(new ApiError(404, "Re-running an agent is not available on this backend yet: the agents are still to come.")).mockResolvedValue(undefined);
+    rerun.mockRejectedValueOnce(new ApiError(404, "Re-running an agent is not available on this backend yet: the agents are still to come.")).mockResolvedValue(null);
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: "Re-run the Critic" }));
     expect(await screen.findByText(/Re-running an agent is not available on this backend yet/)).toBeInTheDocument();

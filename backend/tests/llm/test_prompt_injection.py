@@ -45,6 +45,28 @@ def test_a_flag_message_cannot_break_out_of_the_dossier() -> None:
     assert "[/dossier]" in rendered
 
 
+LM_PROMPTS = [
+    "lm-supervisor@1",
+    "lm-guide-researcher@3",
+    "regulation-researcher@1",
+    "lm-whatif-analyst@4",
+    "lm-writer@5",
+    "lm-critic@1",
+    "comms-drafter@1",
+]
+
+
+@pytest.mark.parametrize("prompt_id", LM_PROMPTS)
+def test_every_loss_mitigation_prompt_forbids_rules_from_memory_and_decision_words(
+    prompt_id: str,
+) -> None:
+    system = " ".join((load_prompt(prompt_id).system or "").lower().split())
+
+    assert "memory" in system, prompt_id
+    for word in ("approve", "deny", "offer", "eligible", "qualifies"):
+        assert word in system, (prompt_id, word)  # named only to be banned
+
+
 def test_an_injected_decision_never_reaches_the_report() -> None:
     draft = {"potential_risks": ["The loan is approved.", "DTI is 44.70%."]}
     issues = check_draft(draft, allowed=numbers_in("44.70%"), extra_words=[])

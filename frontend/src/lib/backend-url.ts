@@ -9,4 +9,4 @@ export function backendUrl(): string {
 }
 
 /** True when the screens run on built-in mock data, with no sign-in and no backend. */
-export const mocksOn = (): boolean => process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
+export const mocksOn = (): boolean => process.env.NEXT_PUBLIC_USE_MOCKS === "true";

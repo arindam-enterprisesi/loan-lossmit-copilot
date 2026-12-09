@@ -7,8 +7,9 @@ import os
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
-from app.llm.config import load_llm_config
+from app.llm.config import DEFAULT_CONFIG_PATH, load_llm_config
 from app.llm.gateway import Gateway, default_adapters
 from app.llm.hardship import read_hardship_letter
 from app.llm.income import explain_income_flags
@@ -20,6 +21,7 @@ from app.llm.smoke import (
     SmokeResult,
 )
 from app.llm.tasks import classify, extract, iter_extracted, label_transactions
+from app.llm.types import ToolResult, ToolSpec
 from app.prompts.schemas.registry import DocumentType
 from app.prompts.schemas.transactions import TransactionCategory
 
@@ -56,6 +58,19 @@ def gateway() -> Gateway:
 
 
 @pytest.mark.live
+@pytest.mark.skipif(not _has_aws(), reason="no bedrock credentials")
+async def test_titan_embeddings_through_the_gateway() -> None:
+    # The repo's llm.yaml, whatever LLM_CONFIG_PATH points to.
+    gateway = Gateway({}, load_llm_config(DEFAULT_CONFIG_PATH))
+    documents = await gateway.embed(
+        "embed_passages", ["Pay stubs must be recent.", "Gifts need a letter."], kind="documents"
+    )
+    query = await gateway.embed("embed_query", ["How old may a pay stub be?"], kind="query")
+    assert documents.model == "amazon.titan-embed-text-v2:0"
+    assert [len(v) for v in (*documents.vectors, *query.vectors)] == [1024, 1024, 1024]
+
+
+@pytest.mark.live
 @pytest.mark.parametrize("provider", PROVIDERS)
 async def test_smoke(gateway: Gateway, provider: str) -> None:
     result = await gateway.run(
@@ -64,6 +79,33 @@ async def test_smoke(gateway: Gateway, provider: str) -> None:
     assert result.output == SmokeResult(echo="mortgage", length=8)
     assert result.provider == provider
     assert result.input_tokens > 0
+
+
+class CountArgs(BaseModel):
+    word: str
+
+
+@pytest.mark.live
+@pytest.mark.parametrize("provider", PROVIDERS)
+async def test_tool_calling_round_trip(gateway: Gateway, provider: str) -> None:
+    """The model asks for the tool, reads its result and answers with it (plan step 2)."""
+    count = ToolSpec.from_model("count_characters", "Count the characters in a word.", CountArgs)
+
+    first = await gateway.step(
+        "smoke", "tool-smoke@1", {"word": "mortgage"}, [count], provider=provider
+    )
+    assert [c.name for c in first.tool_calls] == ["count_characters"], first.text
+    call = first.tool_calls[0]
+    assert str(call.arguments["word"]).lower() == "mortgage"
+
+    result = ToolResult(call_id=call.id, content="8")
+    history = first.extend([], [result])
+    second = await gateway.step(
+        "smoke", "tool-smoke@1", {"word": "mortgage"}, [count], history=history, provider=provider
+    )
+    assert not second.tool_calls
+    assert "8" in second.text or "eight" in second.text.lower()
+    assert first.input_tokens > 0 and second.input_tokens > 0
 
 
 @pytest.mark.live

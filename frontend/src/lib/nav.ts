@@ -8,6 +8,7 @@ import {
   Home,
   Landmark,
   LayoutDashboard,
+  Mail,
   MessageSquare,
   Scale,
   Search,
@@ -15,6 +16,7 @@ import {
   ShieldCheck,
   User,
   Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import type { Pillar } from "./types";
@@ -77,12 +79,16 @@ export const PILLARS: Record<Pillar, PillarConfig> = {
     nav: [
       { slug: "", label: "Dashboard", icon: LayoutDashboard, status: "live" },
       { slug: "cases", label: "Cases", icon: FolderOpen, status: "live" },
+      // The whole case from intake to report, and what is waiting on a person.
+      { slug: "pipeline", label: "Pipeline", icon: Workflow, status: "live" },
       shared.businessChat,
       { slug: "document-intake", label: "Document intake", icon: ClipboardCheck, status: "live" },
       { slug: "hardship-budget", label: "Hardship and budget", icon: Calculator, status: "live" },
       // Regulation X questions come from this pillar (Feature Design 5.1 lists the loss mitigation specialist as a user).
       { slug: "guideline-assistant", label: "Guideline assistant", icon: Search, status: "live" },
       { slug: "recommendation", label: "Recommendation", icon: Scale, status: "live" },
+      // Letters and the case summary: drafted here, sent outside the system.
+      { slug: "communications", label: "Communications", icon: Mail, status: "live" },
       shared.hitl,
       shared.governance,
       { slug: "agent-performance", label: "Agent performance", icon: Gauge, status: "soon" },

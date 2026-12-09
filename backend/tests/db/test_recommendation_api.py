@@ -20,7 +20,6 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.demo.hardship import seed_hardship_profile
 from app.db.demo.loan_record import seed_loan_record
 from app.db.enums import ReportKind, Role
 from app.db.models import AnalysisRun
@@ -31,6 +30,7 @@ from app.worker import run_recommendation_rules
 from tests.db.conftest import FakeQueue, auth_headers
 from tests.db.test_hardship_budget_api import DATA, read_letter, seed_documents
 from tests.db.test_hardship_budget_api import latest as latest_assessment
+from tests.samples.hardship import seed_hardship_profile
 
 ANGELA = case_id("Angela Whitfield — hardship")
 DANIEL = case_id("Daniel Reyes — purchase")
@@ -45,7 +45,7 @@ async def seeded(session: AsyncSession) -> None:
     await seed(session, "demo-pass")
 
 
-def headers(role: Role = Role.LM_SPECIALIST) -> dict[str, str]:
+def headers(role: Role = Role.LOSS_MITIGATION) -> dict[str, str]:
     return auth_headers(role)
 
 
@@ -55,7 +55,7 @@ def _specialist() -> uuid.UUID:
     return user_id("lm_specialist")
 
 
-async def start(client: httpx.AsyncClient, role: Role = Role.LM_SPECIALIST) -> httpx.Response:
+async def start(client: httpx.AsyncClient, role: Role = Role.LOSS_MITIGATION) -> httpx.Response:
     return await client.post(BASE, headers=headers(role))
 
 
@@ -71,7 +71,7 @@ async def evaluate(
     return await latest(client)
 
 
-async def latest(client: httpx.AsyncClient, role: Role = Role.LM_SPECIALIST) -> dict[str, Any]:
+async def latest(client: httpx.AsyncClient, role: Role = Role.LOSS_MITIGATION) -> dict[str, Any]:
     response = await client.get(f"{BASE}/latest", headers=headers(role))
     assert response.status_code == 200, response.text
     return response.json()  # type: ignore[no-any-return]
@@ -423,7 +423,7 @@ async def test_an_older_runs_report_is_not_signed_off_for_a_newer_waterfall(
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    from app.db.demo.reports import seed_lm_recommendation
+    from tests.samples.reports import seed_lm_recommendation
 
     await ready(docs_client, session, session_factory)
     await seed_lm_recommendation(session, ANGELA)
@@ -445,6 +445,7 @@ async def test_with_no_documents_each_condition_says_what_it_needs_and_there_is_
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await seed_hardship_profile(session, ANGELA)
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
 
     body = await evaluate(docs_client, session_factory)
 
@@ -452,7 +453,7 @@ async def test_with_no_documents_each_condition_says_what_it_needs_and_there_is_
     assert surplus["status"] == "not_evaluable"
     assert surplus["note"] == "Needs the hardship budget's monthly surplus or deficit."
     assert body["lender_view"] is None
-    assert condition(body, "payment_deferral.months_delinquent")["status"] == "not_evaluable"
+    assert condition(body, "loan_modification.target_payment")["status"] == "not_evaluable"
     assert statuses(body)["loan_modification"] != "met"
 
 
@@ -461,6 +462,8 @@ async def test_with_no_letter_read_the_judgements_are_not_evaluable(
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
+
     body = await evaluate(docs_client, session_factory)
 
     assert condition(body, "forbearance.hardship_temporary")["status"] == "not_evaluable"
@@ -495,6 +498,7 @@ async def test_a_worker_that_fails_marks_the_job_failed_and_stores_no_run_and_no
         raise RuntimeError("Angela Whitfield 5,160.00 PINEBROOK")
 
     monkeypatch.setattr(recommendation_runs, "gather_inputs", broken)
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
     response = await start(docs_client)
     await run_recommendation_rules(
         {"session_factory": session_factory},
@@ -514,6 +518,7 @@ async def test_a_worker_that_fails_marks_the_job_failed_and_stores_no_run_and_no
 async def test_a_queue_that_is_down_is_a_503_and_the_job_is_marked_failed(
     docs_client: httpx.AsyncClient, session: AsyncSession, fake_queue: FakeQueue
 ) -> None:
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
     fake_queue.fail = True
 
     response = await start(docs_client)
@@ -525,15 +530,14 @@ async def test_a_queue_that_is_down_is_a_503_and_the_job_is_marked_failed(
 # --- who may do what --------------------------------------------------------------------------
 
 
-async def test_only_the_specialist_starts_the_rules_and_everyone_else_gets_403(
+async def test_the_underwriter_cannot_start_the_rules(
     docs_client: httpx.AsyncClient,
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     await ready(docs_client, session, session_factory)
 
-    for role in (Role.ADMIN, Role.UNDERWRITER):
-        assert (await start(docs_client, role)).status_code == 403
+    assert (await start(docs_client, Role.UNDERWRITER)).status_code == 403
     assert await rows(session, "SELECT id FROM jobs WHERE kind = 'lm_recommendation'") == []
 
 

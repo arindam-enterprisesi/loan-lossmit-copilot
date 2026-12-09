@@ -128,12 +128,19 @@ async def test_case_profile_starts_empty(conn: AsyncConnection, case_id: uuid.UU
     assert tuple(row) == (None, None, None, "open", None)
 
 
-async def test_tenant_id_is_a_plain_uuid_with_no_foreign_key(
+async def test_a_cases_tenant_is_optional_but_must_be_a_real_tenant(
     conn: AsyncConnection, case_id: uuid.UUID
 ) -> None:
-    # Row-Level Security arrives in phase 2; until then any uuid (or none) is accepted.
+    # Changed from "a plain uuid" (migration 0030): tenant_id is now a foreign key to tenants, so
+    # Row-Level Security can be written against it. A case still needs no tenant.
+    await expect_db_error(
+        conn, "UPDATE cases SET tenant_id = :t WHERE id = :c", t=uuid.uuid4(), c=case_id
+    )
+    tenant = (
+        await conn.execute(sa.text("INSERT INTO tenants (name) VALUES ('T') RETURNING id"))
+    ).scalar_one()
     await conn.execute(
-        sa.text("UPDATE cases SET tenant_id = :t WHERE id = :c"), {"t": uuid.uuid4(), "c": case_id}
+        sa.text("UPDATE cases SET tenant_id = :t WHERE id = :c"), {"t": tenant, "c": case_id}
     )
 
 

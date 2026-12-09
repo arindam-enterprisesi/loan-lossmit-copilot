@@ -1,10 +1,11 @@
 """Reading a hardship letter and confirming the reading (Feature Design 7.2, 7.5 and 7.7).
 
 ``start_reading`` records the request (a job) and queues it. ``run_hardship_job`` is what the worker
-runs: read the letter into a profile through a ``HardshipReader``, check every quote in code, store
-it as a new run (source ``model``; the seeded sample stays as history), then build the budget from
-the case's documents, which is plain code. The only model calls are the reading and the labelling of
-the bank statement lines.
+runs: ``read_letter`` reads the letter into a profile through a ``HardshipReader``, checks every
+quote in code and stores it as a new run (source ``model``; the seeded sample stays as history),
+then ``build_budget`` builds the budget from the case's documents, which is plain code. The only
+model calls are the reading and the labelling of the bank statement lines. The loss mitigation
+pipeline runs the same two steps; each adds its stage record (``services.case_stages``).
 
 ``confirm_items`` is the specialist confirming or correcting the reading's judgements (reason,
 onset, duration, intent) that the investor rules rely on (Feature 8). The reading is never
@@ -27,8 +28,8 @@ from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.enums import HardshipSource, JobStatus
-from app.db.models import AnalysisRun, HardshipProfile, Job
+from app.db.enums import CaseStageOutcome, HardshipSource, JobStatus, PipelineStage
+from app.db.models import AnalysisRun, Case, HardshipProfile, Job
 from app.llm.checks import QuoteCheck
 from app.llm.gateway import Gateway
 from app.llm.hardship import read_hardship_letter
@@ -37,6 +38,7 @@ from app.prompts.schemas.hardship import HardshipConfig
 from app.prompts.schemas.hardship import HardshipProfile as ReadProfile
 from app.services import audit, budget_runs, hardship_runs
 from app.services.analysis_config import AnalysisConfig, get_analysis_config
+from app.services.asset_runs import sync_transactions
 from app.services.case_facts import load_case_documents
 from app.services.documents import UploadFailedError
 from app.services.pipeline import cause_chain
@@ -163,6 +165,97 @@ async def start_reading(
     return job
 
 
+# --- the two steps ---------------------------------------------------------------------------
+
+
+async def read_letter(
+    session: AsyncSession,
+    case_id: uuid.UUID,
+    user_id: uuid.UUID | None,
+    reader: HardshipReader | None = None,
+    *,
+    pipeline_run_id: uuid.UUID | None = None,
+) -> HardshipProfile:
+    """Read the case's newest hardship letter and store the reading as a new run, with its stage
+    record. One model call. Raises ``HardshipError`` with no letter. The caller commits."""
+    from app.services import case_stages  # it reads confirmations from this module
+
+    letter = await hardship_runs.load_letter(session, case_id)
+    if letter is None:
+        raise HardshipError(409, "no_letter", "No hardship letter has been read for this case yet.")
+    # Before the inputs are read, so a letter replaced meanwhile leaves this reading out of date.
+    fingerprint = await case_stages.fingerprint(session, case_id, PipelineStage.HARDSHIP_READING)
+    documents = await load_case_documents(session, case_id)
+    application = next((d for d in documents if d.doc_type == APPLICATION and d.usable), None)
+    reasons = [
+        row["reason"].text
+        for row in (application.rows("hardship_reasons_").values() if application else [])
+        if "reason" in row and row["reason"].text
+    ]
+    reading = await (reader or get_reader()).read(letter.lines, application_reasons=reasons)
+    stored = await hardship_runs.store_profile(
+        session,
+        case_id=case_id,
+        document_id=letter.document_id,
+        profile=reading.profile,
+        checks=reading.checks,
+        config=hardship_runs.get_hardship_config(),
+        source=HardshipSource.MODEL,
+        created_by=user_id,
+    )
+    await case_stages.append_record(
+        session,
+        case_id,
+        PipelineStage.HARDSHIP_READING,
+        CaseStageOutcome.DONE,
+        fingerprint,
+        pipeline_run_id=pipeline_run_id,
+        output_run_id=stored.run_id,
+        created_by=user_id,
+    )
+    return stored
+
+
+async def build_budget(
+    session: AsyncSession,
+    run: AnalysisRun,
+    labeller: TransactionLabeller | None = None,
+    cfg: AnalysisConfig | None = None,
+    *,
+    pipeline_run_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+) -> int:
+    """Build the budget of a hardship run from the case's documents, with its stage record. With a
+    labeller the statements' new lines are labelled first (a model call per statement); the number
+    labelled is returned. The arithmetic is code. The caller commits."""
+    from app.services import case_stages
+
+    cfg = cfg or get_analysis_config()
+    labelled = 0
+    if labeller is not None:
+        case = await session.get(Case, run.case_id)
+        assert case is not None  # the run belongs to it
+        documents = await load_case_documents(session, run.case_id)
+        labelled = await sync_transactions(session, labeller, case, documents)
+    # The labels are an input of the budget that this step writes: written first, then read.
+    settings = case_stages.settings_with(cfg)
+    fingerprint = await case_stages.fingerprint(
+        session, run.case_id, PipelineStage.BUDGET, settings
+    )
+    await budget_runs.compute_for_run(session, run, cfg=cfg)
+    await case_stages.append_record(
+        session,
+        run.case_id,
+        PipelineStage.BUDGET,
+        CaseStageOutcome.DONE,
+        fingerprint,
+        pipeline_run_id=pipeline_run_id,
+        output_run_id=run.id,
+        created_by=user_id,
+    )
+    return labelled
+
+
 # --- the worker ------------------------------------------------------------------------------
 
 
@@ -185,33 +278,8 @@ async def run_hardship_job(
         job.status, job.stage, job.progress = JobStatus.RUNNING, "read", 0.1
         job.attempts += 1
         await session.commit()
-        stored: HardshipProfile | None = None
         try:
-            letter = await hardship_runs.load_letter(session, case_id)
-            if letter is None:
-                raise HardshipError(409, "no_letter", "no letter")
-            documents = await load_case_documents(session, case_id)
-            application = next(
-                (d for d in documents if d.doc_type == APPLICATION and d.usable), None
-            )
-            reasons = [
-                row["reason"].text
-                for row in (application.rows("hardship_reasons_").values() if application else [])
-                if "reason" in row and row["reason"].text
-            ]
-            reading = await (reader or get_reader()).read(letter.lines, application_reasons=reasons)
-            job.stage, job.progress = "save", 0.6
-            hardship_config = hardship_runs.get_hardship_config()
-            stored = await hardship_runs.store_profile(
-                session,
-                case_id=case_id,
-                document_id=letter.document_id,
-                profile=reading.profile,
-                checks=reading.checks,
-                config=hardship_config,
-                source=HardshipSource.MODEL,
-                created_by=user_id,
-            )
+            stored = await read_letter(session, case_id, user_id, reader)
             await session.commit()
         except Exception as exc:
             await session.rollback()
@@ -222,9 +290,7 @@ async def run_hardship_job(
             job.stage, job.progress = "budget", 0.8
             run = await session.get(AnalysisRun, stored.run_id)
             assert run is not None
-            await budget_runs.compute_for_run(
-                session, run, cfg=cfg, labeller=labeller or get_labeller()
-            )
+            await build_budget(session, run, labeller or get_labeller(), cfg, user_id=user_id)
             job.status, job.stage, job.progress, job.error = JobStatus.SUCCEEDED, "done", 1.0, None
             await session.commit()
         except Exception as exc:
@@ -333,9 +399,24 @@ async def confirm_items(
     # The budget's consistency checks use the confirmed values, so they update at once (no model).
     await budget_runs.compute_for_run(session, view.run)
     await session.commit()
+    from app.services import case_pipeline  # its stages run this module
+
+    # A waiting pass re-reads everything when it resumes; otherwise bring the rules up to date.
+    if await case_pipeline.paused_pass(session, case_id) is None:
+        await case_pipeline.refresh_code_stages(session, case_id)
     refreshed = await hardship_runs.latest(session, case_id)
     assert refreshed is not None
     return refreshed
+
+
+def corrected(profile: HardshipProfile) -> bool:
+    """Whether a person confirmed any item with a value other than the one read."""
+    for item in ITEMS:
+        data: dict[str, Any] = getattr(profile, item)
+        confirmation = data.get("confirmation")
+        if confirmation and confirmation["value"] != data.get(VALUE_KEY[item]):
+            return True
+    return False
 
 
 def effective_values(profile: HardshipProfile) -> dict[str, tuple[str | None, bool]]:

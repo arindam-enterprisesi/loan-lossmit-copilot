@@ -6,7 +6,7 @@ cannot see a Pillar 2 case (404) and the administrator, who maintains the rule s
 decisions, gets 403. ``POST`` applies the rule set in code, then the agents (``app.agents.lm``)
 write the report on the same run; re-running one agent writes its next version.
 
-The contract has no entries for these yet; ``docs/contract-proposal-d4.md`` has the YAML.
+A person may leave notes on parts of the report; a note never changes the report's text.
 """
 
 from __future__ import annotations
@@ -18,22 +18,31 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.jobs import NothingToRerunError, start_agents
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
-from app.api.errors import ApiError
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_may_change,
+    require_permission,
+)
+from app.api.errors import ApiError, forbidden
 from app.api.schemas.jobs import JobOut
 from app.api.schemas.reports import (
+    AnnotationIn,
     LmRecommendationOut,
     OverrideIn,
     RecommendationRunAccepted,
+    ReturnIn,
     SignOffIn,
     SignOffResult,
     recommendation_from_view,
     sign_off_from_row,
 )
-from app.db.enums import AgentName, ReportKind, Role, WaterfallStatus
+from app.db.enums import AgentName, Permission, ReportKind, WaterfallStatus
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import recommendation_runs, reports, review_conditions
+from app.services.auth_config import can
 from app.services.documents import UploadFailedError
 from app.services.queue import JobQueue, get_queue
 from app.services.security import CurrentUser
@@ -42,8 +51,8 @@ router = APIRouter(prefix="/cases/{case_id}/lm-recommendation", tags=["lm-recomm
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]
-Reader = Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))
-Reviewer = Depends(require_roles(Role.LM_SPECIALIST))
+Reader = Depends(require_permission(Permission.STAFF))
+Reviewer = Depends(require_permission(Permission.LOSS_MITIGATION_ACT))
 Queue = Annotated[JobQueue, Depends(get_queue)]
 
 
@@ -67,8 +76,12 @@ async def run_lm_recommendation(
     (hardship duration, intent) is reported as needing confirmation, never assumed. Earlier
     overrides carry to the new result with the system's own status beside them."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
+        await recommendation_runs.rule_set_for_case(session, case_id)  # before anything is queued
         job = await recommendation_runs.start_recommendation(session, queue, user, case_id)
+    except recommendation_runs.RuleSetError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
     except UploadFailedError as exc:
         raise ApiError(503, exc.kind, exc.message) from None
     return RecommendationRunAccepted(job=JobOut.model_validate(job))
@@ -86,6 +99,7 @@ async def rerun_lm_agent(
 ) -> RecommendationRunAccepted:
     """Run one agent again on the newest waterfall, from the others' stored outputs."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         job = await start_agents(session, queue, user, case_id, "lm", agent)
     except NothingToRerunError:
@@ -125,6 +139,7 @@ async def override_condition(
     """Override a condition, with a reason. The statuses recompute at once; the rules' own status
     stays beside the override. Choosing the status the rules found removes it."""
     await _visible(session, user, case_id)
+    await require_may_change(session, case_id, user)
     try:
         view = await review_conditions.override_condition(
             session,
@@ -133,6 +148,33 @@ async def override_condition(
             condition_id,
             status=WaterfallStatus(body.status),
             reason=body.reason,
+        )
+    except review_conditions.ReviewError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
+    return recommendation_from_view(view)
+
+
+@router.post(
+    "/latest/annotations",
+    status_code=201,
+    response_model=LmRecommendationOut,
+    operation_id="addLmAnnotation",
+    dependencies=[Reader],
+)
+async def add_annotation(
+    case_id: CaseIdPath, body: AnnotationIn, user: User, session: Session
+) -> LmRecommendationOut:
+    """Leave a note on one part of the newest report. Notes are only added; the report's text is
+    never changed."""
+    await _visible(
+        session, user, case_id
+    )  # a case the caller cannot see is a 404, whatever the role
+    if not can(user.role, Permission.LOSS_MITIGATION_ACT):
+        raise forbidden()
+    await require_may_change(session, case_id, user)
+    try:
+        view = await review_conditions.add_annotation(
+            session, user, case_id, section=body.section, text=body.text
         )
     except review_conditions.ReviewError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from None
@@ -156,7 +198,7 @@ async def sign_off(
             session, user, case_id, ReportKind.LM_RECOMMENDATION, note=body.note
         )
     except review_conditions.ReviewError as exc:
-        raise ApiError(exc.status, exc.code, exc.message) from None
+        raise ApiError(exc.status, exc.code, exc.message, details=exc.details) from None
     report = await reports.latest_report(session, case_id, ReportKind.LM_RECOMMENDATION)
     assert report is not None
     return SignOffResult(
@@ -164,3 +206,21 @@ async def sign_off(
         report_status=report.status,
         pending_conditions=extra["pending_conditions"],
     )
+
+
+@router.post(
+    "/latest/return",
+    response_model=LmRecommendationOut,
+    operation_id="returnLmRecommendation",
+    dependencies=[Reviewer],
+)
+async def return_recommendation(
+    case_id: CaseIdPath, body: ReturnIn, user: User, session: Session
+) -> LmRecommendationOut:
+    """The second reviewer returns the report to the first, with a reason. Not a decision."""
+    await _visible(session, user, case_id)
+    try:
+        view = await review_conditions.return_review(session, user, case_id, reason=body.reason)
+    except review_conditions.ReviewError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
+    return recommendation_from_view(view)

@@ -123,7 +123,7 @@ class LlmExtractor:
             return _nothing_to_read()
         try:
             outcome = await tasks.extract(
-                [tasks.DocumentLine(ln.page, ln.line, ln.text) for ln in lines],
+                [tasks.DocumentLine(ln.page, ln.line, ln.layout or ln.text) for ln in lines],
                 kind,
                 provider=self._provider,
                 gateway=self._gateway,

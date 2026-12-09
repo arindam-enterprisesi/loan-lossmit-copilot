@@ -258,7 +258,7 @@ async def test_an_unusable_loan_scenario_is_a_422(
 async def test_the_loan_scenario_is_hidden_from_a_role_that_cannot_see_the_case(
     docs_client: httpx.AsyncClient,
 ) -> None:
-    lm = headers(Role.LM_SPECIALIST)
+    lm = headers(Role.LOSS_MITIGATION)
 
     assert (await docs_client.put(SCENARIO_URL, json=SCENARIO_BODY, headers=lm)).status_code == 404
     assert (await docs_client.get(SCENARIO_URL, headers=lm)).status_code == 404
@@ -870,7 +870,7 @@ async def test_a_case_the_caller_cannot_see_is_a_404_on_every_endpoint(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     analysis = await daniel(docs_client, session, session_factory)
-    lm = headers(Role.LM_SPECIALIST)  # Daniel's case is a Pillar 1 case
+    lm = headers(Role.LOSS_MITIGATION)  # Daniel's case is a Pillar 1 case
     zelle = line(analysis, "ZELLE FROM PATRICIA OWENS REF 8841")["id"]
     harbor = debt(analysis, "Harbor Retail Card")["id"]
 

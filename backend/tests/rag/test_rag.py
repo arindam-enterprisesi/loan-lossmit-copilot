@@ -177,6 +177,69 @@ async def test_failing_sentences_are_removed_and_counted() -> None:
     assert len(answer.sentences) == 1 and answer.status == "answered"
 
 
+MISSING_STATEMENT = "The application is missing a bank statement. What must the servicer do?"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Under 12 CFR 1024.41, the servicer notifies the borrower within 5 days.",
+        "Under 12 C.F.R. § 1024.41(b), the servicer notifies the borrower within 5 days.",
+        "Section 1024.41 has the servicer notify the borrower within 5 days.",
+        "Under § 1024.41, the servicer notifies the borrower within 5 days.",
+        "Under 1024.41(b), the servicer notifies the borrower within 5 days.",
+    ],
+)
+async def test_naming_the_cited_regulation_is_not_an_unsupported_figure(text: str) -> None:
+    answer, _ = await run(
+        MISSING_STATEMENT,
+        {"status": "answered", "sentences": [s(text, 1)], "comparison": None, "facts_to_check": []},
+        source_set="regulation_x",
+    )
+    assert answer.removed == []
+    assert answer.sentences[0]["text"] == text
+
+
+@pytest.mark.parametrize(
+    ("text", "unverified"),
+    [
+        ("Under 12 CFR 1024.41, the servicer has 12 days.", "12"),  # the title frees no number
+        ("Under 12 CFR 1024.41, the servicer has 41 days.", "41"),
+        ("Under 12 CFR 1024.40, the servicer notifies the borrower.", "12, 1024.40"),
+        ("Under 12 CFR 1024.419, the servicer notifies the borrower.", "12, 1024.419"),
+        ("The fee is 1024.41 dollars.", "1024.41"),
+    ],
+)
+async def test_other_figures_beside_a_regulation_name_are_still_checked(
+    text: str, unverified: str
+) -> None:
+    answer, _ = await run(
+        MISSING_STATEMENT,
+        {"status": "answered", "sentences": [s(text, 1)], "comparison": None, "facts_to_check": []},
+        source_set="regulation_x",
+    )
+    assert [r["reason"] for r in answer.removed] == [
+        f"a figure is not in the cited passages: {unverified}"
+    ]
+
+
+async def test_a_regulation_name_needs_a_citation_of_that_regulation() -> None:
+    answer, _ = await run(
+        OVERTIME,
+        {
+            "status": "answered",
+            "sentences": [s("Under 12 CFR 1024.41, overtime may be used.", 1)],
+            "comparison": None,
+            "facts_to_check": [],
+        },
+        source_set="guidelines",
+    )
+    # the cited Freddie Mac passage contains "12" (months), not the regulation's number
+    assert [r["reason"] for r in answer.removed] == [
+        "a figure is not in the cited passages: 1024.41"
+    ]
+
+
 async def test_everything_removed_means_no_support() -> None:
     answer, _ = await run(
         OVERTIME,

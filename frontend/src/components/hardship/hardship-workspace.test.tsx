@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ANGELA_CASE_ID, DANIEL_CASE_ID, mockCases } from "@/mocks/data";
-import { getJobMock, JOB_QUEUE_MS, JOB_RUN_MS, resetMockStore, runHardshipMock } from "@/mocks/store";
+import { getJobMock, getPipelineMock, JOB_QUEUE_MS, JOB_RUN_MS, resetMockStore, runHardshipMock, startPipelineMock } from "@/mocks/store";
 import { HardshipWorkspace } from "./hardship-workspace";
 
 beforeEach(() => resetMockStore());
@@ -216,5 +216,37 @@ describe("HardshipWorkspace running the analysis", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run analysis" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("This case has no hardship letter to read");
     expect(screen.getByRole("button", { name: "Run analysis" })).toBeEnabled(); // can try again
+  });
+});
+
+describe("HardshipWorkspace while the pipeline waits for the confirmations", () => {
+  it("says the pipeline resumed after the last of the four, with a link to it", async () => {
+    startPipelineMock(ANGELA_CASE_ID, 0);
+    getPipelineMock(ANGELA_CASE_ID, JOB_QUEUE_MS + JOB_RUN_MS + 1); // the first pass has stopped at the confirmation
+    renderScreen();
+    await screen.findByRole("heading", { name: "Hardship profile" });
+
+    for (const name of ["Primary reason", "Onset", "Duration"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Confirm ${name}` }));
+      await card(name).findByText("Reviewer-confirmed");
+    }
+    expect(screen.queryByText(/the pipeline resumed/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Intent" }));
+
+    expect(await screen.findByText(/the pipeline resumed/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the pipeline" })).toHaveAttribute("href", "/loss-mitigation/pipeline");
+  });
+
+  it("says nothing about the pipeline when no pass is waiting", async () => {
+    finishEarlierRun();
+    renderScreen();
+    await screen.findByRole("heading", { name: "Hardship profile" });
+
+    for (const name of ["Primary reason", "Onset", "Duration", "Intent"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Confirm ${name}` }));
+      await card(name).findByText("Reviewer-confirmed");
+    }
+
+    expect(screen.queryByText(/the pipeline resumed/)).not.toBeInTheDocument();
   });
 });

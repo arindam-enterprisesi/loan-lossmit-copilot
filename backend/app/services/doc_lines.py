@@ -15,6 +15,7 @@ class DocLine:
     page: int
     line: int
     text: str
+    layout: str | None = None  # the row with table column separators, for extraction only
 
     @property
     def ref(self) -> str:
@@ -27,11 +28,20 @@ def parse_ref(ref: str) -> tuple[int, int] | None:
     return (int(found.group(1)), int(found.group(2))) if found else None
 
 
-def doc_lines(rows: Iterable[tuple[str, str]]) -> list[DocLine]:
-    """Lines from ``(line_ref, text)`` pairs in page and line order; bad refs are skipped."""
-    parsed = [(parse_ref(ref), text) for ref, text in rows]
+def doc_lines(
+    rows: Iterable[tuple[str, str]], layouts: dict[str, str] | None = None
+) -> list[DocLine]:
+    """Lines from ``(line_ref, text)`` pairs in page and line order; bad refs are skipped.
+    ``layouts`` holds the table rows by line ref."""
+    found = layouts or {}
+    parsed = [(parse_ref(ref), text, found.get(ref)) for ref, text in rows]
     return sorted(
-        (DocLine(page, line, text) for ref, text in parsed if ref for page, line in [ref]),
+        (
+            DocLine(page, line, text, layout)
+            for ref, text, layout in parsed
+            if ref
+            for page, line in [ref]
+        ),
         key=lambda ln: (ln.page, ln.line),
     )
 

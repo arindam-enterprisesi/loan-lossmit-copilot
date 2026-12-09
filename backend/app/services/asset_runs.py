@@ -268,6 +268,23 @@ async def _overrides(session: AsyncSession, case_id: uuid.UUID) -> dict[str, Obl
 # --- labelling ------------------------------------------------------------------------------
 
 
+async def unlabelled_lines(session: AsyncSession, documents: Sequence[DocFacts]) -> int:
+    """How many lines of the statements have no stored label yet (a labeller would be called)."""
+    count = 0
+    for doc in documents:
+        if doc.doc_type != "bank_statement" or not doc.usable:
+            continue
+        held = set(
+            (
+                await session.scalars(
+                    sa.select(Transaction.line_ref).where(Transaction.document_id == doc.id)
+                )
+            ).all()
+        )
+        count += sum(1 for ref, *_ in _statement_rows(doc) if ref not in held)
+    return count
+
+
 async def sync_transactions(
     session: AsyncSession,
     labeller: TransactionLabeller,

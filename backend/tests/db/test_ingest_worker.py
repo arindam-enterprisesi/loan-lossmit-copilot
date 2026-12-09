@@ -185,7 +185,7 @@ async def test_every_case_file_is_read_to_exactly_the_rows_that_were_drawn(
         for f in rendered.manifest["files"]
         if f["role"] in {"case", "withheld"} and f["path"].endswith(".pdf")
     ]
-    assert len(paths) == 17
+    assert len(paths) == 18
     body = await upload_files(docs_client, rendered, paths)
 
     await run_job(body, s3_storage, session_factory)
@@ -200,7 +200,7 @@ async def test_every_case_file_is_read_to_exactly_the_rows_that_were_drawn(
             for p, page_lines in enumerate(expected, start=1)
             for n, text in enumerate(page_lines, start=1)
         ], path
-    assert len(await audit_of(session, "document.ingested")) == 17
+    assert len(await audit_of(session, "document.ingested")) == 18
 
 
 async def test_running_a_job_again_replaces_the_pages_and_lines(

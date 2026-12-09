@@ -128,6 +128,7 @@ def _write(tmp_path: Path, **overrides: Any) -> Path:
         "max_file_mb": 25,
         "render_dpi": 200,
         "ocr": get_ingestion_config().ocr.model_dump(),
+        "tables": get_ingestion_config().tables.model_dump(),
     }
     values.update(overrides)
     path = tmp_path / "ingestion.yaml"
@@ -157,7 +158,7 @@ def test_bad_settings_are_rejected(tmp_path: Path, bad: dict[str, Any]) -> None:
         load_ingestion_config(_write(tmp_path, **bad))
 
 
-@pytest.mark.parametrize("name", ["version", "label", "max_file_mb", "render_dpi", "ocr"])
+@pytest.mark.parametrize("name", ["version", "label", "max_file_mb", "render_dpi", "ocr", "tables"])
 def test_a_setting_cannot_be_left_out(tmp_path: Path, name: str) -> None:
     path = _write(tmp_path)
     data = yaml.safe_load(path.read_text(encoding="utf-8"))

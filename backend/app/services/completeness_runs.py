@@ -6,6 +6,9 @@ never edits an old one (rule 6), so "latest" is the newest.
 
 An override is a person's, with a written reason. It sits beside the computed status of its item
 and never replaces it, counts as satisfied for the overall status, can be cleared, and is audited.
+A new run of the same checklist carries it over, with who, when and why, while the item's computed
+status is what it was: if the documents now say something else, the person's reason was about
+another finding and is not carried.
 """
 
 from __future__ import annotations
@@ -68,14 +71,32 @@ def _checked_checklist(case: Case, checklist_id: str, cfg: AnalysisConfig) -> No
         )
 
 
+async def _carry_overrides(
+    session: AsyncSession, case_id: uuid.UUID, checklist_id: str, items: list[ItemResult]
+) -> list[str]:
+    """Copy the newest result's overrides onto the new items they still apply to."""
+    earlier = await latest_view(session, case_id)
+    if earlier is None or earlier.checklist_id != checklist_id:
+        return []
+    held = {i.item_id: i for i in earlier.items() if i.override is not None}
+    carried: list[str] = []
+    for item in items:
+        previous = held.get(item.item_id)
+        if previous is not None and previous.status == item.status:
+            item.override = previous.override
+            carried.append(item.item_id)
+    return carried
+
+
 async def run_completeness(
     session: AsyncSession,
-    user: CurrentUser,
+    user: CurrentUser | None,
     case: Case,
     checklist_id: str,
     cfg: AnalysisConfig,
 ) -> CompletenessView:
-    """Check the case's documents against a checklist, store the result and return it."""
+    """Check the case's documents against a checklist, store the result and return it. Commits.
+    ``user`` is None when the system runs the check."""
     _checked_checklist(case, checklist_id, cfg)
     if not case.borrower_names or case.reference_date is None:
         raise CompletenessError(
@@ -92,6 +113,10 @@ async def run_completeness(
         documents,
     )
 
+    carried = await _carry_overrides(session, case.id, checklist_id, outcome.items)
+    overall = overall_of(outcome.items)
+    actor = uuid.UUID(user.id) if user else None
+
     uses = cfg.uses(checklist_id=checklist_id)
     await record_config_versions(session, uses)
     now = _now()
@@ -102,7 +127,7 @@ async def run_completeness(
         config_versions=cfg.snapshot(uses),
         started_at=now,
         finished_at=now,
-        created_by=uuid.UUID(user.id),
+        created_by=actor,
     )
     session.add(run)
     await session.flush()
@@ -110,7 +135,7 @@ async def run_completeness(
         run_id=run.id,
         case_id=case.id,
         items=[item.as_json() for item in outcome.items],
-        overall_status=CompletenessOverall(outcome.overall),
+        overall_status=CompletenessOverall(overall),
     )
     session.add(result)
     await session.flush()
@@ -119,16 +144,17 @@ async def run_completeness(
         counts[item.status] = counts.get(item.status, 0) + 1
     await audit.record(
         session,
-        actor_id=uuid.UUID(user.id),
-        role=user.role.value,
+        actor_id=actor,
+        role=user.role.value if user else "worker",
         action="completeness.run",
         entity_type="analysis_run",
         entity_id=run.id,
         case_id=case.id,
         after={
             "checklist_id": checklist_id,
-            "overall": outcome.overall,
+            "overall": overall,
             "items": counts,
+            "overrides_carried": carried,
             "documents": len([d for d in documents if d.usable]),
             "config_versions": run.config_versions,
         },
@@ -213,5 +239,7 @@ async def set_override(
         },
         reason=reason,
     )
-    await session.commit()
+    from app.services import case_pipeline  # its documents stage runs this module
+
+    await case_pipeline.refresh_code_stages(session, case_id)  # commits the override first
     return view

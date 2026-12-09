@@ -2,6 +2,11 @@
 
 _Converted from PDF (48 pages). Source: Copilots/Specs/AI Mortgage Copilot — Feature Design (2).pdf_
 
+> **Amended 7 December 2026** (see [product-plan.md](product-plan.md)): borrowers now have a self-service portal
+> (onboarding and hardship requests); there is one staff role, Admin, which does everything; and a person may record
+> `Proceed`, `Do not proceed` or `Refer` after sign-off. The system still never states or suggests an outcome. A
+> Personal Banking copilot (personal loans, Barbados) was added. Where the text below disagrees, this note applies.
+
 <!-- page 1 -->
 AI Mortgage Copilot — Feature Design
 Nov 2, 2026 · ​@Abhay B Suvarna

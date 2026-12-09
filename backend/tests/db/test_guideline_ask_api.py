@@ -17,8 +17,12 @@ from app.db.seed import case_id, seed
 from app.llm import gateway as gateway_module
 from app.llm.gateway import Gateway
 from app.llm.types import AdapterResponse
+from app.rag import meaning
+from app.rag.store import RagStore, build_store
+from app.rag.vectors import MemoryVectorRepository
 from tests.db.conftest import auth_headers
 from tests.llm.fakes import FakeAdapter, fake_config
+from tests.rag.fakes import FakeEmbeddings, meaning_gateway
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
@@ -98,7 +102,7 @@ async def test_no_supporting_passage_calls_no_model(
     response = await client.post(
         "/api/v1/guidelines/ask",
         json={"question": "What are the requirements for jumbo loans?"},
-        headers=auth_headers(Role.LM_SPECIALIST),
+        headers=auth_headers(Role.LOSS_MITIGATION),
     )
     assert response.status_code == 200
     assert response.json()["status"] == "no_support"
@@ -125,7 +129,7 @@ async def test_case_aware_question_sends_the_case_facts(
             "source_set": "regulation_x",
             "case_id": str(ANGELA),
         },
-        headers=auth_headers(Role.LM_SPECIALIST),
+        headers=auth_headers(Role.LOSS_MITIGATION),
     )
     assert response.status_code == 200, response.text
     answer = response.json()
@@ -141,7 +145,7 @@ async def test_a_case_the_role_may_not_see_is_a_404(
     response = await client.post(
         "/api/v1/guidelines/ask",
         json={"question": "How is overtime income evaluated?", "case_id": str(DANIEL)},
-        headers=auth_headers(Role.LM_SPECIALIST),
+        headers=auth_headers(Role.LOSS_MITIGATION),
     )
     assert response.status_code == 404
     assert response.json()["message"] == "Case not found"
@@ -154,3 +158,79 @@ async def test_a_bad_body_is_a_422(client: httpx.AsyncClient) -> None:
         headers=auth_headers(Role.UNDERWRITER),
     )
     assert response.status_code == 422
+
+
+# --- how the passages were found --------------------------------------------------------------
+
+
+@pytest.fixture
+def meaning_service(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[RagStore, FakeEmbeddings]]:
+    """The app's guideline store with search by meaning attached, its provider a fake."""
+    base = build_store()
+    store = build_store(config=base.config.model_copy(update={"retrieval": "hybrid"}))
+    monkeypatch.setattr("app.rag.answer.get_rag_store", lambda: store)
+    yield store, FakeEmbeddings({"": 0.9})
+
+
+async def asked(client: httpx.AsyncClient, session: AsyncSession) -> tuple[Any, AuditEvent]:
+    response = await client.post(
+        "/api/v1/guidelines/ask",
+        json={"question": "How is overtime income evaluated?"},
+        headers=auth_headers(Role.UNDERWRITER),
+    )
+    assert response.status_code == 200, response.text
+    event = await session.scalar(
+        sa.select(AuditEvent).where(AuditEvent.action == "guideline.asked")
+    )
+    assert event is not None
+    return response.json(), event
+
+
+SENTENCE = {
+    "text": "Overtime may be used with a history of receipt.",
+    "citations": [1],
+    "quote": None,
+}
+
+
+async def test_the_audit_record_says_how_each_passage_was_found(
+    client: httpx.AsyncClient,
+    session: AsyncSession,
+    model: FakeAdapter,
+    meaning_service: tuple[RagStore, FakeEmbeddings],
+) -> None:
+    store, embeddings = meaning_service
+    await meaning.prepare(store, meaning_gateway(embeddings), MemoryVectorRepository())
+    model.responses.append(answer_body(SENTENCE))
+
+    answer, event = await asked(client, session)
+
+    assert event.after["search"] == {
+        "mode": "hybrid",
+        "reason": None,
+        "model": "fake:fake-embed",
+        "settings_version": store.config.version,
+    }
+    for passage in event.after["retrieved"]:
+        assert {"passage_id", "found_by", "score", "similarity", "fused"} <= set(passage)
+    assert "search" not in answer
+
+
+async def test_with_meaning_search_failing_the_question_is_still_answered(
+    client: httpx.AsyncClient,
+    session: AsyncSession,
+    model: FakeAdapter,
+    meaning_service: tuple[RagStore, FakeEmbeddings],
+) -> None:
+    store, embeddings = meaning_service
+    await meaning.prepare(store, meaning_gateway(embeddings), MemoryVectorRepository())
+    embeddings.fail = ConnectionError("service down")
+    model.responses.append(answer_body(SENTENCE))
+
+    answer, event = await asked(client, session)
+
+    assert answer["status"] == "answered"
+    assert (event.after["search"]["mode"], event.after["search"]["reason"]) == (
+        "keyword_only",
+        "service_error",
+    )

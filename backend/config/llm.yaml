@@ -1,28 +1,28 @@
 # LLM provider and model per task. Switch a task's provider here; no code change needed.
 # Read by app/llm/config.py. Every result records the provider and model it used.
-version: "2026-11-25.1"
+version: '2026-12-09.1'
 label: illustrative
 
-default_provider: anthropic
+default_provider: bedrock
 max_tokens: 16000
 
 providers:
-  anthropic:            # Claude API
+  anthropic: # Claude API
     model: claude-opus-5-5
-    temperature: null   # current Claude models reject sampling parameters
+    temperature: null # current Claude models reject sampling parameters
     options:
       effort: medium
-  bedrock:              # Claude on Amazon Bedrock (bedrock-runtime, InvokeModel); region from AWS_REGION
-    model: global.anthropic.claude-sonnet-4-6   # inference profile the project IAM user may invoke (checked 2026-11-24)
+  bedrock: # Claude on Amazon Bedrock (bedrock-runtime, InvokeModel); region from AWS_REGION
+    model: global.anthropic.claude-haiku-4-5-20251001-v1:0 # inference profile; the short name is rejected
     temperature: null
     options:
-      effort: medium
-  gemini:               # Google Gemini API via langchain-google-genai
-    model: gemini-flash-latest         # alias tracks the current Flash; pin a version before the demo
+      effort: medium # not sent to Haiku 4.5, which rejects it (app/llm/adapters/anthropic.py)
+  gemini: # Google Gemini API via langchain-google-genai
+    model: gemini-flash-latest # alias tracks the current Flash; pin a version before the demo
     temperature: 0
-  openai:               # OpenAI via langchain-openai
-    model: gpt-5.6-terra               # unverified ID; confirm with `python -m app.llm.smoke --provider openai`
-    temperature: null   # reasoning models accept only the default temperature
+  openai: # OpenAI via langchain-openai
+    model: gpt-5.6-terra # unverified ID; confirm with `python -m app.llm.smoke --provider openai`
+    temperature: null # reasoning models accept only the default temperature
 
 tasks:
   smoke:
@@ -36,39 +36,85 @@ tasks:
   extract:
     options:
       effort: medium
-  label_transactions:     # Feature Design 3.7 names Gemini; switch after the D9 provider evaluation
+  label_transactions: # Feature Design 3.7 names Gemini; switch after the D9 provider evaluation
     max_tokens: 8000
     options:
       effort: low
-  hardship:               # Feature Design 7.7 names Gemini; switch after the D9 provider evaluation
+  hardship: # Feature Design 7.7 names Gemini; switch after the D9 provider evaluation
     max_tokens: 4096
     options:
       effort: medium
-  income_explain:         # Feature Design 2.7 names Gemini; switch after the D9 provider evaluation
+  income_explain: # Feature Design 2.7 names Gemini; switch after the D9 provider evaluation
     max_tokens: 4096
     options:
       effort: low
-  guideline_answer:       # answer@1 (Feature Design 5.5 names Gemini); checked in code afterwards
+  guideline_answer: # answer@1 (Feature Design 5.5 names Gemini); checked in code afterwards
     max_tokens: 4096
     options:
       effort: low
-  underwriting_writer:    # the underwriting copilot's Writer agent (Feature Design 6.5)
+  underwriting_writer: # the underwriting copilot's Writer agent (Feature Design 6.5)
     max_tokens: 8000
     options:
       effort: medium
-  lm_writer:              # the loss mitigation recommendation's Writer agent (Feature Design 8.5)
+  lm_writer: # the loss mitigation recommendation's Writer agent (Feature Design 8.5)
     max_tokens: 6000
     options:
       effort: medium
-  critic:                 # the Critic agent's reading check, after the code checks (6.5, 8.5)
+  critic: # the Critic agent's reading check, after the code checks (6.5, 8.5)
     max_tokens: 4096
+    options:
+      effort: low
+  supervisor: # plans which findings the Researcher's sub-agents look into (6.5)
+    max_tokens: 2048
+    options:
+      effort: low
+  guideline_researcher: # a sub-agent: searches the guidelines with tools, then reports (6.5)
+    max_tokens: 4096
+    options:
+      effort: low
+  whatif_analyst: # a sub-agent: tries what-if changes with the tool, then reports (6.5)
+    max_tokens: 3000
+    options:
+      effort: low
+  regulation_researcher: # a sub-agent: searches Regulation X with tools, then reports (8.5)
+    max_tokens: 4096
+    options:
+      effort: low
+  communications_drafter: # writes the free sections of a case draft; checked in code (9.5)
+    max_tokens: 4096
+    options:
+      effort: low
+  portfolio_chat: # the staff chat: chooses look-ups, then words the answer
+    max_tokens: 2048
+    options:
+      effort: low
+  policy_chat: # the policy lab chat: chooses look-ups and tests, then words the answer
+    max_tokens: 2048
+    options:
+      effort: low
+  policy_reader: # reads a policy document into rules that quote it; checked in code
+    # Sonnet, not the default Haiku: steadier on the same test (docs/policy-lab-ai-evaluation.md)
+    model: global.anthropic.claude-sonnet-4-6
+    max_tokens: 8192
+    options:
+      effort: low
+  policy_advisor: # picks from candidates code made and tested
+    max_tokens: 4096
+    options:
+      effort: low
+  policy_writer: # narrative of an impact report from computed figures
+    max_tokens: 4096
+    options:
+      effort: low
+  policy_critic: # checks that narrative against the figures
+    max_tokens: 2048
     options:
       effort: low
 
 extraction:
-  max_pages_per_call: 4   # longer documents go in batches of this many pages
+  max_pages_per_call: 4 # longer documents go in batches of this many pages
 
 embeddings:
-  provider: openai
-  model: text-embedding-3-small
-  dimensions: 1536
+  provider: bedrock
+  model: amazon.titan-embed-text-v2:0
+  dimensions: 1024

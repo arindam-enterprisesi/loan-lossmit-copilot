@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { HoldNotice } from "@/components/compliance/hold-notice";
 import { FlagChip } from "@/components/shared/flag-chip";
 import { SignOffNote } from "@/components/shared/sign-off-note";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,12 @@ interface SignOffBarProps {
   reportStatus: ReportStatus;
   /** Underwriting only: suggested conditions nobody has reviewed. The sign-off waits until each has a decision (Feature Design 6.2). */
   undecided?: number;
+  /** Why a sign-off cannot be recorded now, in a sentence. The button waits. */
+  blocked?: string;
+  /** Loss mitigation only: a second review is outstanding, so "in review" does not mean the report changed. */
+  waiting?: boolean;
+  /** Loss mitigation only: the case whose compliance clock may hold the sign-off. */
+  holdCaseId?: string;
   onSignOff: (note: string) => Promise<SignOffResult>;
 }
 
@@ -27,12 +34,15 @@ export const REPORT_STATUS_LABEL: Record<ReportStatus, string> = {
  * report. It is never a decision about the loan. A change made after a sign-off puts the report back
  * in review and keeps the earlier sign-off, so the bar says so and allows another.
  */
-export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }: SignOffBarProps) {
+export function SignOffBar({ signOffs, reportStatus, undecided = 0, blocked, waiting, holdCaseId, onSignOff }: SignOffBarProps) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recorded, setRecorded] = useState<SignOffResult | null>(null);
   const noteId = useId();
+  const [held, setHeld] = useState(false);
+  /** Counts refusals, so that the holds are read again. */
+  const [refusals, setRefusals] = useState(0);
 
   const submit = async () => {
     setBusy(true);
@@ -43,12 +53,13 @@ export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }:
       setNote("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "The sign-off could not be recorded.");
+      setRefusals((n) => n + 1);
     } finally {
       setBusy(false);
     }
   };
 
-  const changedSince = reportStatus === "in_review" && signOffs.length > 0;
+  const changedSince = !blocked && !waiting && reportStatus === "in_review" && signOffs.length > 0;
   const blockedId = `${noteId}-blocked`;
   // The most recent sign-off, whichever order the backend lists them in.
   const latestSignOff = signOffs.reduce<SignOff | null>((best, s) => (!best || s.signed_at > best.signed_at ? s : best), null);
@@ -73,6 +84,21 @@ export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }:
           {undecided === 1 ? "1 suggested condition has" : `${undecided} suggested conditions have`} not been reviewed. Accept, edit or reject
           {undecided === 1 ? " it" : " each one"} to sign off.
         </p>
+      ) : null}
+      {blocked ? (
+        <p id={blockedId} role="note" className="rounded-lg border border-gold/50 bg-gold/10 px-3 py-2 text-sm text-navy">
+          {blocked}
+        </p>
+      ) : null}
+      {holdCaseId ? (
+        <HoldNotice
+          caseId={holdCaseId}
+          step="sign_off"
+          draftType={null}
+          version={refusals}
+          onHeld={setHeld}
+          onOverridden={() => setError(null)}
+        />
       ) : null}
       {signedNow && latestSignOff ? (
         <p role="status" className="rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-sm text-navy">
@@ -102,7 +128,7 @@ export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }:
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={submit} disabled={busy || undecided > 0} aria-describedby={undecided > 0 ? blockedId : undefined}>
+        <Button onClick={submit} disabled={busy || held || undecided > 0 || Boolean(blocked)} aria-describedby={undecided > 0 || blocked ? blockedId : undefined}>
           Sign off review
         </Button>
         {recorded ? (
@@ -124,6 +150,7 @@ export function SignOffBar({ signOffs, reportStatus, undecided = 0, onSignOff }:
             {signOffs.map((s) => (
               <li key={s.id}>
                 {s.signed_by} · {formatDate(s.signed_at)} · version {s.report_version}
+                {s.current === false ? " · on earlier inputs" : ""}
                 {s.note ? ` · ${s.note}` : ""}
               </li>
             ))}

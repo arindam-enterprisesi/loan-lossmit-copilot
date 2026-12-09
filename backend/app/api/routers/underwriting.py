@@ -18,7 +18,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.jobs import NothingToRerunError, start_agents
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_open_file,
+    require_permission,
+)
 from app.api.errors import ApiError
 from app.api.schemas.jobs import JobOut
 from app.api.schemas.reports import (
@@ -31,7 +37,7 @@ from app.api.schemas.reports import (
     report_from_view,
     sign_off_from_row,
 )
-from app.db.enums import AgentName, ConditionDecision, ReportKind, Role
+from app.db.enums import AgentName, ConditionDecision, Permission, ReportKind
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import reports, review_conditions
@@ -43,8 +49,8 @@ router = APIRouter(prefix="/cases/{case_id}/underwriting-report", tags=["underwr
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]
-Reader = Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))
-Reviewer = Depends(require_roles(Role.UNDERWRITER))
+Reader = Depends(require_permission(Permission.STAFF))
+Reviewer = Depends(require_permission(Permission.UNDERWRITING_REVIEW))
 Queue = Annotated[JobQueue, Depends(get_queue)]
 
 
@@ -70,6 +76,7 @@ async def run_underwriting_report(
     """Start the Researcher, Writer and Critic on the case's stored results. Poll the job, then
     read ``/latest``. The report is a draft for the underwriter's review."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         job = await start_agents(session, queue, user, case_id, "underwriting")
     except UploadFailedError as exc:
@@ -89,6 +96,7 @@ async def rerun_underwriting_agent(
 ) -> RecommendationRunAccepted:
     """Run one agent again (and the steps after it) from the others' stored outputs."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         job = await start_agents(session, queue, user, case_id, "underwriting", agent)
     except NothingToRerunError:
@@ -133,6 +141,7 @@ async def review_condition(
 ) -> UnderwritingReportOut:
     """Accept, edit or reject a suggested condition. The agents' text is kept beside an edit."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         wanted = uuid.UUID(condition_id)
     except ValueError:
@@ -164,6 +173,7 @@ async def add_condition(
 ) -> UnderwritingReportOut:
     """Add a condition of your own to the report."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         view = await review_conditions.add_condition(
             session, user, case_id, text=body.text, priority=body.priority
@@ -185,6 +195,7 @@ async def sign_off(
 ) -> SignOffResult:
     """Records a review. Not a decision."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         record, extra = await review_conditions.sign_off(
             session, user, case_id, ReportKind.UNDERWRITING, note=body.note

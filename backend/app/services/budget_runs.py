@@ -178,7 +178,7 @@ def _letter(profile: HardshipProfile | None) -> LetterFacts | None:
     )
 
 
-async def _carried(session: AsyncSession, case_id: uuid.UUID) -> dict[str, BudgetLine]:
+async def carried_adjustments(session: AsyncSession, case_id: uuid.UUID) -> dict[str, BudgetLine]:
     """A person's adjustments, as the case's newest run that has budget lines holds them."""
     newest = await session.scalar(
         sa.select(BudgetLine.run_id)
@@ -358,7 +358,7 @@ async def compute_for_run(
     profile = await session.scalar(
         sa.select(HardshipProfile).where(HardshipProfile.run_id == run.id)
     )
-    carried = await _carried(session, run.case_id)
+    carried = await carried_adjustments(session, run.case_id)
     inputs = await gather(session, run.case_id, profile, cfg, documents, carried)
     outcome = compute_budget(inputs, cfg)
     await persist(session, run, outcome, cfg, carried)
@@ -473,5 +473,7 @@ async def adjust_line(
         },
         reason=reason,
     )
-    await session.commit()
+    from app.services import case_pipeline  # its budget stage runs this module
+
+    await case_pipeline.refresh_code_stages(session, case_id)  # commits the adjustment first
     return await load_view(session, run)

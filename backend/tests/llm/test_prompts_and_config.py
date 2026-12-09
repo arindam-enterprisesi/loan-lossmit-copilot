@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app.llm.config import ConfigError, load_llm_config
+from app.llm.config import DEFAULT_CONFIG_PATH, ConfigError, load_llm_config
 from app.llm.prompts import PromptError, load_prompt, parse_prompt
 
 from .fakes import fake_config
@@ -66,6 +66,32 @@ def test_repo_prompts_and_config_load() -> None:
     for provider in config.providers:
         config.for_task("classify", provider=provider)  # every provider resolves
     classify = config.for_task("classify")
-    assert classify.provider == "anthropic"
+    assert classify.provider == "bedrock"
     assert classify.options["effort"] == "low"
     assert config.embeddings is not None
+    shipped = load_llm_config(DEFAULT_CONFIG_PATH)  # not a local override
+    researcher = shipped.for_task("regulation_researcher")
+    assert researcher.max_tokens == 4096 and researcher.options["effort"] == "low"
+    assert shipped.for_task("communications_drafter").max_tokens == 4096
+
+
+@pytest.mark.parametrize(
+    ("prompt_id", "variables"),
+    [
+        ("lm-supervisor@1", {"items", "notes", "round"}),
+        ("lm-guide-researcher@3", {"skills", "task", "items", "tool_results", "phase"}),
+        ("regulation-researcher@1", {"skills", "task", "items", "tool_results", "phase"}),
+        ("lm-whatif-analyst@4", {"skills", "task", "items", "tool_results", "phase"}),
+        ("lm-writer@5", {"case", "dossier", "waterfall", "hardship", "guidance", "fixes"}),
+        ("lm-critic@1", {"evidence", "code_checks", "draft", "tool_results", "phase"}),
+        ("comms-drafter@1", {"skills", "draft_type", "audience", "sections", "facts", "fixes"}),
+    ],
+)
+def test_the_loss_mitigation_prompts_load_with_their_variables(
+    prompt_id: str, variables: set[str]
+) -> None:
+    prompt = load_prompt(prompt_id)
+
+    assert prompt.variables == variables
+    if "skills" in variables:
+        assert "{{skills}}" in (prompt.system or "")

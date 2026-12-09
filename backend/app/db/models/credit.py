@@ -17,23 +17,33 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.models._common import created_at_column, uuid_pk
+from app.db.models._common import (
+    created_at_column,
+    currency_check,
+    currency_code_column,
+    tenant_id_column,
+    uuid_pk,
+)
+from app.db.models._provenance import ProvenanceMixin, provenance_checks
 
 MONEY = sa.Numeric(14, 2)
 
 
-class CreditScore(Base):
+class CreditScore(ProvenanceMixin, Base):
     __tablename__ = "credit_scores"
     __table_args__ = (
+        *provenance_checks(),
         sa.CheckConstraint("score BETWEEN 300 AND 850", name="score_in_range"),
         sa.Index("ix_credit_scores_run_id", "run_id"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     bureau: Mapped[str] = mapped_column(sa.String(64))
     score: Mapped[int] = mapped_column(sa.Integer)
@@ -43,12 +53,15 @@ class CreditScore(Base):
     line_refs: Mapped[list[str]] = mapped_column(
         ARRAY(sa.Text), default=list, server_default=sa.text("'{}'")
     )
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Tradeline(Base):
+class Tradeline(ProvenanceMixin, Base):
     __tablename__ = "tradelines"
     __table_args__ = (
+        *provenance_checks(),
+        currency_check(),
         sa.CheckConstraint(
             "late_30 >= 0 AND late_60 >= 0 AND late_90 >= 0", name="late_counts_non_negative"
         ),
@@ -58,9 +71,11 @@ class Tradeline(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # The row's place on the report (the ``NNN`` of ``tradeline_NNN_creditor``).
     position: Mapped[int] = mapped_column(sa.Integer)
@@ -89,30 +104,36 @@ class Tradeline(Base):
         sa.Boolean, default=False, server_default=sa.false()
     )
     derogatory: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
+    currency_code: Mapped[str] = currency_code_column()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
-class CreditInquiry(Base):
+class CreditInquiry(ProvenanceMixin, Base):
     __tablename__ = "credit_inquiries"
     __table_args__ = (
+        *provenance_checks(),
         sa.UniqueConstraint("run_id", "position", name="uq_credit_inquiries_run_id_position"),
         sa.Index("ix_credit_inquiries_run_id", "run_id"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     position: Mapped[int] = mapped_column(sa.Integer)
     creditor: Mapped[str] = mapped_column(sa.Text)
     inquired_on: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     in_window: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     matched_tradeline_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("tradelines.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("tradelines.id", ondelete="SET NULL"), nullable=True, index=True
     )
     line_refs: Mapped[list[str]] = mapped_column(
         ARRAY(sa.Text), default=list, server_default=sa.text("'{}'")
     )
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()

@@ -11,8 +11,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.enums import Certainty, DocTypeSource, DocumentStatus, ReadBy
-from app.db.models._common import created_at_column, enum_type, uuid_pk
+from app.db.enums import Certainty, DocTypeSource, DocumentStatus, ReadBy, SuppliedBy
+from app.db.models._common import (
+    created_at_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
 
 
 class Document(Base):
@@ -23,6 +28,8 @@ class Document(Base):
         # Not unique: the FSD warns about a duplicate upload ("Keep it anyway?", DI-W206); it
         # never blocks one.
         sa.Index("ix_documents_case_id_sha256", "case_id", "sha256"),
+        # What IS unique is the storage identity: every upload gets its own S3 key.
+        sa.UniqueConstraint("s3_key", name="uq_documents_s3_key"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -56,6 +63,20 @@ class Document(Base):
     period_start: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     period_end: Mapped[date | None] = mapped_column(sa.Date, nullable=True)
     summary: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
+    supplied_by: Mapped[SuppliedBy] = mapped_column(
+        enum_type(SuppliedBy, "supplied_by"),
+        default=SuppliedBy.STAFF,
+        server_default=SuppliedBy.STAFF.value,
+    )
+    # A wrong file is set aside, never deleted: kept and viewable, left out of every check.
+    set_aside_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
+    set_aside_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
+    set_aside_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    replaced_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -107,6 +128,8 @@ class Line(Base):
     page_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("pages.id", ondelete="CASCADE"))
     line_ref: Mapped[str] = mapped_column(sa.Text)
     text: Mapped[str] = mapped_column(sa.Text)
+    # The same row with " | " between table columns; NULL outside tables. Only extraction reads it.
+    layout_text: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     # Fractions of page width and height (0 to 1): {"x0": .., "y0": .., "x1": .., "y1": ..}
     bbox: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # NULL for text-layer lines that have no OCR confidence.

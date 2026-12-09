@@ -1,28 +1,35 @@
 """Reset the demo to a clean state with one command (``make reset-demo``).
 
-    uv run python -m app.db.reset_demo --yes --upload [--fake-reader]
+    uv run python -m app.db.reset_demo --yes --upload [--personal-loans] [--fake-reader]
 
-It empties the database, removes the files stored in S3, and rebuilds the demo: the three users, the
-two cases with their profiles (Daniel Reyes, Pillar 1, and Angela Whitfield, Pillar 2), Angela's
-simulated loan record and hardship profile, plus the sample reports to review (Daniel's draft
-underwriting report with its six suggested conditions, Angela's waterfall, lender view and draft
-report: all labelled ``seeded_sample``). With ``--upload`` it also uploads each borrower's
-generated documents and reads them straight away, in this process, with no Redis and no worker
-(``--fake-reader`` uses the rule-based reader, for when no model provider works). Run
-``make data`` first to generate the documents.
+It empties the database, removes the files stored in S3, and rebuilds the demo: the demo users, the
+two cases with their profiles (Daniel Reyes, Pillar 1, and Angela Whitfield, Pillar 2) and Angela's
+simulated loan record. It seeds no result: every hardship profile, budget, waterfall and report
+comes from a run a person starts. With ``--upload`` it also uploads each borrower's generated
+documents and reads them straight away, in this process, with no Redis and no worker
+(``--fake-reader`` uses the rule-based reader, for when no model provider works). Run ``make data``
+first to generate the documents.
 
-The database is emptied by undoing and redoing the migrations: the audit table refuses DELETE and
-TRUNCATE on purpose, so this is also the only way to clear its history. That makes this script
-destructive, so it needs ``--yes`` and refuses any database that is not local.
+With ``--personal-loans`` it also files the three Barbados applications of
+``data/synthetic/barbados.py`` as their borrowers would, through the portal service: account,
+answers, consents, documents, submit. No memo is drafted and nothing is recorded on them.
+Each borrower signs in with their address at
+example.test (for example ``trevor.boyce@example.test``) and ``BORROWER_PASSWORD``.
 
-Everything is synthetic. Nothing here calls a model unless ``--upload`` runs without
-``--fake-reader`` and ``PIPELINE_LLM`` allows it.
+The database is emptied by dropping its schemas and applying the migrations again: the audit table
+refuses DELETE and TRUNCATE on purpose, so this is also the only way to clear its history. That
+makes this script destructive, so it needs ``--yes`` and refuses any database that is not local.
+Restart the api and worker afterwards, so that they do not hold on to the old tables.
+
+Everything is synthetic. Nothing here calls a model unless ``--upload`` or ``--personal-loans``
+runs without ``--fake-reader`` and ``PIPELINE_LLM`` allows it.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib
 import json
 import logging
 import sys
@@ -30,6 +37,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -40,18 +48,24 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.db.demo.hardship import seed_hardship_profile
 from app.db.demo.loan_record import seed_loan_record
-from app.db.demo.reports import seed_lm_recommendation, seed_underwriting_report
-from app.db.enums import EmploymentType, Pillar
-from app.db.seed import DEMO_CASES, DEMO_USERS, case_id, seed, user_id
-from app.services import budget_runs, hardship_runs
+from app.db.demo.servicing import seed_servicing_accounts
+from app.db.enums import EmploymentType, Pillar, SuppliedBy
+from app.db.seed import (
+    DEMO_CASES,
+    DEMO_USERS,
+    case_id,
+    keep_only_admin_accounts,
+    seed,
+    user_id,
+)
 from app.services import cases as case_service
 from app.services import documents as document_service
+from app.services import portal
 from app.services.fake_reader import FakeClassifier, FakeExtractor
 from app.services.ingestion_config import IngestionConfig, get_ingestion_config
+from app.services.portal_config import get_portal_config
 from app.services.security import CurrentUser
-from app.services.transaction_labels import FakeLabeller, TransactionLabeller, get_labeller
 from app.settings import REPO_ROOT, get_settings
 from app.storage import Storage, StorageError
 from app.worker import process_documents
@@ -64,6 +78,8 @@ SCENARIOS_DIR = SYNTHETIC_DIR / "scenarios"
 DEFAULT_RENDERED_DIR = SYNTHETIC_DIR / "rendered"
 # Hosts that are this machine or the compose network. Anything else could be someone's real data.
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "postgres"})
+# The portal wants eight characters or more, so DEMO_PASSWORD ("demo") cannot be used here.
+BORROWER_PASSWORD = "demo-borrower"
 
 
 class ResetError(Exception):
@@ -80,10 +96,8 @@ class ResetSummary:
     cases: int
     documents: int
     files_deleted: int
-    hardship_profile_seeded: bool
     seconds: float
-    reports_seeded: int = 0
-    budget_computed: bool = False
+    applications: int = 0  # personal loans filed
 
 
 @dataclass(frozen=True)
@@ -184,11 +198,29 @@ def _alembic_config(url: str) -> Config:
     return config
 
 
+async def _drop_schemas(url: str) -> None:
+    """Remove everything the migrations made; ``0001`` brings the extensions back."""
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            for statement in (
+                "DROP SCHEMA IF EXISTS sap CASCADE",
+                "DROP SCHEMA IF EXISTS public CASCADE",
+                "CREATE SCHEMA public",
+            ):
+                await connection.execute(sa.text(statement))
+    finally:
+        await engine.dispose()
+
+
 def _recreate_schema(url: str) -> None:
-    """Undo every migration, then apply them all. Alembic needs to run outside an event loop."""
-    config = _alembic_config(url)
-    command.downgrade(config, "base")
-    command.upgrade(config, "head")
+    """Drop the tables, then apply every migration. Alembic needs to run outside an event loop.
+
+    Not a downgrade: some downgrades cannot run once there is data (``0041`` deletes borrower
+    accounts that other rows still point at).
+    """
+    asyncio.run(_drop_schemas(url))
+    command.upgrade(_alembic_config(url), "head")
 
 
 # --- 3. the demo data -----------------------------------------------------------------------
@@ -246,6 +278,19 @@ async def _upload_and_read(
             validated,
             None,
         )
+    await _read(factory, storage, config, outcome, fake_reader=fake_reader)
+    return len(outcome.documents)
+
+
+async def _read(
+    factory: async_sessionmaker[AsyncSession],
+    storage: Storage,
+    config: IngestionConfig,
+    outcome: document_service.UploadResult,
+    *,
+    fake_reader: bool,
+) -> None:
+    """Do the worker's reading job here and now."""
     context: dict[str, Any] = {
         "storage": storage,
         "session_factory": factory,
@@ -256,6 +301,80 @@ async def _upload_and_read(
     await process_documents(
         context, str(outcome.job.id), [str(view.document.id) for view in outcome.documents]
     )
+
+
+def _barbados() -> Any:
+    """The applicants live with the other synthetic data, outside the backend package."""
+    data_dir = str(REPO_ROOT / "data")
+    if data_dir not in sys.path:
+        sys.path.append(data_dir)
+    return importlib.import_module("synthetic.barbados")
+
+
+async def _file_application(
+    factory: async_sessionmaker[AsyncSession],
+    storage: Storage,
+    applicant: Any,
+    config: IngestionConfig,
+    *,
+    fake_reader: bool,
+) -> int:
+    """One personal loan, from sign-up to submit. Returns how many documents it holds."""
+    barbados = _barbados()
+    async with factory() as session:
+        account = await portal.register(
+            session,
+            email=f"{applicant.slug.replace('_', '.')}@example.test",
+            name=applicant.name,
+            password=BORROWER_PASSWORD,
+        )
+        user = CurrentUser(id=str(account.id), name=account.name, role=account.role)
+        case = await portal.start(session, user, "personal_loan")
+        _, application = await portal.owned(session, user, case.id)
+        await portal.save_answers(
+            session,
+            user,
+            case,
+            application,
+            answers=barbados.answers(applicant),
+            amount=Decimal(applicant.amount),
+            term_months=applicant.term,
+            purpose=applicant.purpose,
+        )
+        await portal.give_consent(
+            session, user, case, [c.key for c in get_portal_config().consents]
+        )
+        await session.commit()
+        case_ref, new_case_id = case.case_ref, case.id
+
+    validated = [
+        document_service.validate_file(name, data, config.max_file_bytes)
+        for name, data in barbados.documents(applicant).items()
+    ]
+    async with factory() as session:
+        outcome = await document_service.upload_documents(
+            session,
+            storage,
+            _InlineQueue(),
+            user,
+            new_case_id,
+            validated,
+            None,
+            SuppliedBy.BORROWER,
+        )
+    await _read(factory, storage, config, outcome, fake_reader=fake_reader)
+
+    async with factory() as session:
+        case, application = await portal.owned(session, user, new_case_id)
+        try:
+            # A reading warning must not stop the reset: the file shows it to staff anyway.
+            await portal.submit(session, user, case, application, send_anyway=True)
+        except portal.PortalError as exc:
+            raise ResetError(
+                f"{case_ref} ({applicant.name}) could not be submitted: {exc.message} "
+                "Run the reset again with --fake-reader."
+            ) from None
+        await session.commit()
     return len(outcome.documents)
 
 
@@ -265,11 +384,12 @@ async def _populate(
     scenarios: list[Scenario],
     *,
     upload: bool,
+    personal_loans: bool,
     fake_reader: bool,
     rendered_dir: Path,
     config: IngestionConfig,
-) -> tuple[int, int, int, bool, int, bool]:
-    """Seed users, cases and profiles; optionally upload and read; seed the hardship profile."""
+) -> tuple[int, int, int, int]:
+    """Seed users, cases and profiles; optionally upload and read; seed the loan record."""
     engine = create_async_engine(url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
@@ -284,9 +404,6 @@ async def _populate(
                 documents += await _upload_and_read(
                     factory, storage, scenario, rendered_dir, config, fake_reader=fake_reader
                 )
-        hardship_seeded = False
-        budget_built = False
-        reports = 0
         async with factory() as session:
             for scenario in scenarios:
                 if scenario.pillar is Pillar.LOSS_MITIGATION:
@@ -294,55 +411,19 @@ async def _populate(
                         (SCENARIOS_DIR / f"{scenario.folder}.json").read_text(encoding="utf-8")
                     )["loan_record"]
                     await seed_loan_record(session, scenario.case_id, record)
-                    await seed_hardship_profile(session, scenario.case_id)
-                    await seed_lm_recommendation(session, scenario.case_id)
-                    hardship_seeded = True
-                else:
-                    await seed_underwriting_report(session, scenario.case_id)
-                reports += 1
-            await session.commit()  # the seeds are safe before anything that can fail
-        async with factory() as session:
-            for scenario in scenarios:
-                if scenario.pillar is Pillar.LOSS_MITIGATION:
-                    budget_built = await _build_budget(
-                        session, scenario, upload=upload, fake_reader=fake_reader
-                    )
+            await keep_only_admin_accounts(session)
+            await seed_servicing_accounts(session)
             await session.commit()
-        return (
-            seeded.users_created,
-            seeded.cases_created,
-            documents,
-            hardship_seeded,
-            reports,
-            budget_built,
-        )
+        applications = 0
+        if personal_loans:
+            for applicant in _barbados().APPLICANTS:
+                documents += await _file_application(
+                    factory, storage, applicant, config, fake_reader=fake_reader
+                )
+                applications += 1
+        return seeded.users_created, seeded.cases_created, documents, applications
     finally:
         await engine.dispose()
-
-
-async def _build_budget(
-    session: AsyncSession, scenario: Scenario, *, upload: bool, fake_reader: bool
-) -> bool:
-    """Build the loss mitigation case's budget on its seeded profile from whatever was uploaded.
-
-    The statements' lines are labelled by the model (or the keyword labeller with
-    ``--fake-reader``). With no upload there are no documents, so the budget says what it cannot
-    compute. A labelling failure must not stop the reset: the budget is then built from no labels
-    and says so.
-    """
-    view = await hardship_runs.latest(session, scenario.case_id)
-    if view is None:
-        return False
-    labeller: TransactionLabeller | None = None
-    if upload:
-        labeller = FakeLabeller() if fake_reader else get_labeller()
-    try:
-        await budget_runs.compute_for_run(session, view.run, labeller=labeller)
-    except Exception as exc:
-        logger.warning("budget not built with labels (%s); building it without", type(exc).__name__)
-        await session.rollback()
-        await budget_runs.compute_for_run(session, view.run)
-    return True
 
 
 # --- the whole reset ------------------------------------------------------------------------
@@ -353,6 +434,7 @@ def reset_demo(
     storage: Storage,
     *,
     upload: bool = False,
+    personal_loans: bool = False,
     fake_reader: bool = False,
     rendered_dir: Path | None = None,
     ingestion_config: IngestionConfig | None = None,
@@ -365,25 +447,26 @@ def reset_demo(
     scenarios = load_scenarios()
 
     # Check what the upload needs before anything is emptied.
-    if upload:
+    if upload or personal_loans:
         try:
             _ = storage.bucket  # raises when S3_BUCKET is not set
         except StorageError:
             raise ResetError(
                 "uploading needs S3_BUCKET (and AWS access) to be set in .env"
             ) from None
-        if not any(list((rendered / s.folder).glob("*.pdf")) for s in scenarios):
-            raise ResetError(f"no generated documents in {rendered}; run `make data` first")
+    if upload and not any(list((rendered / s.folder).glob("*.pdf")) for s in scenarios):
+        raise ResetError(f"no generated documents in {rendered}; run `make data` first")
 
     keys = asyncio.run(_stored_keys(database_url))
     files_deleted = _delete_stored_files(storage, keys)
     _recreate_schema(database_url)
-    users, cases, documents, hardship, reports, budget = asyncio.run(
+    users, cases, documents, applications = asyncio.run(
         _populate(
             database_url,
             storage,
             scenarios,
             upload=upload,
+            personal_loans=personal_loans,
             fake_reader=fake_reader,
             rendered_dir=rendered,
             config=config,
@@ -394,10 +477,8 @@ def reset_demo(
         cases=cases,
         documents=documents,
         files_deleted=files_deleted,
-        hardship_profile_seeded=hardship,
         seconds=time.monotonic() - started,
-        reports_seeded=reports,
-        budget_computed=budget,
+        applications=applications,
     )
 
 
@@ -412,6 +493,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--yes", action="store_true", help="confirm that the database is emptied")
     parser.add_argument(
         "--upload", action="store_true", help="also upload and read each borrower's documents"
+    )
+    parser.add_argument(
+        "--personal-loans",
+        action="store_true",
+        help="also file the three Barbados personal loan applications, with their documents",
     )
     parser.add_argument(
         "--fake-reader",
@@ -439,6 +525,7 @@ def main(argv: list[str] | None = None) -> None:
             settings.database_url,
             Storage(settings),
             upload=args.upload,
+            personal_loans=args.personal_loans,
             fake_reader=args.fake_reader,
             rendered_dir=args.rendered_dir,
         )
@@ -447,10 +534,14 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(1) from None
     print(
         f"Done in {summary.seconds:.0f} s: {summary.users} users, {summary.cases} cases, "
-        f"{summary.documents} documents uploaded, {summary.files_deleted} old file(s) removed, "
-        f"hardship profile {'seeded' if summary.hardship_profile_seeded else 'not seeded'}, "
-        f"{summary.reports_seeded} sample report(s) seeded."
+        f"{summary.documents} documents uploaded, {summary.files_deleted} old file(s) removed."
     )
+    if summary.applications:
+        print(
+            f"{summary.applications} personal loan applications filed. Borrowers sign in as "
+            f"marcus.alleyne@, shanelle.greenidge@ or trevor.boyce@example.test, "
+            f"password {BORROWER_PASSWORD!r}."
+        )
 
 
 if __name__ == "__main__":

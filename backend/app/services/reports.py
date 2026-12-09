@@ -1,30 +1,47 @@
 """Reading a case's newest report, with its findings, conditions, agent runs and sign-offs.
 
-The agents (Arindam's graph, D7 and D8) write into these tables; the seeded samples in
-``app/db/demo`` fill them until then. This module only reads: the review actions are in
-``review_conditions``. A run is never edited into something else, so "latest" is the newest run's
-newest report version.
+The agents (Arindam's graph, D7 and D8) write into these tables. This module only reads: the
+review actions are in ``review_conditions``. A run is never edited into something else, so
+"latest" is the newest run's newest report version.
 """
 
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import ReportKind
+from app.db.enums import AgentRunName, ReportKind
 from app.db.models import (
     AgentRun,
+    AgentToolCall,
     AnalysisRun,
     Calculation,
-    Condition,
     Finding,
     LenderView,
     Report,
+    ReportAnnotation,
+    ReviewCondition,
     SignOff,
     WaterfallResult,
+)
+
+if TYPE_CHECKING:
+    from app.services.second_review import Review
+
+# The order the run log is shown in within one attempt.
+WORKFLOW_ORDER = (
+    AgentRunName.SUPERVISOR,
+    AgentRunName.GUIDELINE_RESEARCHER,
+    AgentRunName.REGULATION_RESEARCHER,
+    AgentRunName.WHATIF_ANALYST,
+    AgentRunName.RESEARCHER,
+    AgentRunName.WRITER,
+    AgentRunName.CRITIC,
+    AgentRunName.COMMUNICATIONS_DRAFTER,
 )
 
 
@@ -33,9 +50,10 @@ class ReportView:
     run: AnalysisRun
     report: Report
     findings: list[Finding]
-    conditions: list[Condition]
+    conditions: list[ReviewCondition]
     agent_runs: list[AgentRun]
     sign_offs: list[SignOff]
+    agent_tool_calls: list[AgentToolCall] = field(default_factory=list)
 
 
 @dataclass
@@ -44,7 +62,12 @@ class WaterfallView:
     options: list[WaterfallResult]
     lender_view: LenderView | None
     calculations: dict[uuid.UUID, Calculation]
+    # The run's newest report, or else the newest one of an earlier run, marked out of date.
     report: ReportView | None
+    report_out_of_date: bool = False
+    # People's notes on the report shown, oldest first.
+    annotations: list[ReportAnnotation] = field(default_factory=list)
+    review: Review | None = None
 
 
 async def latest_report(
@@ -85,9 +108,9 @@ async def load_report_view(session: AsyncSession, report: Report) -> ReportView:
     conditions = (
         (
             await session.execute(
-                sa.select(Condition)
-                .where(Condition.report_id == report.id)
-                .order_by(Condition.position, Condition.created_at, Condition.id)
+                sa.select(ReviewCondition)
+                .where(ReviewCondition.report_id == report.id)
+                .order_by(ReviewCondition.position, ReviewCondition.created_at, ReviewCondition.id)
             )
         )
         .scalars()
@@ -100,14 +123,26 @@ async def load_report_view(session: AsyncSession, report: Report) -> ReportView:
                 .where(AgentRun.run_id == report.run_id)
                 .order_by(
                     AgentRun.attempt,
-                    # The workflow's order, not the alphabet's (rows made together share a time).
+                    # The workflow's order, not the alphabet's (rows made together share a time):
+                    # the Supervisor plans, the sub-agents research, then the three agents run.
                     sa.case(
-                        (AgentRun.agent == "researcher", 0),
-                        (AgentRun.agent == "writer", 1),
-                        else_=2,
+                        {name.value: rank for rank, name in enumerate(WORKFLOW_ORDER)},
+                        value=AgentRun.agent,
+                        else_=len(WORKFLOW_ORDER),
                     ),
                     AgentRun.created_at,
                 )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    tool_calls = (
+        (
+            await session.execute(
+                sa.select(AgentToolCall)
+                .where(AgentToolCall.run_id == report.run_id)
+                .order_by(AgentToolCall.seq)
             )
         )
         .scalars()
@@ -124,7 +159,15 @@ async def load_report_view(session: AsyncSession, report: Report) -> ReportView:
         .scalars()
         .all()
     )
-    return ReportView(run, report, list(findings), list(conditions), list(agents), list(sign_offs))
+    return ReportView(
+        run,
+        report,
+        list(findings),
+        list(conditions),
+        list(agents),
+        list(sign_offs),
+        list(tool_calls),
+    )
 
 
 async def latest_waterfall_run(session: AsyncSession, case_id: uuid.UUID) -> AnalysisRun | None:
@@ -158,13 +201,29 @@ async def load_waterfall_view(session: AsyncSession, run: AnalysisRun) -> Waterf
             .all()
         )
         calcs = {c.id: c for c in rows}
+    from app.services import case_stages, second_review  # they read through this module
+
     report = await session.scalar(
         sa.select(Report).where(Report.run_id == run.id).order_by(Report.version.desc()).limit(1)
-    )
+    ) or await latest_report(session, run.case_id, ReportKind.LM_RECOMMENDATION)
     return WaterfallView(
         run=run,
         options=list(options),
         lender_view=lender,
         calculations=calcs,
         report=await load_report_view(session, report) if report else None,
+        report_out_of_date=bool(
+            report and await case_stages.report_is_out_of_date(session, report)
+        ),
+        annotations=await _annotations(session, report) if report else [],
+        review=await second_review.load(session, run.case_id),
     )
+
+
+async def _annotations(session: AsyncSession, report: Report) -> list[ReportAnnotation]:
+    rows = await session.execute(
+        sa.select(ReportAnnotation)
+        .where(ReportAnnotation.report_id == report.id)
+        .order_by(ReportAnnotation.created_at, ReportAnnotation.id)
+    )
+    return list(rows.scalars())

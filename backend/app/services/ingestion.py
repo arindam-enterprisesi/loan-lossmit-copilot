@@ -17,8 +17,8 @@ import io
 import logging
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from typing import Protocol
+from dataclasses import dataclass, field, replace
+from typing import Any, Protocol
 
 import pdfplumber
 import pypdfium2 as pdfium
@@ -32,7 +32,9 @@ from app.db.models import Document, Line, Page
 from app.services import audit, flags
 from app.services.doc_lines import printed_page_label
 from app.services.document_config import get_validation_config
+from app.services.ingestion_config import TableSettings, get_ingestion_config
 from app.services.storage_keys import page_image_key
+from app.services.tables import Word, cells_from_words, layout_rows
 from app.storage import ObjectNotFoundError, Storage
 
 logger = logging.getLogger(__name__)
@@ -61,6 +63,8 @@ class ParsedLine:
     text: str
     bbox: BBox
     confidence: float | None = None  # None for the text layer, which has no OCR confidence
+    words: tuple[Word, ...] = ()  # where each word sits across the page, for table columns
+    layout: str | None = None  # the row with column separators, when it is part of a table
 
 
 @dataclass
@@ -103,6 +107,7 @@ class OcrLine:
     text: str
     bbox: BBox
     confidence: float | None = None
+    words: tuple[Word, ...] = ()
 
 
 class OcrAdapter(Protocol):
@@ -145,6 +150,25 @@ def _fraction(value: float, size: float) -> float:
     return min(max(value / size, 0.0), 1.0)
 
 
+def _words(row: dict[str, Any], words: list[dict[str, Any]], width: float) -> tuple[Word, ...]:
+    """The words of the page that sit on this line, with where each starts and ends."""
+    top, bottom = float(row["top"]), float(row["bottom"])
+    return tuple(
+        (str(w["text"]), _fraction(float(w["x0"]), width), _fraction(float(w["x1"]), width))
+        for w in words
+        if top - 1 <= (float(w["top"]) + float(w["bottom"])) / 2 <= bottom + 1
+    )
+
+
+def add_layout(page: ParsedPage, settings: TableSettings) -> None:
+    """Rebuild the columns of any table on the page (app.services.tables)."""
+    rows = [cells_from_words(line.words, settings.cell_gap) for line in page.lines]
+    page.lines = [
+        replace(line, layout=layout)
+        for line, layout in zip(page.lines, layout_rows(rows, settings), strict=True)
+    ]
+
+
 def _text_layer(data: bytes, page_count: int) -> list[list[ParsedLine]]:
     """The text layer of each page, one line per row of text. Empty lists when there is none."""
     empty: list[list[ParsedLine]] = [[] for _ in range(page_count)]
@@ -156,6 +180,7 @@ def _text_layer(data: bytes, page_count: int) -> list[list[ParsedLine]]:
             for page in pdf.pages:
                 width, height = float(page.width), float(page.height)
                 lines: list[ParsedLine] = []
+                page_words = page.extract_words()
                 for row in page.extract_text_lines(return_chars=False):
                     text = str(row["text"]).strip()
                     if not text:
@@ -166,7 +191,7 @@ def _text_layer(data: bytes, page_count: int) -> list[list[ParsedLine]]:
                         _fraction(float(row["x1"]), width),
                         _fraction(float(row["bottom"]), height),
                     )
-                    lines.append(ParsedLine(text, box))
+                    lines.append(ParsedLine(text, box, words=_words(row, page_words, width)))
                 pages.append(lines)
             return pages
     except Exception:
@@ -331,7 +356,7 @@ async def ingest_document(
             if not page.lines:
                 empty.append(page.page_no)
             continue
-        page.lines = [ParsedLine(o.text, o.bbox, o.confidence) for o in ocr_lines]
+        page.lines = [ParsedLine(o.text, o.bbox, o.confidence, o.words) for o in ocr_lines]
         page.read_by = ocr.read_by
         ocr_pages.append(page.page_no)
 
@@ -342,7 +367,9 @@ async def ingest_document(
         .execution_options(synchronize_session=False)
     )
     line_count = 0
+    tables = get_ingestion_config().tables
     for page in parsed.pages:
+        add_layout(page, tables)
         key = page_image_key(document.case_id, document.id, page.page_no)
         await asyncio.to_thread(storage.put, key, page.png, "image/png")
         page_row = Page(
@@ -364,6 +391,7 @@ async def ingest_document(
                 text=line.text,
                 bbox=line.bbox.as_json(),
                 confidence=line.confidence,
+                layout_text=line.layout,
             )
             for n, line in enumerate(page.lines, start=1)
         )

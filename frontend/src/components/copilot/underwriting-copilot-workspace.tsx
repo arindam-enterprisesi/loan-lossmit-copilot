@@ -26,6 +26,7 @@ import { ConflictCallout } from "./conflict-callout";
 import { EvidenceLinks } from "./evidence-links";
 import { FindingsList } from "./findings-list";
 import { ReportNotices } from "./report-notices";
+import { RunProgress } from "./run-progress";
 import { SignOffBar } from "./sign-off-bar";
 
 interface UnderwritingCopilotWorkspaceProps {
@@ -101,6 +102,8 @@ export function UnderwritingCopilotWorkspace({ cases, pillarSlug }: Underwriting
         </Button>
         {data?.report ? <span className="pb-2 text-xs text-muted-foreground">Report version {data.report.version} · {formatDate(data.report.created_at)}</span> : null}
       </div>
+
+      {run.working ? <RunProgress job={run.job} hasPreviousReport={Boolean(data?.report)} askFailed={Boolean(run.jobError)} /> : null}
 
       {run.error ? <ErrorNotice message={run.error.message} onRetry={run.error.retry} /> : null}
 

@@ -8,12 +8,23 @@ import os
 os.environ.setdefault("PIPELINE_LLM", "fake")
 # Nor does any test need the tesseract program: OCR tests build the adapter themselves.
 os.environ.setdefault("OCR_ENGINE", "none")
+# No test sends a trace to LangSmith, even when the developer's .env turns tracing on. Plain
+# assignment, not setdefault: a value already in the shell must not switch it on either.
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def no_meaning_search_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may call a provider when the app or the worker starts. A test of the function itself
+    imports it by name."""
+    monkeypatch.setattr("app.rag.meaning.enable_meaning_search", lambda *args, **kwargs: None)
 
 
 @dataclass(frozen=True)

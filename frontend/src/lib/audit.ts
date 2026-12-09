@@ -103,7 +103,8 @@ export const actorLabel = (e: AuditEvent): string => e.actor_name ?? "System";
 
 export const ROLE_LABEL_SHORT: Record<string, string> = {
   underwriter: "Underwriter",
-  lm_specialist: "Loss mitigation specialist",
+  loss_mitigation: "Loss mitigation specialist",
+  lm_specialist: "Loss mitigation specialist", // audit rows written before the role was renamed
   admin: "Administrator",
   system: "System",
 };

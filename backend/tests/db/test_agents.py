@@ -17,10 +17,10 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.jobs import run_agents_job
 from app.agents.lm import run_lm_agents
 from app.agents.underwriting import run_underwriting
-from app.db.demo.hardship import seed_hardship_profile
 from app.db.demo.loan_record import seed_loan_record
 from app.db.enums import AgentName, AnalysisFeature, JobStatus, ReportKind, Role
 from app.db.models import AgentRun, Calculation, Job
@@ -33,6 +33,7 @@ from app.services.recommendation_runs import run_recommendation_rules
 from tests.db.conftest import FakeQueue, auth_headers
 from tests.db.test_hardship_budget_api import DATA
 from tests.llm.fakes import fake_config
+from tests.samples.hardship import seed_hardship_profile
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
@@ -68,7 +69,8 @@ GOOD_DRAFT = {
 
 
 class RoutingModel:
-    """Replies by the output model asked for; records every request."""
+    """Replies by the output model asked for; records every request. A loss mitigation
+    sub-agent's tool turn gets no tool call, and its researchers find nothing."""
 
     name = "fake"
 
@@ -79,6 +81,8 @@ class RoutingModel:
 
     async def complete(self, request: AdapterRequest) -> AdapterResponse:
         self.requests.append(request)
+        if request.output_model is None:  # a tool turn: ready to answer at once
+            return AdapterResponse(text="I am ready.", input_tokens=10, output_tokens=10)
         name = request.output_model.__name__
         if name == "GuidelineAnswerResult":
             body: dict[str, Any] = {
@@ -89,7 +93,13 @@ class RoutingModel:
                 "comparison": None,
                 "facts_to_check": ["The date the application was received"],
             }
-        elif name in ("UnderwritingDraft", "LmDraft"):
+        elif name == "LmSupervisorDecision":
+            body = {"tasks": []}  # code then runs its default tasks
+        elif name == "GuidelineResearchNote":
+            body = {"references": [], "facts_to_check": [], "gaps": []}
+        elif name == "WhatIfNote":
+            body = {"scenarios": []}
+        elif name in ("UnderwritingDraft", "LmDraftV2"):
             body = (
                 self.writer_drafts.pop(0) if len(self.writer_drafts) > 1 else self.writer_drafts[0]
             )
@@ -100,7 +110,7 @@ class RoutingModel:
         return AdapterResponse(text=json.dumps(body), input_tokens=10, output_tokens=10)
 
     def count(self, name: str) -> int:
-        return sum(1 for r in self.requests if r.output_model.__name__ == name)
+        return sum(1 for r in self.requests if r.output_model and r.output_model.__name__ == name)
 
 
 def gateway(model: RoutingModel) -> Gateway:
@@ -110,6 +120,30 @@ def gateway(model: RoutingModel) -> Gateway:
 @pytest.fixture(autouse=True)
 async def seeded(session: AsyncSession) -> None:
     await seed(session, "demo-pass")
+
+
+def classic_config(**graph: Any) -> AgentsConfig:
+    """The shipped agent settings with the underwriting copilot's Researcher set to the classic
+    fixed questions (or other graph settings changed)."""
+    config = get_agents_config()
+    return config.model_copy(
+        update={
+            "graph": config.graph.model_copy(update={"agentic_underwriting": False, **graph}),
+            # These tests store the results they need; ``test_agent_inputs.py`` covers auto-run.
+            "inputs": config.inputs.model_copy(update={"auto_run": False}),
+        }
+    )
+
+
+@pytest.fixture(autouse=True)
+def classic_researcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about the classic Researcher; the agentic one has its own tests
+    (``test_agent_research.py``), because its fake model has to answer tool turns too."""
+    import app.agents.jobs as jobs
+    import app.agents.underwriting as underwriting
+
+    monkeypatch.setattr(underwriting, "get_agents_config", classic_config)
+    monkeypatch.setattr(jobs, "get_agents_config", classic_config)
 
 
 async def stored_assets(session: AsyncSession) -> None:
@@ -229,19 +263,23 @@ async def test_rerunning_the_critic_writes_the_next_version(session: AsyncSessio
 
 
 async def test_lm_agents_explain_the_rules_and_cite_regulation_x(session: AsyncSession) -> None:
+    """The classic Researcher; the agentic one is covered by ``test_lm_agentic.py``."""
     await seed_hardship_profile(session, ANGELA)
     await seed_loan_record(session, ANGELA, DATA["loan_record"])
     run = await run_recommendation_rules(session, ANGELA)
     draft = {
         "lender_view": "Foreclosure is a loss of 16,310.00 under illustrative settings.",
         "borrower_situation": "Hours were cut and the duration is unknown.",
+        "option_reasons": [{"option": "loan_modification", "reason": "All conditions are met."}],
         "missing_information": ["The August 2026 bank statement."],
         "compliance_points": ["12 CFR 1024.41(b): check the date the application was received."],
         "items_for_human_review": ["Confirm the hardship duration."],
     }
     model = RoutingModel([draft])
 
-    report = await run_lm_agents(session, run, gateway=gateway(model))
+    report = await run_lm_agents(
+        session, run, config=classic_config(agentic_lm=False), gateway=gateway(model)
+    )
 
     assert report.kind == ReportKind.LM_RECOMMENDATION and report.run_id == run.id
     refs = [r["passage_id"] for r in report.sections["guideline_references"]]
@@ -251,7 +289,9 @@ async def test_lm_agents_explain_the_rules_and_cite_regulation_x(session: AsyncS
     regulation_questions = [
         r
         for r in model.requests
-        if r.output_model.__name__ == "GuidelineAnswerResult" and "Case " in r.messages[0].content
+        if r.output_model is not None
+        and r.output_model.__name__ == "GuidelineAnswerResult"
+        and "Case " in r.messages[0].content
     ]
     assert regulation_questions  # the case facts went with the Regulation X questions
 

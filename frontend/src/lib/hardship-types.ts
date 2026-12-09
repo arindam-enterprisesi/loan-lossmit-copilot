@@ -9,6 +9,7 @@
 // never a number, and every figure carries its working and evidence (CLAUDE.md rules 1 and 2).
 import type { WorkingStep } from "@/components/shared/show-working-drawer";
 import type { EvidenceLink } from "./income-types";
+import type { Job } from "./types";
 
 /** One line of the hardship letter, with the line ID that evidence links point at (e.g. "p1-L6"). */
 export interface LetterLine {
@@ -154,6 +155,8 @@ export interface HardshipAssessment {
    * budget has not been computed for this reading yet." The budget and measures are empty then.
    */
   budget_note?: string | null;
+  /** Only on the answer to a confirmation: the paused pipeline pass that it resumed. */
+  resumed_job?: Job | null;
 }
 
 /**

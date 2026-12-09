@@ -1,37 +1,37 @@
-"""The three-agent workflow shared by the underwriting copilot and the LM recommendation.
+"""What each agent does, shared by the underwriting copilot and the LM recommendation.
 
     Researcher -> Writer -> Critic (code checks, then a reading check)
                     ^          |
                     +-- once --+   if the Critic returns fixes
 
-The state is typed (``WorkflowState``); each agent's output is validated against its schema by
-the gateway and kept in the run log (``agent_runs.output``), so one agent can be re-run alone from
-the others' stored outputs. If an agent fails, the report still completes: its section says
-"not available" and the run log shows the failure. The guardrails in ``guardrails`` run on the
-final draft whatever the Critic said.
+This module holds each agent's work as plain functions (``research``, ``write``, ``critique``) and
+the log around it (``_logged``). The order they run in, the one return to the Writer, the typed
+state and the checkpoints are the graph in ``app.agents.graph`` (LangGraph, Feature Design 6.5).
 
-Plain asyncio, not LangGraph: three fixed steps with one loop do not need a graph library, and the
-state, run log and re-run behave as Feature Design 6.5 describes.
+Each agent's output is validated against its schema by the gateway and kept in the run log
+(``agent_runs.output``), so one agent can be re-run alone from the others' stored outputs. If an
+agent fails, the report still completes: its section says "not available" and the run log shows
+the failure. The guardrails in ``guardrails`` run on the final draft whatever the Critic said.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.config import AgentsConfig
-from app.agents.guardrails import blocked_words, check_draft, strip
-from app.db.enums import AgentName, AgentRunStatus
+from app.agents.guardrails import check_draft
+from app.db.enums import AgentName, AgentRunName, AgentRunStatus
 from app.db.models import AnalysisRun
-from app.llm.checks import check_figures
 from app.llm.gateway import Gateway, get_gateway
 from app.llm.tasks import clean_text
 from app.prompts.schemas.reports import CriticVerdict
@@ -51,51 +51,56 @@ class Question:
     source_set: str = "guidelines"
 
 
-@dataclass
-class WorkflowState:
-    research: dict[str, Any] | None = None  # {"references": [...], "facts_to_check": [...]}
-    draft: dict[str, Any] | None = None  # the Writer's final draft, after the guardrails
-    critic: dict[str, Any] | None = None  # {"verdict", "fixes", "code_checks"}
-    guardrails: dict[str, Any] = field(default_factory=dict)
-    failed: dict[str, str] = field(default_factory=dict)  # agent -> short error
-
-
 async def _logged(
     session: AsyncSession,
     run: AnalysisRun,
-    agent: AgentName,
+    agent: AgentName | AgentRunName,
     work: Callable[[], Awaitable[tuple[dict[str, Any], dict[str, Any]]]],
-    state: WorkflowState,
+    failed: dict[str, str],
+    *,
+    label: str | None = None,
+    lock: asyncio.Lock | None = None,
 ) -> dict[str, Any] | None:
-    """Run one agent and add its attempt to the run log. ``work`` returns (output, call info)."""
+    """Run one agent and add its attempt to the run log. ``work`` returns (output, call info).
+
+    A failure is recorded in ``failed`` (under ``label``, default the agent's name, to tell apart
+    several tasks of one sub-agent) and in the run log, and the result is None: the report
+    completes without that agent's part. ``lock`` is taken around the session use only, never
+    around ``work``, so agents running side by side wait only for each other's database writes."""
     started = datetime.now(UTC)
+    guard = lock or contextlib.nullcontext()
     try:
         output, info = await work()
     except Exception as exc:
         logger.warning("agent %s failed run=%s: %s", agent.value, run.id, type(exc).__name__)
-        state.failed[agent.value] = type(exc).__name__
+        failed[label or agent.value] = type(exc).__name__
+        async with guard:
+            await record_agent_run(
+                session,
+                run,
+                agent,
+                status=AgentRunStatus.FAILED,
+                error=f"{agent.value} did not complete ({type(exc).__name__})",
+                started_at=started,
+                finished_at=datetime.now(UTC),
+            )
+        return None
+    async with guard:
         await record_agent_run(
             session,
             run,
             agent,
-            status=AgentRunStatus.FAILED,
-            error=f"{agent.value} did not complete ({type(exc).__name__})",
+            status=AgentRunStatus.SUCCEEDED,
+            provider=info.get("provider"),
+            model=info.get("model"),
+            prompt_id=info.get("prompt_id"),
+            output=output,
+            input_tokens=info.get("input_tokens"),
+            output_tokens=info.get("output_tokens"),
+            skills=info.get("skills"),
             started_at=started,
             finished_at=datetime.now(UTC),
         )
-        return None
-    await record_agent_run(
-        session,
-        run,
-        agent,
-        status=AgentRunStatus.SUCCEEDED,
-        provider=info.get("provider"),
-        model=info.get("model"),
-        prompt_id=info.get("prompt_id"),
-        output=output,
-        started_at=started,
-        finished_at=datetime.now(UTC),
-    )
     return output
 
 
@@ -113,7 +118,8 @@ async def research(
     """Ask the guideline assistant one question per finding or option (Feature 5).
 
     Only sentences that passed the assistant's citation checks are kept, so every reference
-    resolves to a retrieved passage.
+    resolves to a retrieved passage. ``searches`` records, for each question, how it was searched
+    and every passage retrieved, cited or not.
     """
     store = store or get_rag_store()
     limit = asyncio.Semaphore(concurrency)
@@ -152,26 +158,57 @@ async def research(
         "questions": [{"key": q.key, "question": q.question} for q in questions],
         "references": list(references.values()),
         "facts_to_check": facts_to_check,
+        "searches": [{"key": q.key, **(answer.search or {})} for q, answer in results],
     }
     return output, {**model, "prompt_id": "answer@1"}
 
 
 def render_guidance(research_output: dict[str, Any] | None) -> str:
-    if not research_output or not research_output.get("references"):
+    """What the Researcher found, as the Writer and the Critic read it: passages with their IDs,
+    facts to check and, when the research was agentic, the gaps the guidelines do not cover and
+    the what-if scenarios (each marked as computed by code, not a stored result)."""
+    research_output = research_output or {}
+    references = research_output.get("references") or []
+    gaps = research_output.get("gaps") or []
+    scenarios = research_output.get("what_if") or []
+    if not references and not gaps and not scenarios:
         return "(no guidance found)"
     rows = [
         clean_text(
             f"- passage {r['passage_id']} | {r.get('source') or 'source not given'} | "
             f"{r.get('label') or 'label unknown'} | for {', '.join(r['for'])}: {r['summary']}"
         )
-        for r in research_output["references"]
+        for r in references
     ]
-    if research_output.get("facts_to_check"):
+    if references and research_output.get("facts_to_check"):
         rows += [clean_text(f"- fact to check: {f}") for f in research_output["facts_to_check"]]
+    rows += [
+        clean_text(
+            f"- not found in the guidelines searched, for {', '.join(g['findings'])}: {g['text']}"
+        )
+        for g in gaps
+    ]
+    rows += [
+        clean_text(
+            f"- what if {s['label']} (for {', '.join(s['findings'])}; a scenario computed by "
+            f"code, not a stored result): {s['explanation']}"
+        )
+        for s in scenarios
+    ]
     return "\n".join(rows)
 
 
 # --- Writer and Critic -----------------------------------------------------------------------
+
+
+class PillarCheck(Protocol):
+    """The checks only one pillar's draft gets, beside the ones every draft gets."""
+
+    def issues(self, draft: dict[str, Any]) -> list[dict[str, str]]: ...
+
+    def fails(self, sentence: str) -> bool:
+        """Whether a sentence of a paragraph still fails, so the guardrails remove it."""
+        ...
 
 
 @dataclass
@@ -186,6 +223,7 @@ class DraftSpec:
     allowed: set[Any]  # numbers the text may contain
     known_refs: set[str] | None = None
     known_findings: set[str] | None = None
+    pillar: PillarCheck | None = None
 
 
 async def write(
@@ -194,20 +232,33 @@ async def write(
     call = await (gateway or get_gateway()).run(
         spec.task, spec.prompt_id, spec.variables(fixes), spec.output_model
     )
-    info = {"provider": call.provider, "model": call.model, "prompt_id": call.prompt_id}
-    return call.output.model_dump(mode="json"), info
+    return call.output.model_dump(mode="json"), _call_info(call)
+
+
+def _call_info(call: Any) -> dict[str, Any]:
+    """What the run log keeps of a model call: who answered, which prompt, what it used."""
+    return {
+        "provider": call.provider,
+        "model": call.model,
+        "prompt_id": call.prompt_id,
+        "input_tokens": call.input_tokens,
+        "output_tokens": call.output_tokens,
+    }
 
 
 def code_checks(
     spec: DraftSpec, draft: dict[str, Any], config: AgentsConfig
 ) -> list[dict[str, str]]:
-    return check_draft(
+    issues = check_draft(
         draft,
         allowed=spec.allowed,
         extra_words=config.extra_blocked_words,
         known_refs=spec.known_refs,
         known_findings=spec.known_findings,
     )
+    if spec.pillar is not None:
+        issues += spec.pillar.issues(draft)
+    return issues
 
 
 async def critique(
@@ -224,8 +275,7 @@ async def critique(
     if issues and verdict["verdict"] == "pass":
         verdict["verdict"] = "fix"  # code checks are never overruled
     verdict["code_checks"] = issues
-    info = {"provider": call.provider, "model": call.model, "prompt_id": call.prompt_id}
-    return verdict, info
+    return verdict, _call_info(call)
 
 
 def fixes_text(verdict: dict[str, Any] | None, issues: list[dict[str, str]]) -> str:
@@ -233,61 +283,3 @@ def fixes_text(verdict: dict[str, Any] | None, issues: list[dict[str, str]]) -> 
     for fix in (verdict or {}).get("fixes", []):
         rows.append(f"- {fix['where']}: {fix['problem']} Fix: {fix['fix']}")
     return "\n".join(dict.fromkeys(rows)) or "(none)"
-
-
-async def write_and_check(
-    session: AsyncSession,
-    run: AnalysisRun,
-    spec: DraftSpec,
-    state: WorkflowState,
-    config: AgentsConfig,
-    *,
-    gateway: Gateway | None = None,
-    run_writer: bool = True,
-    previous_draft: dict[str, Any] | None = None,
-) -> None:
-    """Writer, Critic, at most one return to the Writer, then the guardrails."""
-    draft = previous_draft
-    if run_writer or draft is None:
-        draft = await _logged(
-            session, run, AgentName.WRITER, lambda: write(spec, "(none)", gateway), state
-        )
-    if draft is None:
-        state.draft = None
-        return
-    first: dict[str, Any] = draft
-    issues = code_checks(spec, first, config)
-    verdict = await _logged(
-        session, run, AgentName.CRITIC, lambda: critique(spec, first, issues, gateway), state
-    )
-    if (verdict and verdict["verdict"] == "fix") or (verdict is None and issues):
-        text = fixes_text(verdict, issues)
-        redrafted = await _logged(
-            session, run, AgentName.WRITER, lambda: write(spec, text, gateway), state
-        )
-        if redrafted is not None:
-            draft = redrafted
-            state.failed.pop(AgentName.WRITER.value, None)
-            issues = code_checks(spec, draft, config)
-    state.critic = verdict
-
-    def still_fails(sentence: str) -> bool:
-        return bool(
-            check_figures(sentence, spec.allowed)
-            or blocked_words(sentence, config.extra_blocked_words)
-        )
-
-    final, removed = strip(draft, issues, still_fails)
-    state.draft = final
-    state.guardrails = {
-        "checks": [
-            "every finding has evidence",
-            "every figure equals a stored result",
-            "no decision wording",
-            "every citation resolves to a retrieved passage",
-        ],
-        "issues_after_critic": issues,
-        "removed": removed,
-        "critic_verdict": (verdict or {}).get("verdict", NOT_AVAILABLE),
-        "critic_returned_draft": bool(verdict and verdict["verdict"] == "fix"),
-    }

@@ -7,11 +7,15 @@ and every other figure is recomputed from the scenario with Decimal. Nothing is 
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+import uuid
+from datetime import UTC, date, datetime, timedelta
 from statistics import median
 
 import pytest
 
+from app.services.analysis_config import get_analysis_config
+from app.services.case_facts import DocFacts, FieldFact
+from app.services.completeness import Profile, evaluate
 from tests.data.helpers import D, fmt, pct, q
 from synthetic.schema import (
     BankStatementDoc,
@@ -395,7 +399,67 @@ def test_angela_has_no_august_bank_statement(angela: Scenario) -> None:
     )
     assert months == [7, 9]
     assert angela.expected["completeness"]["missing"] == ["bank_statement_2026-08"]
-    assert all(d.role == "case" for d in angela.documents) and len(angela.documents) == 8
+    assert all(d.role == "case" for d in angela.documents) and len(angela.documents) == 9
+
+
+def _completeness_facts(scenario: Scenario) -> list[DocFacts]:
+    """The scenario's documents as the completeness check sees them once they have been read."""
+    out = []
+    for doc in scenario.documents:
+        f = doc.facts
+        fields: dict[str, str] = {}
+        borrower, start, end = scenario.borrower.name, None, None
+        if doc.type == "pay_stub":
+            borrower, start, end = f.employee, f.period_start, f.period_end
+        elif doc.type == "bank_statement":
+            borrower, start, end = f.account_holder, f.period_start, f.period_end
+            fields["account_last4"] = f.account_last4
+        elif doc.type == "mortgage_assistance_application":
+            borrower = f.borrower
+            fields["signed_date"] = f.signed_date.isoformat()
+        out.append(
+            DocFacts(
+                uuid.uuid4(),
+                doc.file_name,
+                doc.type,
+                "ready",
+                borrower,
+                start,
+                end,
+                datetime(2026, 10, 16, tzinfo=UTC),
+                {
+                    k: FieldFact(k, v, v, ("p1-L1",), "unreviewed", "high")
+                    for k, v in fields.items()
+                },
+            )
+        )
+    return out
+
+
+def test_angelas_september_pay_stubs_cover_the_whole_month(angela: Scenario) -> None:
+    first, second = facts(angela, "pay_stub_2026-09-15"), facts(angela, "pay_stub_2026-09-30")
+    assert (first.period_start, first.period_end) == (date(2026, 9, 1), date(2026, 9, 15))
+    assert (second.period_start, second.period_end) == (date(2026, 9, 16), date(2026, 9, 30))
+    assert (first.gross_current, first.net_current) == (D("2100.00"), D("1675.00"))
+    assert first.gross_current - first.deductions_current == first.net_current
+    assert sum(d.current for d in first.deductions) == first.deductions_current
+    assert first.gross_ytd + second.gross_current == second.gross_ytd
+    assert first.deductions_ytd + second.deductions_current == second.deductions_ytd
+    assert first.net_ytd + second.net_current == second.net_ytd
+    for earlier, later in zip(first.deductions, second.deductions, strict=True):
+        assert earlier.ytd + later.current == later.ytd, later.description
+
+
+def test_angelas_checklist_leaves_one_missing_item_feature_design_9_8(angela: Scenario) -> None:
+    settings = get_analysis_config()
+    result = evaluate(
+        settings.checklists.checklists["pillar2-hardship@1"],
+        settings.checklists,
+        Profile([angela.borrower.name], date(2026, 10, 16)),
+        _completeness_facts(angela),
+    )
+    outstanding = [i.item_id for i in result.items if i.status != "satisfied"]
+    assert outstanding == ["bank_statements_2_months"], result.outstanding
 
 
 def test_cross_document_figures_are_identical(daniel: Scenario, angela: Scenario) -> None:

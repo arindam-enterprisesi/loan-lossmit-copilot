@@ -49,6 +49,14 @@ export function AppSidebar({ pillar, user = null }: { pillar: Pillar; user?: Ses
       </div>
       ) : null}
 
+      {user ? (
+        <div className="flex flex-wrap gap-x-3 px-3 text-xs">
+          <Link href="/" className="font-semibold text-teal underline">Home</Link>
+          <Link href="/personal-banking" className="font-semibold text-teal underline">Personal Banking</Link>
+          <Link href="/assistant" className="font-semibold text-teal underline">Assistant</Link>
+        </div>
+      ) : null}
+
       <ul className="flex flex-col gap-0.5">
         {config.nav.map((item) => {
           const href = navHref(pillar, item.slug);

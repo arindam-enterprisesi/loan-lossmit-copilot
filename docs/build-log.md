@@ -30,11 +30,11 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 
 | # | What | Why it matters | Status |
 |---|---|---|---|
-| D1 | `rag_chunks.embedding` is `vector(1024)` in the schema doc but `backend/config/llm.yaml` sets 1536 dimensions. | One embedding model is fixed per index. Needed before the D6 migration. | Decision |
+| D1 | `rag_chunks.embedding` is `vector(1024)` in the schema doc but `backend/config/llm.yaml` sets 1536 dimensions. | One embedding model is fixed per index. Needed before the D6 migration. | Decided 2026-12-02: `amazon.titan-embed-text-v2:0`, 1024 dimensions (`specs/001-hybrid-guideline-search/research.md`, R1). **Done (2026-12-03):** migration 0034 (`rag_chunks`) and the `llm.yaml` change. Search by meaning was switched on the same day as an untuned demo setting (see the entries). |
 | D2 | `llm_calls` was due on D2 and never built; the gateway only logs. | Build it in the D6 shared migration, or drop it and rely on the log. | Decision |
 | D3 | A blank `AWS_PROFILE=` in `.env` (what `.env.example` produces) makes the Bedrock client fail with `ProfileNotFound: The config profile () could not be found`, before it reaches AWS. `app/storage.py` already strips blank AWS variables (`drop_blank_aws_env`); the LLM path does not. | `python -m app.llm.smoke --provider bedrock` cannot run until the line is removed from `.env`. Fix: call `drop_blank_aws_env()` before building the client. | Open |
 | D4 | `BedrockClaudeAdapter` builds `AsyncAnthropicBedrockMantle` (`app/llm/adapters/anthropic.py`), and the AWS user is still denied `bedrock-mantle:CreateInference`. The SDK's runtime client (`AsyncAnthropicBedrock`, InvokeModel) works with the models the platform engineer named on 2026-11-23 (`global.anthropic.claude-sonnet-4-6`, and Haiku 4.5 under its full id `global.anthropic.claude-haiku-4-5-20251001-v1:0`; the short name is rejected). With that one client swapped in memory, the app's smoke, classify, extract, label, hardship and explain checks passed on both. | **Done in code, not yet committed (2026-11-23, at Abhay's request):** `BedrockClaudeAdapter` now builds the runtime client; its test is updated. Arindam's file, so he should review it. The app's own smoke checks then passed unpatched on Haiku 4.5 (all six) and Sonnet 4.6 (smoke, classify, label, hardship). Still to do: point the config at one of these models (Haiku 4.5 without `effort`, see D5), then set `PIPELINE_LLM=auto` so A1 to A3 can be swapped. | Swapped (uncommitted) |
-| D5 | Haiku 4.5 rejects the `effort` option ("This model does not support the effort parameter"), and `llm.yaml` sends it for Bedrock and for several tasks. Sonnet 4.6 accepts it. | Any config that names Haiku 4.5 must leave `effort` out for it. | Decision |
+| D5 | Haiku 4.5 rejects the `effort` option ("This model does not support the effort parameter"), and `llm.yaml` sends it for Bedrock and for several tasks. Sonnet 4.6 accepts it. | Any config that names Haiku 4.5 must leave `effort` out for it. | Done (2026-12-03): Bedrock now uses Haiku 4.5 in `llm.yaml` (and the local copy), and the Claude adapter does not send `effort` to it. The Bedrock smoke checks and the live tool-calling test passed; the agents, guideline answers and the provider evaluation have not been re-run on Haiku. |
 
 ## Waiting on Amogh
 
@@ -42,7 +42,7 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 |---|---|---|---|---|---|
 | M1 | The frontend running against the real backend | `NEXT_PUBLIC_USE_MOCKS=false` and real calls in `frontend/src/lib/api.ts`. On main it defaults to mocks, and in real mode `getPageImage` answers "none" (a blank page). | His mock store (`frontend/src/mocks`). We checked the demo flow through the real API in a scratch walkthrough (login, documents, page image, CORS preflight, net-pay correction, income, hardship), not through the screens. | He calls `GET /cases/{id}/documents/{id}/pages/{n}` in `getPageImage` and maps `expires_at` to `expiresAt`; set mocks off; run `make reset-demo` for data. | Open |
 | M2 | Income, completeness and hardship screens | Calls for them. `api.ts` on main has cases, documents, jobs, extraction, review, type change and page image only. His `feat/amogh/income-completeness` branch was not merged at last fetch, and we have not seen the hardship profile screen. | Our endpoints are built and tested (`income-analysis`, `completeness`, `hardship-assessment/latest`), and `make reset-demo` seeds Daniel's documents and Angela's profile so a screen has real data the moment it calls them. | He wires the calls; paths are in the README and `docs/contract-proposal-d4.md`. | Open |
-| M3 | Login | A login screen and call. The backend `POST /api/v1/auth/login` exists; `api.ts` on main has no login call. | The seeded demo users (`underwriter`, `lm_specialist`, `admin`, password from `DEMO_PASSWORD`). | He adds the login screen and sends the bearer token on each request. | Open |
+| M3 | Login | A login screen and call. The backend `POST /api/v1/auth/login` exists; `api.ts` on main has no login call. | The seeded demo users (`underwriter`, `lm_specialist`, `lm_reviewer`, `admin`, password from `DEMO_PASSWORD`). | He adds the login screen and sends the bearer token on each request. | Open |
 
 ### What we have already done for Amogh
 
@@ -53,11 +53,24 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 | The document endpoints on main | PR #10 merged | |
 | Real or seeded data to build against | 2026-11-23 | `make reset-demo` |
 
+## Lending Copilot stand-ins (2026-12-07)
+
+| # | What is not real | Stand-in | How to swap | Status |
+|---|---|---|---|---|
+| L1 | Credit bureau report for personal loans | `backend/config/synthetic_bureau.yaml`, matched on the made-up ID number (`app/services/bureau.py`). An unknown number has no score. | Replace `bureau.lookup` with the bureau's service. | Open |
+| L2 | The servicer's loan register for hardship matching | `backend/app/db/demo/servicing.py`: two invented loans (8800412288, 8800550031). | Read the servicer's system, or the SAP copy once it carries an investor. | Open |
+| L3 | Barbados borrowers and their documents | `data/synthetic/barbados.py` (three applicants, five documents each). The rule-based reader reads their "Label: value" layout. On 7 Dec all 15 were also read correctly by the real model (Bedrock). | Replace with real documents: layouts will vary. | Open |
+| L4 | Barbados policy values, rate sheet, retirement age | `backend/config/credit_policy/`, all labelled illustrative; v0.9 is a draft template made with Copilot. | CIBC supplies confirmed values. | Open |
+| L5 | Underwriting copilot and chat answers | Prompts `pl-supervisor@1`, `pl-researcher@1`, `pl-whatif-analyst@1`, `pl-writer@1`, `pl-critic@2` and model task `portfolio_chat`. Automated tests use a scripted stand-in. Tried by hand against Bedrock on 7 Dec: one demo application and a few questions, not an evaluation. The policy library the researcher searches is built from `clauses.yaml` and the parameter files, by word search only. | Build an evaluation set before relying on the wording. | Open |
+| L6 | Delivery of messages and letters | Shown in the borrower portal only. Nothing is emailed or posted, and this is not a legal notice. | A delivery service, after compliance rules on it. | Open |
+
 ## Outside the team
 
 | # | What | State |
 |---|---|---|
 | X1 | AWS Bedrock access for the project's IAM user. Listing works. The models first named (Haiku 5.5, Opus 5.5) are denied on both paths and were later reported unavailable by the platform engineer, who named Sonnet 4.6 and Haiku 4.5 instead. Those two work through bedrock-runtime (checked 2026-11-23 08:00 UTC). The Mantle endpoint the app calls (`bedrock-mantle:CreateInference`) is still denied for every model. | Open. This is why A1 to A3 still use stand-ins: the app cannot use the working path until D4 is resolved. Re-run the check after any AWS change; Mantle may need more actions than the first one named. |
+| X2 | Tool calling (`Gateway.step`, added 2026-12-01) checked live on **Bedrock only** (a full ask-for-tool, read-result, answer round trip with Claude). The Claude API, Gemini and OpenAI paths have no credentials here, so they are checked with fakes only (`tests/llm/test_tool_calling.py`). Gemini and OpenAI go through LangChain's `bind_tools`, so they are the likeliest to differ. | Open. Set the keys in `.env` and run `uv run pytest -m live -k tool_calling`; fix any adapter difference before the agents rely on that provider for tool turns. |
+| X3 | The agentic underwriting copilot (Supervisor, guideline researcher, what-if analyst, tool-using Critic; added 2026-12-01). Checked with a **real model on Bedrock only**: the Supervisor and the guideline researcher alone (`tests/agents/test_live_research.py`), and the whole copilot once on Daniel's seeded case (`tests/db/test_agent_research_live.py`), which completed with every reference a real passage and no decision wording. Everything else about it is tested with a fake model (`tests/db/test_agent_research.py`). On that real run the asset analysis was the minimal one the tests store (`stored_assets`), so the what-if analyst only had one figure to work with, and the guideline researcher used many tool calls (`tools.max_steps_by_agent` and `max_calls_per_step` in `config/agents.yaml` are illustrative and not tuned). | Open. Run the copilot on a case with a full asset analysis (`make reset-demo`, then the report endpoint with a working provider), read the run log and tool trail, and tune the budgets. Check the Claude API, Gemini and OpenAI the same way once their keys are set (see X2). |
 
 ## Changes we made in other people's folders
 
@@ -69,12 +82,298 @@ listed here with who asked, so the owner can review it.
 | Arindam (`backend/app/llm`) | `backend/app/llm/adapters/anthropic.py` | `BedrockClaudeAdapter` builds the SDK's bedrock-runtime client (`AsyncAnthropicBedrock`) instead of the Mantle one (`AsyncAnthropicBedrockMantle`); docstring explains why. 14 lines added, 6 removed. See D4. | Abhay, 2026-11-23 | Uncommitted. Arindam to review. |
 | Arindam's area (`backend/tests/llm`) | `backend/tests/llm/test_adapters.py` | The Mantle-client test became a runtime-client test, plus one test for the `AWS_DEFAULT_REGION` fallback. | Abhay, 2026-11-23 | Uncommitted. Arindam to review with the adapter. |
 | Abhay (`backend/config`), about Arindam's LLM setup | `backend/config/llm.yaml` | Comment only: "Mantle endpoint" became "bedrock-runtime, InvokeModel". No model or option changed. | Abhay, 2026-11-23 | Uncommitted. |
+| Amogh (`frontend/`) | `src/components/recommendation`, `src/components/copilot`, `src/components/communications`, `src/app/[pillar]/communications`, `src/lib`, `src/mocks` | Report options, what-if scenarios, run log and notes on the recommendation screen; the new Communications screen and menu item. | Abhay (feature 002, departure D7) | Uncommitted. Amogh to be told. |
 
 Nothing has been changed in `backend/app/prompts`, `backend/app/rag`, `backend/app/agents` or
 `contracts/`: contract changes are proposed as YAML in `docs/contract-proposal-d4.md` instead.
 Nothing has been changed in Amogh's `frontend/`; main's version of it was merged in as it is.
 
 ## Entries
+
+### 2026-12-03: Intake (feature 002, tasks phase 6)
+
+- **Simulated loan record:** intake reads investor and loan status from `loan_records`, which for the
+  demo is the seeded `synthetic` record (A7). A case without one shows no investor or rule set.
+- **Frontend mock (`USE_MOCKS`):** `src/mocks/intake.ts` (Angela's loan record and the recorded
+  dates, in Amogh's folder, at Abhay's request, departure D7). Not tried against a running backend.
+- Recorded dates are entered by a person; nothing computes from them until the compliance clock.
+
+### 2026-12-03: Agent report and case communications (feature 002, phases 4 and 5)
+
+- **Fake model in tests:** the agentic loss mitigation team and the communications drafter are
+  tested with fake models (`tests/db/test_lm_agentic.py`, `tests/db/test_drafts_api.py`). Neither
+  has been run on a real model.
+- **Frontend mocks (`USE_MOCKS`):** `src/mocks/copilot.ts` (report options, what-if scenarios, run
+  log) and `src/mocks/drafts.ts` (the three drafts). The draft mock holds fixed sample text and runs
+  none of the backend's checks. Neither screen has been tried against a running backend.
+- **Illustrative stand-ins for compliance wording:** the templates in `config/templates/lm`, the
+  phrase lists in `config/communications.yaml` and the option-claim phrases in
+  `config/lm_pipeline.yaml`. Real wording and disclosures have to come from compliance.
+
+### 2026-12-03: Search by meaning switched on as a demo setting
+
+- At Abhay's request `rag.yaml` (version 2026-12-03.1) now has `retrieval: hybrid` and
+  `min_similarity: "0.27"`.
+- **This is not the tuned setting.** The reworded questions are still unreviewed (T038), the sweep
+  (T043) has not run, and T044 stays open. Success criteria SC-002 and SC-003 are not shown to hold.
+- What 0.27 rests on: a few questions already seen, run through the local app with Titan. A relevant
+  passage scored 0.271 and an uncovered question 0.267.
+- To use it, a database needs migration 0034 and the process needs access to the embedding model.
+  Without either, search gives keyword results and records why.
+
+### 2026-12-03: Hybrid guideline search, built and switched off
+
+- Built tasks T001 to T037, T039 to T042 and T045 to T046 of
+  `specs/001-hybrid-guideline-search`: the `pgvector` package, migration 0034 (`rag_chunks`),
+  `Gateway.embed`, the new `rag.yaml` settings, rank fusion, `RagStore.retrieve()`, preparation of
+  the passages' vectors with fallback and retry, the records of how passages were found (assistant
+  audit event, classic Researcher output, guideline researcher tool trail) and the evaluation with
+  its comparison and sweep. `retrieval` stays `lexical`, so the running app searches by keywords.
+- **Stand-in:** the tests use a fake embedding provider whose similarities the test chooses
+  (`backend/tests/rag/fakes.py`). It never runs in the app. `MemoryVectorRepository`
+  (`app/rag/vectors.py`) holds vectors in memory for the tests and the evaluation; the app uses
+  Postgres.
+- Checked against the real model: only the live test that `Gateway.embed` returns 1024-value vectors
+  from Titan (`uv run pytest -m live -k titan`). **Search quality has not been measured with Titan
+  through this code**; the earlier figures are the design measurement (research R2).
+- **Drafted by Claude, awaiting a person:** the reworded questions
+  (`backend/app/rag/eval_reworded.yaml`, `reviewed_by` and `frozen_on` empty). Abhay or Amogh
+  reviews them (T038). Then the sweep (T043) and, only if it passes, `retrieval: hybrid` (T044).
+
+### 2026-11-30, B4 link step, D2 servicing record from SAP, D3 Row-Level Security
+
+- **B4 link step** (`services/sap_sync/mapper.py`; the same command now copies then links):
+  100 parties, 100 addresses, 100 loans, 100 loan parties and 400 snapshots from the copied rows.
+  Partners are keyed by SAP client and number, loans by the whole SAP key (`sarchiv` too), a loan's
+  partners are found through its contract number, and the loan's main borrower is its primary party.
+  It only adds: what exists is never overwritten, a rerun does nothing, nothing is written to
+  schema `sap`. **Choices (flagged for review):** snapshots hold only figures SAP stores itself
+  (commitment from `vdarl`; original, current and the monthly payment from the newest `vzzkoko`
+  version) and are rounded half up to the cent; one snapshot per figure per day and none when SAP's
+  value is unchanged; a contract number under two company codes stays two loans and its partner
+  rows (which carry no company code) are skipped rather than guessed. Tests:
+  `tests/db/test_sap_mapper.py`, and `tests/db/test_sap_write_isolation.py` (only `sap_sync` may
+  touch schema `sap`).
+- **D2 servicing record from SAP** (`services/sap_sync/loan_record.py`, `config/sap_loan_record.yaml`,
+  `python -m app.services.sap_sync.build_record CONTRACT [--case LM-0001]`): balance = disbursed less
+  principal repaid, payment = the newest condition's amount, arrears and months delinquent from
+  planned installments that are past due and unposted, next due date from the earliest unposted
+  installment or the condition's first date rolled monthly; each with its working, stored with the
+  record's provenance (`source = sap_replica`). **Found:** the replica holds only each loan's
+  disbursement (flow type ZDSB, 2026-11-01) and its conditions: no installments, payments, dunning
+  or escrow. So the record is built honestly from that, and the derivation REFUSES (rather than
+  reporting zero arrears) once an installment is due by the condition but SAP holds no installment
+  or payment records. Today (2026-11-30) nothing is due yet, so every loan builds with 0 arrears.
+  **Choices (flagged for review):** the flow type codes, escrow 0.00 and the investor text ("Not
+  held in the SAP replica") are config values labelled illustrative; a simulated record is never
+  replaced silently (the case must have it removed first); a case with another primary loan is
+  refused; a refresh bumps `record_version` and keeps the earlier values in the audit event. The
+  recommendation's evidence says which kind of record it read. Tests:
+  `tests/golden/test_sap_loan_record_golden.py` (the data model's sample loan: 299,728.80 after
+  installment 1), `tests/db/test_sap_loan_record.py`.
+- **D3 Row-Level Security** (migration 0032, `app/db/tenant.py`): one forced policy on the 22
+  tenant tables; the tenant comes from the login token's `tid` claim (`users.tenant_id`) and is set
+  at the start of every transaction, so it cannot leak through a pooled connection. With no tenant
+  set, or a row with no tenant, nothing is filtered, so nothing changes today. **Important
+  (flagged):** Postgres lets a superuser or BYPASSRLS role skip policies, and the dev database's
+  role is a superuser, so RLS is NOT in force there; the API logs this at startup. Connect the API
+  with an ordinary role for isolation to apply. Tests: `tests/db/test_row_level_security.py` switch
+  to an ordinary role inside the test's transaction. **Not done:** a way to assign tenants to users
+  or cases (no screen or endpoint; by hand in the database), and background jobs run unscoped.
+
+### 2026-11-30, SAP replica: connection through Supabase's REST API (start of B4)
+
+- Built `services/sap_sync/connection.py` and `check.py`, `SUPABASE_URL`, `PUBLISHABLE_KEY` and
+  `SUPABASE_SCHEMA` in `settings.py` and `.env.example`, and a startup line in `main.py`'s
+  lifespan. The API logs one console line saying whether the replica is connected; a failed check
+  never stops the API. `uv run python -m app.services.sap_sync.check` prints the full per-table
+  report and compares each table's column names with `data/sap/spec`. Tests:
+  `tests/services/test_sap_connection.py` (fake HTTP server, no network).
+- **Choice (flagged for review):** the replica is read through Supabase's REST API with the
+  publishable key (sent in the `apikey` header only; it is not a JWT), not through a Postgres
+  connection string, because the publishable key is what exists. The key is never logged or printed;
+  logs hold the host, table names and counts only.
+- **Found (after the project owner added a read policy for the anon role):** 30 of 30 SAP tables
+  are readable with the publishable key, 100 rows each (3,000 in all), in schema `public` (the only
+  schema the API exposes besides `graphql_public`), under the lower-case names the specs use.
+  Every column matches the specs (no extra, no other missing, no odd types, `VDBOBEPP` included)
+  except the SAP client column (`mandt`, `client` or `rclnt`), which 29 tables lack: the replica
+  was taken from one SAP client. The key columns are unique and non-null in all 30 tables without
+  it. **Choice to make (flagged for review):** the loader supplies the client itself, so
+  `sap.*.mandt` and `loan_source_links.sap_client` need a value; the PDF's samples use `100`, but
+  the replica does not say, so it is an assumption until the owner confirms the client.
+- **Copy step built and run** (`services/sap_sync/loader.py`, `load.py`;
+  `uv run python -m app.services.sap_sync.load [TABLE ...]`). All 30 tables, 3,000 rows, copied
+  into schema `sap` of the dev database (`alembic upgrade head` first; the dev database was at
+  0009). Each table is one transaction (a failure leaves it untouched) and one
+  `integration_events` row whose id carries a hash of the rows read, so a rerun with unchanged data
+  copies nothing (checked: 0 copied, 30 unchanged). Types: dates and times converted, amounts exact
+  `Decimal` (JSON parsed with `parse_float=Decimal`, not float), text and zero-padded codes kept as
+  text. The client column is filled with `SAP_CLIENT` (default `100`, confirmed by Abhay
+  2026-11-30; the replica does not hold it). The copy only adds and updates: a row deleted at the
+  source stays in `sap` until removed on purpose. Tests: `tests/db/test_sap_loader.py` (fake REST
+  server), `tests/db/test_sap_write_isolation.py` (only `sap_sync` may write schema `sap`).
+- **Joins checked on the copied data (counts):** every `vdarl.rdarnehm` and `vdgpo.partnr` is in
+  `but000` (100/100); `vdbepp`, `vdbeki`, `vdzv` and `vzzkoko` all reach `vdarl` through the contract
+  number (100/100); `but020` reaches `adrc` and `vdbepi` reaches `vdbeki` (100/100). **Resolved the
+  PDF's open question:** `vdgpo.sobjekt` equals `vdarl.ranl` (100/100), not `vdarl.sobjekt` (0/100),
+  so a loan's partners are found through the contract number. The replica holds 100 loans with 100
+  distinct main borrowers.
+
+### 2026-11-29, SAP replica and common mortgage layer: A1 (the `sap` schema)
+
+- Built: migration 0010 creates the empty `sap` Postgres schema. `app/db/base.py` gains `SapBase`
+  (metadata for schema `sap`); `app/db/migrations/env.py` now compares both metadata objects with
+  `include_schemas` and ignores any other schema. `tests/db/test_migration.py` has a `SAP_TABLES`
+  set next to `D1_TABLES`. The order of work: the SAP FS-CML tables, then the common
+  layer (parties, loans, links), then changes to existing tables, then reconciliation.
+- A2 (migration 0011): the seven business partner tables (`but000`, `but020`, `adrc`, `but100`,
+  `but0bk`, `bp001`, `bp1010`). The pipeline for every SAP group: a spec per table in
+  `data/sap/spec/*.spec` (read by `app/db/sap_spec.py`), `backend/scripts/gen_sap_tables.py` writes
+  the model (`app/db/models/sap_*.py`, built with `models/_sap.py`) and the migration, and
+  `tests/db/test_sap_tables.py` compares the database with the specs. `test_reset_demo` now reads
+  the head revision from Alembic instead of a hard-coded number.
+- A3 (migration 0012): `vdarl` (171 fields), `vdgpo` (22) and `vdzv` (26). `vdarl`'s key keeps all
+  four parts (`mandt`, `bukrs`, `sarchiv`, `ranl`), so a loan is never identified by `ranl` alone.
+  `sarchiv` is blank for live loans, so the loader must store an empty string, not NULL.
+  `vdgpo.sobjekt` is `varchar(13)` but `vdarl.sobjekt` is `varchar(10)`: the join between them is
+  kept loose (indexes, no foreign key), as the data model says to confirm how the key is built.
+- A4 (migration 0013): `vzzkoko` (81 fields), `vzzkopo` (112) and `vzzkopa` (20). The data model
+  lists the key fields of `vzzkopo` and `vzzkopa` but not their order, so the primary keys here
+  run from the header key down (`mandt, bukrs, sanlf, rkey1, [rkey2, rkey3,] dguel_kk, nlfd_ang`,
+  then the item parts): a header's items are one index range. **Choice (flagged for review):**
+  key order only; the key columns themselves are as the data model lists them.
+- A5 (migration 0014): `vdbobepp` (10 fields), `vdbepp` (182), `vdbeki` (49), `vdbepi` (157) and
+  `vdausz` (61). **Stand-in:** the data model only lists ten assumed fields for `vdbobepp` and
+  keys it by `rbo` alone; replace the spec when the replica's real structure is checked (spec,
+  regenerate, new migration if it is already merged). `vdbeki.ranl` and `vdbepp`'s document
+  references (`ruzbel`, `rzebel`) are indexed, not keyed: the exact link from planned records to
+  posted documents is one the data model asks to confirm.
+- A6 (migration 0015): `tzpa` (53 fields), `tzpab` (72), `tzc37` (21) and `tzb0a` (42). The data
+  model's README gives 43 for `tzb0a`, but its listing has 42 fields plus the `.INCLU-AP` marker
+  row; the spec follows the listing. The three flow types and the status numbers in the data
+  model's samples are placeholders, so no code may rely on them. Keys are the ones the catalog
+  names (`tzpa`: mandt, gsart; `tzpab`: mandt, bukrs, gsart; `tzc37` adds statu; `tzb0a`:
+  mandt, rantyp, sbewart).
+- A7 (migration 0016): `t001`, `ska1`, `skb1`, `t012`, `t012k`, `bkpf`, `bseg`, `acdoca`. The data
+  model lists only the key and loan-relevant fields of these standard tables (not a full
+  dictionary listing), so these eight carry just those fields; add columns to the spec if the
+  replica holds more that the copilot needs. **That completes the SAP schema: 30 tables** (the
+  data model's README says 29; its catalog lists 30).
+- B1 (migration 0017): `tenants`, `parties`, `party_identifiers`, `party_addresses`. **Choices not
+  in the comparison doc (flagged for review):** `tenants` exists so `tenant_id` has a table to
+  point at; `party_identifiers` has a `scope` column (the SAP client) in its unique key, because
+  an SAP partner number is only unique inside its client; foreign keys to parties are RESTRICT.
+  Migrations from here on name their enum CHECKs with `op.f(...)`: `env.py` now passes a list of
+  metadata to Alembic, which cannot read a naming convention from a list.
+- B2 (migration 0018): `loans`, `loan_parties`, `loan_source_links`, `loan_financial_snapshots`,
+  `case_loans`, `case_participants`. **Choices not in the comparison doc (flagged for review):**
+  `loans` itself (its ER diagram uses it but its table list omits it); `sarchiv` in the SAP key of
+  `loan_source_links`; `loan_financial_snapshots.amount` is `NUMERIC(14,2)` (the project's money
+  type), not the doc's `NUMERIC(20,6)`, and `financial_type` is a closed list so a bare "amount"
+  has no meaning; `case_participants.position` keeps the order of the old `borrower_names`.
+  `cases.borrower_names` and `loan_records` are untouched until later steps.
+- B3 (migration 0019): `document_source_links`, `integration_events`, `reconciliation_results`.
+  **Choices not in the comparison doc (flagged for review):** `reconciliation_results` also has
+  `calculation_id` (the calculation holding the working, rule 1), `evidence` (rule 2) and
+  `review_reason`, and refuses `resolved`/`rejected` without a reviewer, a time and a reason;
+  `integration_events.error` holds the failure message (no document text).
+- C1 (migration 0020 and `services/case_participants.py`): `parties` and `case_participants` now
+  follow `cases.borrower_names`. The migration backfills existing cases; `set_profile` keeps them
+  in step on every save. **Choice (flagged for review): expand only.** The JSONB column is still
+  what the API and the ~40 readers use, so nothing visible changes; dropping it is a later step
+  once the readers move. Parties are not merged across cases (a name is not proof of a person),
+  and a party SAP knows (it has an identifier) is never deleted when its name leaves a case.
+- C2 (migration 0021): `conditions` is now `review_conditions` (table, constraints and index;
+  model `Condition` is `ReviewCondition`). Database only: the API, the contract and the frontend
+  still say `conditions`. **Fix found on the way:** Alembic reads the naming convention from
+  `target_metadata`, and A1 had made that a plain list, so every older migration's enum CHECK
+  (0001 to 0009) would have lost its `ck_<table>_` name on a fresh database. `env.py` now passes
+  a list subclass that carries the convention, and `test_every_check_constraint_is_named_after_its_table`
+  fails without it.
+- C3 (migration 0022): `lender_view_calculations` holds `lender_views.calculation_ids` as rows
+  with real foreign keys; existing views are backfilled in array order. **Choice (flagged for
+  review): expand only.** Both writers (`recommendation_runs`, the seeded demo) fill the array and
+  the table through `services/lender_views.link_calculations`; readers still use the array, which
+  is dropped later. The doc's `guideline_questions` array is not built yet, so its junction comes
+  with that table.
+- C4 (migration 0023): `analysis_run_config_versions` links each run to the `config_versions`
+  rows it used (one per kind, real foreign keys, RESTRICT so a used version is never deleted).
+  **Choice (flagged for review): expand only, kept in step by a trigger** on `analysis_runs`
+  rather than editing the eight places that set `config_versions`; entries that match no
+  recorded file (the agents' settings have no hash) are not listed. The trigger and the JSONB go
+  together later, when the services write this table themselves.
+- C5 (migration 0024): `flags` gets `document_id`, `field_id` and `run_id` as real foreign keys
+  (CASCADE), backfilled where the row still exists; `entity_type` and `entity_id` stay. The
+  analysis checks (`asset_check`, `budget_check`, `credit_check`, `income_check`) use a derived
+  `entity_id` that is no row, so they fill `run_id` from their evidence. `flags.raise_flag` is the
+  one place flags are made. A CHECK keeps a filled column in agreement with `entity_type`.
+- C6 (migration 0025): `currency_code` (three capital letters, default `USD`) on `budget_lines`,
+  `income_components`, `lender_views`, `loan_records`, `loan_scenarios`, `obligations`,
+  `tradelines` and `transactions`; existing rows are USD. **Choice (flagged for review):** the
+  default is USD because the demo and every existing row are US dollars; a test finds money
+  columns in the real schema so a new one cannot miss its currency. Services do not set it yet.
+- C7 (no migration, `tests/db/test_status_columns.py`): the comparison doc asks for CHECKs on
+  free-text status and type columns. Almost every closed set already uses `enum_type`; what is
+  left as text is left on purpose (document types are administrator-managed configuration, as
+  `enums.DocumentType` says; `cases.status` and `flags.feature` are documented as free-form;
+  audit rows must never be refused over a label; bureaus, tradeline statuses and budget categories
+  come from documents or configuration; source-system names are per integration). **Choice
+  (flagged for review):** rather than invent CHECKs, a test requires every status, type, kind or
+  role column to have one or to be on an allow-list with its reason, so a new one cannot slip in.
+- C9 (migration 0026): 16 foreign key columns had no index (`calculations.case_id`,
+  `tradelines.document_id`, `findings.flag_id` ...), so cascades and "everything for this case"
+  scanned the child. They are indexed now. **Choice (flagged for review):** the 19 "who did it"
+  columns pointing at `users` (`created_by`, `updated_by`, `decided_by` ...) stay unindexed on
+  purpose (users are never deleted, nobody filters by them); the rule is "the first column of
+  every foreign key leads an index", enforced by `tests/db/test_foreign_key_indexes.py`.
+- C12 (migration 0027): `loan_records.common_loan_id` (nullable FK to `loans`, RESTRICT) and a
+  new source value `sap_replica`. The existing text column `loan_id` keeps its meaning (the
+  servicer's loan number), which is why the new column is not called `loan_id`. Existing rows
+  stay `synthetic` with no link. Nothing writes `sap_replica` yet (D2).
+- C13 (migration 0028): comments only. `transactions` (bank statement lines read from borrower
+  documents) says it is not SAP's loan transaction data (`sap.vdbepp`, `sap.vdbepi`), and
+  `review_conditions` says it is not SAP's contractual conditions (`sap.vzzko*`). The comparison
+  doc says to keep `transactions` named as it is, so nothing is renamed.
+- C11 (migration 0029): `documents.s3_key` is now unique. **Departure from the comparison doc
+  (flagged for review):** the doc suggests a uniqueness rule against duplicate documents, but the
+  Document Intelligence design accepts a repeated file and flags it ("Keep it anyway?", DI-W206),
+  and the model says so ("Not unique"). So `(case_id, sha256)` stays non-unique, and what is
+  unique is the storage identity, which every upload already gets fresh.
+- C10 (migration 0030): `cases.tenant_id` is a real foreign key to `tenants`, and 19 tables with a
+  `case_id` carry `tenant_id` too (nullable, indexed, RESTRICT, backfilled from the case), filled
+  on insert by a trigger so no service changed. `audit_events` is left out (append-only; its
+  tenant follows from its case); tables reached through a parent are scoped through it.
+  `test_constraints` no longer says a tenant is "a plain uuid with no foreign key": that was the
+  old design, changed at your request. **Not done:** Row-Level Security policies (D3) and moving
+  a case to another tenant (its rows would have to move with it).
+- C8 (migration 0031): optional provenance columns (`source_system`, `source_table`,
+  `source_record_key`, `verified_at`, `verified_by`, `confidence_score`, `record_version`) on
+  `fields`, `transactions`, `income_components`, `obligations`, `credit_scores`, `tradelines`,
+  `credit_inquiries` and `loan_records`, through `models/_provenance.ProvenanceMixin`. **Honest
+  note (flagged for review):** nothing fills them yet; they are the place the SAP sync and the
+  review screens will write. `verified_by` and `verified_at` come as a pair and mean a person
+  looked, not that anything was decided. `verified_by` joins the "who did it" columns exempt from
+  the foreign key index rule.
+- D1 (`services/reconciliation.py`, `tests/golden/test_reconciliation_golden.py`,
+  `tests/db/test_reconciliation_service.py`): compares an SAP figure with a copilot figure in
+  `Decimal`, stores `{value, working}` with both original values, the evidence (SAP record key,
+  document line ids) and the settings version used, and keeps history (changed values add a row,
+  the old one stays). A person's review records who, when and why. **Choices (flagged for
+  review):** the tolerance reuses the existing cross-document settings (`tolerance_absolute`
+  1.00 and `tolerance_relative` 0.5%, both illustrative) instead of adding a new threshold; figures
+  in different currencies or as of different dates are not compared and stay `pending` with the
+  reason; `calculation_id` is left for a caller that has an analysis run (the working is stored in
+  `difference_details` either way). **Not built:** an API route or screen for it (the contract is
+  Arindam's; propose one in `docs/contract-proposal-d4.md` when the screen is wanted).
+- **Choice not in the data model (flagged for review):** CURR and DEC columns are an unconstrained
+  `numeric`, because the data model gives lengths but not decimals. Tighten to `NUMERIC(p,s)`
+  once the replica's real column definitions are checked (plan risk 1).
+- **Decision (from Abhay, 2026-11-29):** the whole program goes in one branch and one PR
+  (`feat/abhay/sap-schema-mapping`), as a series of small commits that each pass CI. This departs
+  from CLAUDE.md's "a DB migration goes in its own small PR, merged first". Status: Decision.
+- **Needs from others:** migration number 0010 is taken here. `docs/handover-abhay.md` expected
+  Arindam's guideline tables to be 0010; whichever lands second renumbers.
 
 ### 2026-11-24, D6 C6 to C8: review, guidelines, hardship reading and budget
 
@@ -231,3 +530,156 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   `gh` command is not installed here, so none were opened).
 - Changes made in other people's folders on D7: none.
 
+### 2026-12-01: Underwriting copilot starts empty
+
+- `reset_demo` no longer seeds Daniel's hand-written underwriting report, so the Underwriting copilot
+  screen shows "No underwriting report yet" until the agents run. The sample file and
+  `seed_underwriting_report` stay as a test fixture. Angela's seeded recommendation is unchanged.
+  Not done: a database seeded before this change still holds the old sample row (a `make reset-demo`
+  clears it).
+
+### 2026-12-03: loss mitigation pipeline, ground work (feature 002)
+
+- **Seed:** a second loss mitigation user, `lm_reviewer` ("Demo Loss Mitigation Reviewer", role
+  `loss_mitigation`; renamed 2026-12-06), so a second review can be recorded by a different person. A demo stand-in: real
+  user management is not built.
+- **Synthetic data:** Angela Whitfield gains a pay stub for 1 to 15 September 2026, so her September
+  stubs cover 30 days and her checklist leaves one missing item, the August bank statement
+  (Feature Design 9.8). The scenario version is `2026-12-03.1`; her case now has nine documents. A
+  database or rendered folder made before this needs `make data` and `make reset-demo`.
+
+### 2026-12-03: compliance clock (feature 002, tasks T080 to T093)
+
+- **Illustrative settings:** `backend/config/timing_rules.yaml` holds three timing rules read from the
+  loaded Regulation X paraphrase, a 3 day "due soon" lead time (chosen for the demo) and our own
+  choice that the acknowledgment item holds the release of the borrower status update. Holiday dates
+  were copied from the opm.gov federal holiday list on 2026-12-03 (2026 and 2027). Real rules and
+  holds need compliance.
+- **Mock:** `frontend/src/mocks/clock.ts` stands in for the three compliance clock endpoints in demo
+  mode. It computes nothing: it holds worked dates for the demo's own sample values only.
+- **Not tried:** the clock screens have not been tried against a running backend.
+
+### 2026-12-03: loss mitigation pipeline, stages and screens (feature 002, tasks T013 to T035)
+
+- **Mock:** `frontend/src/mocks/pipeline.ts` (with the pipeline parts of `mocks/store.ts`) stands in
+  for the three `lm-pipeline` endpoints in demo mode. It walks the same stages, pause and resume, and
+  marks research and report out of date after an override, but runs nothing and works nothing out. Its
+  event log holds only the start request and stage outcomes. Set `NEXT_PUBLIC_USE_MOCKS=false` to use
+  the real endpoints.
+- **Behaviour changes:** the loss mitigation rules now need a loan record naming an investor with a
+  configured rule set (409 `no_loan_record` or `no_rule_set`); a person's checklist override carries
+  to a new checklist run while the computed status is unchanged; an out-of-date recommendation report
+  cannot be signed off (409 `out_of_date`).
+- **Not tried:** the pipeline has run with fake reader, labeller and model only, and the Pipeline
+  screen has not been tried against a running backend.
+
+
+### 2026-12-03: second review (feature 002, tasks T094 to T102)
+
+- Migration 0039 adds `stage`, `outcome`, `basis_fingerprint` and `second_reasons` to `sign_offs`.
+  Loss mitigation sign-offs recorded before it name no waterfall, so they show as earlier.
+- The triggers are in `config/lm_pipeline.yaml` (`second_review`, illustrative).
+- Stand-ins: the second reviewer is the seeded demo user `lm_reviewer`. The frontend mock has one
+  signed-in person, so it shows "waiting for a second reviewer" and refuses both the second review
+  and the return; those steps need the real backend.
+- Locked while a second review is outstanding (first reviewer only): the actions listed in
+  `specs/002-lm-agent-pipeline/contracts/http-api.md` "Phase 6". The underwriting analyses are not
+  locked: no loss mitigation result, report or draft reads them.
+
+### 2026-12-03: loss mitigation pipeline, what the demo stands in for (feature 002, close)
+
+- **Second reviewer:** the seeded demo user `lm_reviewer`; real user management is not built.
+- **Loan record:** Angela's loan facts and investor are a simulated servicing record, seeded from the
+  synthetic scenario.
+- **Timing rules and holds:** `config/timing_rules.yaml` is illustrative (three rules from the loaded
+  Regulation X paraphrase; the hold and the lead time are our own choices).
+- **Templates:** the three drafts in `config/templates/lm/` and the phrase lists in
+  `config/communications.yaml` are sample wording; real ones come from compliance.
+- **SAP limits (research R21):** a loan record built from the SAP replica holds no investor, so no rule
+  set is selected and the pipeline stops there. Mapping it properly is separate work.
+
+### 2026-12-04: the reset seeds no sample results
+
+- **Removed from the app:** the seeded hardship profile (A2) and the seeded recommendation (A6). The
+  reset now leaves the users, cases, profiles and loan record (and the uploaded documents); every
+  profile, budget, waterfall and report comes from a run. The hand-written samples moved to
+  `backend/tests/samples/`, where only tests store them.
+- **Still a stand-in:** Angela's simulated loan record, seeded as before.
+- **For Amogh:** a comment in `frontend/src/lib/copilot-real-sample.ts` still gives the old path of
+  the sample files.
+
+### 2026-12-06: the role `lm_specialist` is now `loss_mitigation`
+
+- **Roles:** `underwriter` and `loss_mitigation` work cases; `admin` stays read only. The seeded
+  usernames are unchanged (`underwriter`, `lm_specialist`, `lm_reviewer`, `admin`) because the seeded
+  user IDs come from them; only the role value changed. Migration `0040` rewrites `users.role` and
+  `sign_offs.role` and their CHECK constraints. `audit_events.role` is append-only, so old rows keep
+  `lm_specialist`; the frontend labels both. Tokens issued before this are refused (401): sign in again.
+- **Settings:** `APP_ENV=production` refuses to start with a `JWT_SECRET` under 32 characters or
+  `change-me`, or the default `DEMO_PASSWORD`. The default `dev` keeps the demo values working.
+- **Still a stand-in:** the seeded demo users and the HS256 token stand in for Cognito (same claims).
+  No refresh token, logout revocation or user management.
+- **For Amogh:** `frontend/src` was edited for the rename (`lib/session.ts`, mocks, tests); the
+  demo-user buttons now carry a plain `string` username, not a `Role`.
+
+### 2026-12-06: LangSmith tracing
+
+- **What:** `app/llm/tracing.py`. Each gateway call (`run`, `step`) is one named step (`llm.<task>`)
+  with its prompt id, result and token counts; the Anthropic and Bedrock client is wrapped so each
+  provider call is a child run (`llm.provider_call`); the LangChain adapters and both LangGraph
+  graphs trace themselves, with the case ID as a tag (not as config metadata: the checkpoint saver stores that, which broke re-runs). Started from the API and the
+  worker (`configure_tracing`). Off unless `LANGSMITH_TRACING=true`; tests force it off
+  (`tests/conftest.py`), so no test sends a trace.
+- **Where traces go:** by agent, not by project: `LANGSMITH_AGENT_ID=mortgage`,
+  `LANGSMITH_AGENT_ENVIRONMENT=local` (the `mortgage-local` environment), endpoint
+  `https://api.smith.langchain.com`. A stray `LANGSMITH_PROJECT`, `LANGCHAIN_PROJECT` or
+  `LANGCHAIN_SESSION` is removed at start-up when an agent ID is set. The key lives only in the
+  git-ignored `.env`; `.env.example` holds placeholders.
+- **Decision, 2026-12-06:** traces carry full prompts and answers, so borrower document text (synthetic
+  in the demo) leaves the machine for LangSmith. This is a deliberate exception to "logs hold IDs, task
+  names and token counts, never document text" (CLAUDE.md), which still governs our own logs. For any
+  real borrower data set `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true`, or leave
+  tracing off.
+- **Not done:** `thread_id` grouping (the pipeline is not a chat), the LangSmith CLI (its installer pipes
+  a remote script into `sh`), sampling.
+- **Skills:** `langchain-skills` (the replacement for the deprecated `langsmith-skills`) is installed
+  as a Claude Code plugin at user scope; its `langchain-agent-tracing` skill was the guide.
+
+### 2026-12-07: personal loan review gaps (age limits, notes before Proceed, corrections, withdrawal)
+
+- **Changed:** document age limits and ID expiry (BB-23 to BB-26), name and salary-in-account comparisons, other income
+  only with recorded proof, notes on mismatches and "for review" results, conditions marked met, debts a consolidation
+  loan pays off, staff corrections of answers, expiry of revised terms (BB-22), borrower withdrawal, one unfinished
+  application of each kind. New table `file_notes` and column `application_versions.reason` (migration `0043`).
+- **Still stand-ins:** the credit report is the synthetic bureau; employer, screening, existing borrowing and other
+  income are checked outside the system and recorded as a typed note (no document attached); the age limits and 14 days
+  are illustrative figures we chose.
+- **Demo data:** `data/synthetic/barbados.py` now dates the demo documents relative to the day they are generated, so
+  they stay within the age limits. Documents already uploaded to a database keep their old dates and will age out for
+  applications submitted later.
+- **For Amogh:** `frontend/` is edited for the new actions.
+
+### 2026-12-08: policy lab (credit policy testing)
+
+- **Changed:** new tables (migration `0045`), `app/services/policy_lab`, `app/agents/policy_lab`,
+  `/lending/policy-lab` API, the Policy lab screens. See [policy-lab.md](policy-lab.md).
+- **Stand-in, history:** past applications, decisions and repayment results are generated
+  (`app/services/policy_lab/synthetic.py`, fixed seed). Replace by importing an anonymised CSV in the template's shape.
+  The generator sits in `backend/` because the API container cannot see `data/synthetic`.
+- **Stand-in, access:** the lab uses the underwriting review permission. Separate policy permissions are not added.
+- **Checked with the real model:** reader, advisor, report and copilot, once each on synthetic data.
+- **Not done:** copilot chats are not saved; no browser click-through.
+- **For Amogh:** `frontend/` gained the Policy lab screens and a regenerated `api-types.ts`.
+
+### 2026-12-09: policy lab review gaps
+
+- **Built:** blocking and warning guards, booked terms judged as booked, earlier and later period, lab limits on
+  experiments, scored AI evaluation, no tracing of imported rows, `policy.view`/`edit`/`review` for admin.
+- **Stand-ins:** synthetic applications now 8,000, with loans booked at 60% of the request (invented). Lab limits in
+  `policy_lab.yaml` are illustrative, not bank values. The permission stand-in of 8 Dec is gone.
+- **Fixed after the evaluation:** the reader left numbers empty (now `policy-reader@2`); the copilot's word check
+  removed sentences citing rule IDs; the copilot did not look up today's exception share, and called a list the
+  person could not see "shown above"; the advisor was not told which period each result came from.
+- **Model:** the policy reader now runs on Claude Sonnet 4.6 (steadier than Haiku 4.5 over five runs each).
+- **Not done:** no browser click-through of the new review rules; the evaluation sheet has no ratings by a person.
+- **For Amogh:** `frontend/` policy lab screens and `api-types.ts` changed.

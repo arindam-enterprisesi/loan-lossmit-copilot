@@ -2,6 +2,8 @@
 // It mirrors the contract rules the screens depend on (409 on a stale version, 422 on a missing
 // reason, corrections keep original_value) so the UI is built against real behaviour. A page reload
 // resets it. It is replaced by the real API, never extended with business logic.
+import { holdingItems } from "@/lib/clock";
+import type { ComplianceClock, HoldOverrideRequest } from "@/lib/clock-types";
 import { ApiError } from "@/lib/api-error";
 import type { ChecklistResult } from "@/lib/completeness";
 import { DOCUMENT_TYPES, TYPE_REASON_MAX } from "@/lib/documents";
@@ -49,6 +51,10 @@ import type {
   UnderwritingReport,
 } from "@/lib/copilot-types";
 import type { AuditPage, AuditQuery } from "@/lib/audit-types";
+import type { Pipeline, PipelineEvent, PipelineEventPage } from "@/lib/pipeline-types";
+import type { Draft, DraftAccepted, DraftList, DraftRelease, DraftType } from "@/lib/drafts-types";
+import { BLOCKER_TEXT, DRAFT_ORDER, NOT_SENT } from "@/lib/drafts";
+import { copyText, draftView, nextVersion, type MockDraft } from "./drafts";
 import { MOCK_ACTOR, queryAudit, seedAudit, type MockAuditEvent } from "./audit";
 import { applyOverride, buildCompleteness } from "./completeness";
 import {
@@ -56,25 +62,31 @@ import {
   addCondition,
   decideCondition,
   overrideCondition,
-  recommendationAt,
+  recommendationAt, returnReview,
   rerunAgent,
   signOff,
   startRun,
   underwritingAt,
   type CopilotKind,
   type CopilotRun,
+  RULE_SET,
+  writtenAgain,
 } from "./copilot";
 import { buildGuidelineAnswer, getMockPassage, mockSources, type AskInput } from "./guidelines";
-import { DANIEL_CASE_ID, mockCases, mockDocuments } from "./data";
+import { ANGELA_CASE_ID, DANIEL_CASE_ID, mockCases, mockDocuments } from "./data";
+import type { CaseEvent, CaseEventRequest, Intake } from "@/lib/intake-types";
+import { buildClock, timingAction, type MockTimingAction } from "./clock";
+import { addEvent, buildIntake } from "./intake";
 import { applyBudgetAdjustment, applyConfirmation, buildAngelaHardship, hasHardshipSeed } from "./hardship";
 import { MOCK_PAGE_IMAGES, PAYSTUB_DOC_ID, seedExtractions } from "./extraction";
 import { applyIncomeDecision, buildDanielIncome, hasIncomeSeed } from "./income";
+import { AFTER_THE_PAUSE, BEFORE_THE_PAUSE, buildPipeline, finishedEvents, pageEvents, pipelineEvent, type MockPipelineRun } from "./pipeline";
 
 /** Job timing: waits in the queue, then runs. Exported so tests can step through it. */
 export const JOB_QUEUE_MS = 600;
 export const JOB_RUN_MS = 3000;
 
-type JobKind = "document_processing" | "income_analysis" | "hardship_assessment" | "asset_analysis";
+type JobKind = "document_processing" | "income_analysis" | "hardship_assessment" | "asset_analysis" | "lm_pipeline" | "lm_draft";
 
 interface MockJob {
   id: string;
@@ -86,6 +98,8 @@ interface MockJob {
   caseId?: string;
   /** What an asset run read when it started: the loan scenario and the candidate income. */
   assetRun?: AssetRun;
+  /** The steps this job names while it runs, when its kind alone does not say. */
+  stages?: readonly string[];
   finalized: boolean;
 }
 
@@ -120,6 +134,15 @@ interface StoreState {
   copilot: Map<string, CopilotRun>;
   /** Which of those have been run before: only the first run of a case has the demo's failed Critic. */
   copilotRan: Set<string>;
+  /** The newest pipeline run per case, and what its log holds (oldest first). */
+  pipelines: Map<string, MockPipelineRun>;
+  /** The case communications, one per case and type, keyed by draft ID. */
+  drafts: Map<string, MockDraft & { caseId: string; change?: string }>;
+  pipelineLogs: Map<string, PipelineEvent[]>;
+  /** The dates recorded on each case, earlier values included. */
+  caseEvents: Map<string, CaseEvent[]>;
+  /** What a person did about timing items, by case. */
+  timingActions: Map<string, MockTimingAction[]>;
   /** Every event in the audit trail, oldest first. Only ever added to. */
   audit: MockAuditEvent[];
   counter: number;
@@ -145,6 +168,11 @@ function createState(): StoreState {
     guidelineFeedback: new Map(),
     copilot: new Map(),
     copilotRan: new Set(),
+    pipelines: new Map(),
+    drafts: new Map(),
+    pipelineLogs: new Map(),
+    caseEvents: new Map(),
+    timingActions: new Map(),
     audit: seedAudit(),
     counter: 0,
   };
@@ -183,7 +211,7 @@ function logAudit(caseId: string, action: string, entityType: string, note: Audi
     case_id: caseId,
     at: iso(now),
     actor_name: MOCK_ACTOR,
-    role: pillar === "loss_mitigation" ? "lm_specialist" : "underwriter",
+    role: pillar === "loss_mitigation" ? "loss_mitigation" : "underwriter",
     action,
     entity_type: entityType,
     entity_id: note.entityId ?? null,
@@ -280,7 +308,244 @@ function refreshDocument(doc: DocumentSummary, extraction: Extraction): void {
 }
 
 /** What the worker does when a job finishes: settle each document in the job, or store the income run. */
+// ---- The loss mitigation pipeline ------------------------------------------------------------------
+
+function logPipeline(caseId: string, ...events: PipelineEvent[]): void {
+  state.pipelineLogs.set(caseId, [...(state.pipelineLogs.get(caseId) ?? []), ...events]);
+}
+
+const allConfirmed = (caseId: string): boolean => state.hardship.get(caseId)?.profile.every((item) => item.review !== null) ?? false;
+
+/** What a pipeline job leaves behind when it ends: the letter reading, or the report. */
+function finishPipeline(job: MockJob, caseId: string): void {
+  const run = state.pipelines.get(caseId);
+  if (!run || run.jobId !== job.id) return;
+  const at = job.createdAtMs + JOB_QUEUE_MS + JOB_RUN_MS;
+  if (run.half === "to_pause") {
+    if (!run.noLetter && !state.hardship.has(caseId)) state.hardship.set(caseId, buildAngelaHardship(iso(at)));
+  } else {
+    const key = copilotKey("lm", caseId);
+    const earlier = state.copilot.get(key);
+    if (earlier) writtenAgain(earlier);
+    else {
+      // The report is there as soon as the job ends, so its run is dated well before it.
+      state.copilot.set(key, startRun("lm", caseId, at - 60_000, false));
+      state.copilotRan.add(key);
+    }
+  }
+  logPipeline(caseId, ...finishedEvents(run, at));
+}
+
+function requireLmCase(caseId: string): void {
+  if (mockCases.find((c) => c.id === caseId)?.pillar !== "loss_mitigation") throw new ApiError(404, "Case not found");
+}
+
+/** POST .../lm-pipeline: starts or continues. While one is queued or running it answers with that job. */
+export function startPipelineMock(caseId: string, now: number = Date.now()): Job {
+  requireLmCase(caseId);
+  const existing = state.pipelines.get(caseId);
+  if (existing) {
+    const current = getJobMock(existing.jobId, now);
+    if (current.status === "queued" || current.status === "running") return current;
+  }
+  const noLetter = !hasHardshipSeed(caseId);
+  const half = !noLetter && allConfirmed(caseId) ? "to_report" : "to_pause";
+  const job = createJob([], now, "lm_pipeline", caseId, undefined, half === "to_pause" ? BEFORE_THE_PAUSE : AFTER_THE_PAUSE);
+  state.pipelines.set(caseId, { runId: existing?.runId ?? newId("e"), jobId: job.id, half, noLetter });
+  logPipeline(caseId, pipelineEvent("lm.pipeline_requested", "loss_mitigation", "lm.pipeline_requested", now));
+  return job;
+}
+
+/** GET .../intake: only Angela has a loan record in the demo data. */
+export function getIntakeMock(caseId: string): Intake {
+  requireLmCase(caseId);
+  return buildIntake(caseId === ANGELA_CASE_ID, RULE_SET, state.caseEvents.get(caseId) ?? []);
+}
+
+/** POST .../events: records or corrects a date, and writes it to both logs. */
+export function recordCaseEventMock(caseId: string, request: CaseEventRequest, now: number = Date.now()): Intake {
+  requireLmCase(caseId);
+  const id = newId("f");
+  state.caseEvents.set(caseId, addEvent(state.caseEvents.get(caseId) ?? [], request, id, iso(now)));
+  const action = request.corrects ? "lm.event_corrected" : "lm.event_recorded";
+  logAudit(caseId, action, "case_event", { entityId: id, after: { kind: request.kind }, reason: request.reason ?? null }, now);
+  logPipeline(caseId, pipelineEvent(action, "loss_mitigation", `${action}: kind ${request.kind}`, now));
+  return getIntakeMock(caseId);
+}
+
+/** GET .../compliance-clock: the sample items for the dates recorded on the case. */
+export function getComplianceClockMock(caseId: string, now: number = Date.now()): ComplianceClock {
+  requireLmCase(caseId);
+  return buildClock(caseId === ANGELA_CASE_ID, state.caseEvents.get(caseId) ?? [], state.timingActions.get(caseId) ?? [], iso(now).slice(0, 10));
+}
+
+function recordTiming(caseId: string, itemId: string, reason: string, now: number, override?: HoldOverrideRequest): ComplianceClock {
+  const added = timingAction(getComplianceClockMock(caseId, now), itemId, reason, iso(now), override);
+  state.timingActions.set(caseId, [...(state.timingActions.get(caseId) ?? []), added]);
+  const action = override ? "lm.timing_hold_overridden" : "lm.timing_dealt_with";
+  logAudit(caseId, action, "timing_item", { entityId: itemId, reason }, now);
+  logPipeline(caseId, pipelineEvent(action, "loss_mitigation", action, now));
+  return getComplianceClockMock(caseId, now);
+}
+
+export const markTimingDealtWithMock = (caseId: string, itemId: string, reason: string, now: number = Date.now()): ComplianceClock =>
+  recordTiming(caseId, itemId, reason, now);
+
+export const overrideTimingHoldMock = (caseId: string, itemId: string, request: HoldOverrideRequest, now: number = Date.now()): ComplianceClock =>
+  recordTiming(caseId, itemId, request.reason, now, request);
+
+/** GET .../lm-pipeline: where the case stands. */
+export function getPipelineMock(caseId: string, now: number = Date.now()): Pipeline {
+  requireLmCase(caseId);
+  const run = state.pipelines.get(caseId) ?? null;
+  const job = run ? getJobMock(run.jobId, now) : null;
+  const report = state.copilot.get(copilotKey("lm", caseId));
+  return buildPipeline({
+    run,
+    job,
+    confirmed: allConfirmed(caseId),
+    outOfDate: Boolean(report?.outOfDate),
+    signedOff: report?.reportStatus === "signed_off" && !report.outOfDate,
+    ruleSet: RULE_SET,
+  });
+}
+
+/** GET .../lm-pipeline/events: newest first. */
+export function listPipelineEventsMock(caseId: string, cursor: string | null = null, limit = 50, now: number = Date.now()): PipelineEventPage {
+  requireLmCase(caseId);
+  const run = state.pipelines.get(caseId);
+  if (run) getJobMock(run.jobId, now); // a job that has ended adds its events
+  return pageEvents(state.pipelineLogs.get(caseId) ?? [], cursor, limit);
+}
+
+// ---- Case communications ----------------------------------------------------------------------------
+
+const missingIsAvailable = (caseId: string): boolean => (state.completeness.get(caseId)?.outstanding.length ?? 0) > 0 || state.pipelines.has(caseId);
+
+/** Why a type cannot be drafted yet, or null if it can. */
+function draftUnavailable(caseId: string, type: DraftType): string | null {
+  if (type === "missing_document_request") return missingIsAvailable(caseId) ? null : "Completeness has not run for this case.";
+  return state.copilot.has(copilotKey("lm", caseId)) ? null : "The case has no report yet.";
+}
+
+function finishDraft(job: MockJob): void {
+  const draft = [...state.drafts.values()].find((d) => d.jobId === job.id);
+  if (!draft) return;
+  const at = iso(job.createdAtMs + JOB_QUEUE_MS + JOB_RUN_MS);
+  // Drafting one section again keeps the others; the mock gives it the sample text back.
+  draft.versions.push(nextVersion(draft, draft.change ? "regenerated" : draft.versions.length ? "regenerated" : "generated", at));
+}
+
+function requireDraft(caseId: string, draftId: string) {
+  requireLmCase(caseId);
+  const draft = state.drafts.get(draftId);
+  if (!draft || draft.caseId !== caseId) throw new ApiError(404, "Draft not found");
+  return draft;
+}
+
+function mockDraftView(draft: MockDraft & { caseId: string }, now: number): Draft {
+  const job = getJobMock(draft.jobId, now);
+  const outOfDate = draft.type !== "missing_document_request" && Boolean(state.copilot.get(copilotKey("lm", draft.caseId))?.outOfDate);
+  const held = holdingItems(getComplianceClockMock(draft.caseId, now), "release", draft.type).length > 0;
+  return draftView(draft, job, outOfDate, held);
+}
+
+export function createDraftMock(caseId: string, type: DraftType, now: number = Date.now()): DraftAccepted {
+  requireLmCase(caseId);
+  const reason = draftUnavailable(caseId, type);
+  if (reason) throw new ApiError(409, reason);
+  let draft = [...state.drafts.values()].find((d) => d.caseId === caseId && d.type === type);
+  if (draft) {
+    const current = getJobMock(draft.jobId, now);
+    if (current.status === "queued" || current.status === "running") return { job: current, draft_id: draft.id };
+  }
+  const job = createJob([], now, "lm_draft", caseId);
+  if (draft) Object.assign(draft, { jobId: job.id, change: undefined });
+  else {
+    draft = { id: newId("d"), caseId, type, jobId: job.id, versions: [], actions: [] };
+    state.drafts.set(draft.id, draft);
+  }
+  logAudit(caseId, "lm.draft_requested", "draft", { entityId: draft.id }, now);
+  return { job, draft_id: draft.id };
+}
+
+export function listDraftsMock(caseId: string, now: number = Date.now()): DraftList {
+  requireLmCase(caseId);
+  const held = [...state.drafts.values()].filter((d) => d.caseId === caseId);
+  return {
+    types: DRAFT_ORDER.map((type) => {
+      const reason = draftUnavailable(caseId, type);
+      return { type, available: reason === null, reason, draft_id: held.find((d) => d.type === type)?.id ?? null };
+    }),
+    drafts: held.map((d) => {
+      const { id, type, state: s, writing, out_of_date, version } = mockDraftView(d, now);
+      return { id, type, state: s, writing, out_of_date, version };
+    }),
+    notice: NOT_SENT,
+  };
+}
+
+export function getDraftMock(caseId: string, draftId: string, now: number = Date.now()): Draft {
+  return mockDraftView(requireDraft(caseId, draftId), now);
+}
+
+function draftAt(caseId: string, draftId: string, version: number, now: number) {
+  const draft = requireDraft(caseId, draftId);
+  getJobMock(draft.jobId, now); // a job that has ended adds its version
+  if (draft.versions.at(-1)?.version !== version) throw new ApiError(409, "The draft has changed since you opened it. Reload it.");
+  return draft;
+}
+
+function freeSection(draft: MockDraft, sectionId: string): void {
+  const found = draft.versions.at(-1)?.sections.find((s) => s.id === sectionId);
+  if (!found) throw new ApiError(404, "The draft has no such section");
+  if (!found.editable) throw new ApiError(422, "Only the sections written for the draft can change.");
+}
+
+export function editDraftSectionMock(caseId: string, draftId: string, sectionId: string, text: string, version: number, now: number = Date.now()): Draft {
+  const draft = draftAt(caseId, draftId, version, now);
+  freeSection(draft, sectionId);
+  draft.versions.push(nextVersion(draft, "edited", iso(now), { id: sectionId, text: text.trim() }));
+  logAudit(caseId, "lm.draft_edited", "draft", { entityId: draftId }, now);
+  return mockDraftView(draft, now);
+}
+
+export function regenerateDraftSectionMock(caseId: string, draftId: string, sectionId: string, now: number = Date.now()): Job {
+  const draft = requireDraft(caseId, draftId);
+  getJobMock(draft.jobId, now);
+  freeSection(draft, sectionId);
+  const job = createJob([], now, "lm_draft", caseId);
+  Object.assign(draft, { jobId: job.id, change: sectionId });
+  return job;
+}
+
+export function reviewDraftMock(caseId: string, draftId: string, version: number, now: number = Date.now()): Draft {
+  const draft = draftAt(caseId, draftId, version, now);
+  draft.actions.push({ kind: "reviewed", version, at: iso(now) });
+  logAudit(caseId, "lm.draft_reviewed", "draft", { entityId: draftId }, now);
+  return mockDraftView(draft, now);
+}
+
+export function releaseDraftMock(caseId: string, draftId: string, version: number, now: number = Date.now()): DraftRelease {
+  const draft = draftAt(caseId, draftId, version, now);
+  const [blocker] = mockDraftView(draft, now).release_blockers;
+  if (blocker) throw new ApiError(409, BLOCKER_TEXT[blocker]);
+  draft.actions.push({ kind: "released", version, at: iso(now) });
+  logAudit(caseId, "lm.draft_released", "draft", { entityId: draftId }, now);
+  return { copy_text: copyText(draft.type, draft.versions.at(-1)?.sections ?? []), notice: NOT_SENT, draft: mockDraftView(draft, now) };
+}
+
 function finalizeJob(job: MockJob): void {
+  if (job.kind === "lm_draft") {
+    finishDraft(job);
+    job.finalized = true;
+    return;
+  }
+  if (job.kind === "lm_pipeline" && job.caseId) {
+    finishPipeline(job, job.caseId);
+    job.finalized = true;
+    return;
+  }
   if (job.kind === "income_analysis" && job.caseId) {
     state.incomes.set(job.caseId, buildDanielIncome(iso(job.createdAtMs + JOB_QUEUE_MS + JOB_RUN_MS)));
     job.finalized = true;
@@ -322,8 +587,9 @@ function createJob(
   kind: JobKind = "document_processing",
   caseId?: string,
   assetRun?: AssetRun,
+  stages?: readonly string[],
 ): Job {
-  const job: MockJob = { id: newId("b"), kind, createdAtMs: now, documentIds, caseId, assetRun, finalized: false };
+  const job: MockJob = { id: newId("b"), kind, createdAtMs: now, documentIds, caseId, assetRun, stages, finalized: false };
   state.jobs.set(job.id, job);
   return jobView(job, now);
 }
@@ -333,6 +599,8 @@ const STAGES: Record<JobKind, readonly string[]> = {
   income_analysis: ["gather", "calculate", "explain", "checks"],
   hardship_assessment: ["read", "compare", "budget", "checks"],
   asset_analysis: ["read", "label", "compute", "checks"],
+  lm_pipeline: BEFORE_THE_PAUSE,
+  lm_draft: ["drafting"],
 };
 
 function jobView(job: MockJob, now: number): Job {
@@ -346,7 +614,7 @@ function jobView(job: MockJob, now: number): Job {
   } else if (elapsed >= JOB_QUEUE_MS) {
     status = "running";
     progress = Math.round(((elapsed - JOB_QUEUE_MS) / JOB_RUN_MS) * 100) / 100;
-    const stages = STAGES[job.kind];
+    const stages = job.stages ?? STAGES[job.kind];
     stage = stages[Math.min(stages.length - 1, Math.floor(progress * stages.length))];
   }
   return {
@@ -668,6 +936,11 @@ export function confirmProfileItemMock(
     { after: { [confirmation.key]: confirmation.action === "correct" ? `corrected to ${confirmation.value ?? ""}` : "confirmed" }, reason: confirmation.reason },
     now,
   );
+  // As the backend does: the last confirmation carries a paused pipeline pass on.
+  const paused = state.pipelines.get(caseId);
+  if (paused?.half === "to_pause" && !paused.noLetter && allConfirmed(caseId) && getJobMock(paused.jobId, now).status === "succeeded") {
+    return { ...structuredClone(updated), resumed_job: startPipelineMock(caseId, now) };
+  }
   return structuredClone(updated);
 }
 
@@ -788,6 +1061,12 @@ export function addConditionMock(caseId: string, req: ConditionAddRequest, now: 
 }
 
 /** PUT .../latest/conditions/{id}/override: the statuses are recomputed. Returns the recommendation as it stands. */
+export function returnReviewMock(caseId: string, reason: string, now: number = Date.now()): LmRecommendation {
+  const run = copilotRun("lm", caseId);
+  returnReview(run, reason, now);
+  return recommendationAt(run, now);
+}
+
 export function overrideConditionMock(caseId: string, id: string, req: OverrideRequest, now: number = Date.now()): LmRecommendation {
   const run = copilotRun("lm", caseId);
   overrideCondition(run, id, req, now);

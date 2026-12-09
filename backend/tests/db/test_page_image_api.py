@@ -155,7 +155,7 @@ async def test_a_case_the_role_cannot_see_is_a_404_with_no_hint(
     document = await make_document(session, s3_storage, ANGELA, ["red"])
 
     hidden = await get(docs_client, ANGELA, document, 1, Role.UNDERWRITER)
-    visible = await get(docs_client, ANGELA, document, 1, Role.LM_SPECIALIST)
+    visible = await get(docs_client, ANGELA, document, 1, Role.LOSS_MITIGATION)
 
     assert hidden.status_code == 404 and hidden.json()["message"] == "Case not found"
     assert visible.status_code == 200

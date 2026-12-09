@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from arq.connections import RedisSettings
 
-from app.agents.jobs import run_agents_job
+from app.agents.jobs import Kind, run_agents_job, run_draft_job, run_pipeline_job_lm
+from app.agents.policy_lab.jobs import run_policy_lab_job
 from app.db.session import get_sessionmaker
+from app.llm.tracing import configure_tracing
+from app.rag import meaning
+from app.services import portal
 from app.services.asset_runs import run_asset_job
 from app.services.classification import get_classifier
 from app.services.credit_runs import run_credit_job
@@ -35,6 +39,8 @@ async def startup(ctx: dict[str, Any]) -> None:
     # `AWS_PROFILE=` copied from .env.example is blank, which the AWS SDK reads as a profile named
     # "". Remove blank AWS_* variables before any client (S3, or Bedrock in app.llm) is created.
     drop_blank_aws_env()
+    configure_tracing()  # LangSmith, when LANGSMITH_TRACING is on; before any model call
+    meaning.enable_meaning_search()  # prepares in the background when retrieval is hybrid
     settings = get_settings()
     logger.info(
         "worker started (PIPELINE_LLM=%s, OCR_ENGINE=%s)",
@@ -66,14 +72,12 @@ async def process_documents(
         cfg=get_document_fields(),
         min_text_chars=config.ocr.min_text_chars,
     )
+    factory = ctx.get("session_factory") or get_sessionmaker()
+    ids = [uuid.UUID(d) for d in document_ids]
     await run_pipeline_job(
-        ctx.get("session_factory") or get_sessionmaker(),
-        readers,
-        uuid.UUID(job_id),
-        [uuid.UUID(d) for d in document_ids],
-        stages=stages,
-        force_extract=force_extract,
+        factory, readers, uuid.UUID(job_id), ids, stages=stages, force_extract=force_extract
     )
+    await portal.documents_processed(factory, ids)
 
 
 async def run_income_analysis(ctx: dict[str, Any], job_id: str, run_id: str) -> None:
@@ -124,13 +128,48 @@ async def run_recommendation_rules(ctx: dict[str, Any], job_id: str, user_id: st
 async def run_agents(
     ctx: dict[str, Any], job_id: str, user_id: str, kind: str, agent: str | None
 ) -> None:
-    """Run the underwriting or LM agents (or one of them again) and write the next report."""
+    """Run one pillar's agents (or one of them again) and write the next report."""
     await run_agents_job(
         ctx.get("session_factory") or get_sessionmaker(),
         uuid.UUID(job_id),
         uuid.UUID(user_id) if user_id else None,
-        "lm" if kind == "lm" else "underwriting",
+        cast(Kind, kind),
         agent,
+    )
+
+
+async def run_lm_pipeline(ctx: dict[str, Any], job_id: str, user_id: str) -> None:
+    """Run a loss mitigation case's pipeline until it pauses for a person or ends."""
+    await run_pipeline_job_lm(
+        ctx.get("session_factory") or get_sessionmaker(),
+        uuid.UUID(job_id),
+        uuid.UUID(user_id),
+        reader=ctx.get("hardship_reader"),
+        labeller=ctx.get("labeller"),
+        gateway=ctx.get("gateway"),
+    )
+
+
+async def run_lm_draft(
+    ctx: dict[str, Any], job_id: str, user_id: str, draft_id: str, section_id: str | None = None
+) -> None:
+    """Write a case communication, or one of its sections again. Nothing is sent anywhere."""
+    await run_draft_job(
+        ctx.get("session_factory") or get_sessionmaker(),
+        uuid.UUID(job_id),
+        uuid.UUID(user_id),
+        uuid.UUID(draft_id),
+        section_id,
+        gateway=ctx.get("gateway"),
+    )
+
+
+async def run_policy_lab(ctx: dict[str, Any], run_id: str) -> None:
+    """Policy lab work: candidate search and advice, report narrative, policy document reading."""
+    await run_policy_lab_job(
+        ctx.get("session_factory") or get_sessionmaker(),
+        uuid.UUID(run_id),
+        gateway=ctx.get("gateway"),
     )
 
 
@@ -144,6 +183,9 @@ class WorkerSettings:
         run_recommendation_rules,
         run_credit_analysis,
         run_agents,
+        run_lm_pipeline,
+        run_lm_draft,
+        run_policy_lab,
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
