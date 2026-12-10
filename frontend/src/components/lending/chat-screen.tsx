@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
+import { A2uiMessages } from "@/components/a2ui/surface";
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorNotice } from "@/components/shared/error-notice";
 import { Button } from "@/components/ui/button";
+import { FOLLOW_UP, surfaceKinds, type A2uiAction } from "@/lib/a2ui";
 import { chatApi, type ChatMessage } from "@/lib/lending";
 import { cn } from "@/lib/utils";
 import { FIELD, Section, useLoad } from "./parts";
@@ -80,6 +82,11 @@ export function ChatScreen() {
     }
   };
 
+  /** A button on a card asks the Assistant a question, as if the person had typed it. Nothing else a card sends is acted on. */
+  const onAction = (action: A2uiAction) => {
+    if (action.name === FOLLOW_UP && action.userMessage) void ask(action.userMessage);
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -110,12 +117,17 @@ export function ChatScreen() {
         <Section title="Conversation">
           {error ? <ErrorNotice message={error} /> : null}
           {messages.length === 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {EXAMPLES.map((e) => (
-                <Button key={e} size="sm" variant="outline" onClick={() => ask(e)}>
-                  {e}
-                </Button>
-              ))}
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {EXAMPLES.map((e) => (
+                  <Button key={e} size="sm" variant="outline" onClick={() => ask(e)}>
+                    {e}
+                  </Button>
+                ))}
+              </div>
+              <Link href="/assistant/cards" className="inline-block text-xs font-semibold text-teal underline">
+                See sample answer cards (no model needed)
+              </Link>
             </div>
           ) : null}
           <ul aria-live="polite" className="space-y-3">
@@ -123,7 +135,9 @@ export function ChatScreen() {
               <li key={i} className={cn("rounded-lg border p-3 text-sm", m.role === "user" && "bg-accent")}>
                 <div className="text-xs font-semibold text-muted-foreground">{m.role === "user" ? "You" : "Assistant"}</div>
                 <p className="mt-1 whitespace-pre-wrap">{m.content}</p>
-                <Citations items={m.citations} />
+                {m.surfaces?.length ? <A2uiMessages messages={m.surfaces} onAction={onAction} /> : null}
+                {/* A policy card already shows each rule with its text, so the rule chips would repeat it. */}
+                <Citations items={surfaceKinds(m.surfaces).includes("policy") ? m.citations.filter((c) => c.type === "case") : m.citations} />
               </li>
             ))}
           </ul>
