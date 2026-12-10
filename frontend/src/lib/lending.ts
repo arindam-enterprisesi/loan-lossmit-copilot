@@ -298,6 +298,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   citations: ChatCitation[];
+  /** A2UI cards the server built from the look-ups behind the answer (see `lib/a2ui.ts`). Checked before they are drawn. */
+  surfaces?: unknown[];
   at: string;
 }
 

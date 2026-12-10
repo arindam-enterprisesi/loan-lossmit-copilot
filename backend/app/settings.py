@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     # worker logs which); "fake" forces the fake (offline development, tests).
     pipeline_llm: Literal["auto", "fake"] = "auto"
 
+    # Who lays out the cards under a staff chat answer: "model" asks a small model to choose among
+    # the data code made (one more model call per answer; any failure falls back to the fixed
+    # cards), "fixed" always uses the fixed templates.
+    chat_cards: Literal["model", "fixed"] = "model"
+
     # Which engine reads pages that have no text layer: "tesseract" (needs the tesseract program;
     # without it such pages fail with the DI-E301 flag) or "none" (tests, and machines without it).
     ocr_engine: Literal["tesseract", "none"] = "tesseract"
