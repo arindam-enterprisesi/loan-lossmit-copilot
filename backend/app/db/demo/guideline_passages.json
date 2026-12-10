@@ -19,61 +19,122 @@
       "id": "sample-investor-a-v1.order.1",
       "source_id": "sample-investor-a-v1",
       "heading": "Order of options",
-      "text": "Options are evaluated in a fixed order: repayment plan, forbearance, payment deferral, loan modification, short sale, then deed in lieu. The evaluation stops at the first option whose conditions are met. Short sale and deed in lieu are evaluated only when no earlier option's conditions are met."
+      "text": "Options are evaluated in a fixed order: repayment plan, forbearance, payment deferral, loan modification, short sale, then deed in lieu. The evaluation stops at the first option whose conditions are met. Short sale and deed in lieu are evaluated only when no earlier option's conditions are met.",
+      "topics": [
+        "lm.order"
+      ]
     },
     {
       "id": "sample-investor-a-v1.repayment-plan.1",
       "source_id": "sample-investor-a-v1",
       "heading": "Repayment plan: hardship",
-      "text": "A repayment plan is considered only when the borrower's hardship has been confirmed as resolved."
+      "text": "A repayment plan is considered only when the borrower's hardship has been confirmed as resolved.",
+      "topics": [
+        "lm.repayment_plan",
+        "lm.hardship"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-02"
+      ]
     },
     {
       "id": "sample-investor-a-v1.repayment-plan.2",
       "source_id": "sample-investor-a-v1",
       "heading": "Repayment plan: surplus",
-      "text": "The borrower's documented monthly surplus must be at least the arrears divided by six, so the arrears can be repaid in six months."
+      "text": "The borrower's documented monthly surplus must be at least the arrears divided by six, so the arrears can be repaid in six months.",
+      "topics": [
+        "lm.repayment_plan"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-02"
+      ]
     },
     {
       "id": "sample-investor-a-v1.forbearance.1",
       "source_id": "sample-investor-a-v1",
       "heading": "Forbearance: hardship",
-      "text": "Forbearance is considered only when the borrower's hardship has been confirmed as temporary."
+      "text": "Forbearance is considered only when the borrower's hardship has been confirmed as temporary.",
+      "topics": [
+        "lm.forbearance",
+        "lm.hardship"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-01"
+      ]
     },
     {
       "id": "sample-investor-a-v1.payment-deferral.1",
       "source_id": "sample-investor-a-v1",
       "heading": "Payment deferral: hardship",
-      "text": "A payment deferral is considered only when the borrower's hardship has been confirmed as resolved."
+      "text": "A payment deferral is considered only when the borrower's hardship has been confirmed as resolved.",
+      "topics": [
+        "lm.payment_deferral",
+        "lm.hardship"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-04"
+      ]
     },
     {
       "id": "sample-investor-a-v1.payment-deferral.2",
       "source_id": "sample-investor-a-v1",
       "heading": "Payment deferral: surplus",
-      "text": "The borrower's documented monthly surplus at the contractual payment must be zero or more."
+      "text": "The borrower's documented monthly surplus at the contractual payment must be zero or more.",
+      "topics": [
+        "lm.payment_deferral"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-04"
+      ]
     },
     {
       "id": "sample-investor-a-v1.payment-deferral.3",
       "source_id": "sample-investor-a-v1",
       "heading": "Payment deferral: delinquency",
-      "text": "The loan must be six or fewer months delinquent."
+      "text": "The loan must be six or fewer months delinquent.",
+      "topics": [
+        "lm.payment_deferral"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-04"
+      ]
     },
     {
       "id": "sample-investor-a-v1.loan-modification.1",
       "source_id": "sample-investor-a-v1",
       "heading": "Loan modification: hardship",
-      "text": "A loan modification is considered only when the borrower's hardship has been confirmed as long-term or its duration is unknown."
+      "text": "A loan modification is considered only when the borrower's hardship has been confirmed as long-term or its duration is unknown.",
+      "topics": [
+        "lm.loan_modification",
+        "lm.hardship"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-06"
+      ]
     },
     {
       "id": "sample-investor-a-v1.loan-modification.2",
       "source_id": "sample-investor-a-v1",
       "heading": "Loan modification: intent",
-      "text": "The borrower must have confirmed that they intend to keep the home."
+      "text": "The borrower must have confirmed that they intend to keep the home.",
+      "topics": [
+        "lm.loan_modification"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-06"
+      ]
     },
     {
       "id": "sample-investor-a-v1.loan-modification.3",
       "source_id": "sample-investor-a-v1",
       "heading": "Loan modification: target payment",
-      "text": "The target payment is 35% of the borrower's documented gross monthly income. It must be below the current contractual payment."
+      "text": "The target payment is 35% of the borrower's documented gross monthly income. It must be below the current contractual payment.",
+      "topics": [
+        "lm.loan_modification"
+      ],
+      "implements": [
+        "fnma-svc.D2-3.2-06"
+      ]
     },
     {
       "id": "reg-x-1024-41.b",

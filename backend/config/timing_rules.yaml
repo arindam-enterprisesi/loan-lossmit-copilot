@@ -1,9 +1,9 @@
 # The compliance clock (specs/002-lm-agent-pipeline research R13). Code reads this file; no model
 # does. Every date is worked out by code from these rules and a date a person recorded. The periods
-# come from the loaded Regulation X paraphrase; which step an item holds is our own workflow choice.
+# come from the loaded Regulation X text; which step an item holds is our own workflow choice.
 # Not legal advice. Bump `version` whenever a value changes.
 
-version: "2026-12-03.1"
+version: "2026-12-09.1"
 label: illustrative
 source: >-
   specs/002-lm-agent-pipeline research R13. Periods read from the loaded paraphrase of 12 CFR
@@ -31,7 +31,7 @@ rules:
     holds: []
   - id: evaluate_complete_application
     title: "Evaluate a complete application and give written notice"
-    passage_id: reg-x-1024-41.c
+    passage_id: reg-x-1024-41.c.1
     event: application_complete
     days: 30
     counting: calendar_days

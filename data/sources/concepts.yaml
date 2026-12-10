@@ -1,0 +1,98 @@
+# Concepts and aliases for the guideline assistant (guideline-graph-rag, B2).
+#
+# A person writes this file and reviews it in a PR; a model never writes it. Before a question is
+# searched, an alias is replaced by the concept's `phrase` (the words the guides use). `broader` names
+# a wider concept, so a question about overtime also reaches the passages about variable income.
+# `passages` are full passage IDs. Checked by `python -m app.rag.lint`.
+
+version: "2026-12-10.1"
+label: illustrative
+source: "Written by the team from the corpus in data/sources; no publisher list."
+
+concepts:
+  - id: debt_to_income
+    phrase: debt-to-income ratio
+    aliases: [DTI, TDSR, back-end ratio, debt payment-to-income, debt to income]
+    passages: [fnma-sg.B3-6-02, fhlmc-guide.5401.2, lender-overlay.LO-2]
+
+  - id: pay_stub
+    phrase: pay stub
+    aliases: [paycheck slip, payslip, pay slip, paystub, salary statement]
+    passages: [fnma-sg.B3-3.1-02, fhlmc-guide.5302.2]
+
+  - id: variable_income
+    phrase: variable income
+    aliases: [commission income]
+    passages: [fnma-sg.B3-3.1-01.variable, fhlmc-guide.5303.1, lender-overlay.LO-1]
+
+  - id: overtime_income
+    phrase: overtime income
+    aliases: [OT, OT pay, overtime pay, additional shifts]
+    broader: variable_income
+    passages: [lender-overlay.LO-1]
+
+  - id: bonus_income
+    phrase: bonus income
+    aliases: [bonus pay, performance reward, yearly bonus]
+    broader: variable_income
+    passages: []
+
+  - id: large_deposit
+    phrase: large deposit
+    aliases: [big deposit, unusual deposit, lump sum deposit]
+    passages: [fnma-sg.B3-4.2-02, fhlmc-guide.5501.3, lender-overlay.LO-3]
+
+  - id: representative_credit_score
+    phrase: representative credit score
+    aliases: [middle score, borrower credit score, FICO score]
+    passages: [fnma-sg.B3-5.1-02, fhlmc-guide.5203.1]
+
+  - id: forbearance
+    phrase: forbearance plan
+    aliases: [forbearance, pause payments]
+    passages:
+      - fnma-svc.D2-3.2-01
+      - fhlmc-svc.9203.3.a
+      - fhlmc-svc.9203.3.b.conditions
+      - fhlmc-svc.9203.3.b.agreement
+      - fhlmc-svc.9203.3.c.contact
+      - fhlmc-svc.faq-forbearance-ended-early
+      - fhlmc-svc.8404.1.d
+
+  - id: repayment_plan
+    phrase: repayment plan
+    aliases: [catch-up plan, payment plan]
+    passages:
+      - fnma-svc.D2-3.2-02
+      - fhlmc-svc.9203.2.a
+      - fhlmc-svc.9203.2.b.requirements
+      - fhlmc-svc.9203.2.d.authority
+
+  - id: payment_deferral
+    phrase: payment deferral
+    aliases: [deferral, defer payments]
+    passages:
+      - fnma-svc.D2-3.2-04
+      - fhlmc-svc.9203.3.c.payment-deferral
+      - fhlmc-svc.9203.4.a
+      - fhlmc-svc.9203.4.d
+      - fhlmc-svc.9203.4.e.terms
+
+  - id: loan_modification
+    phrase: Flex Modification
+    aliases: [loan modification, modification, mod]
+    passages:
+      - fnma-svc.D2-3.2-06
+      - fhlmc-svc.9203.3.c.flex-modification
+      - fhlmc-svc.faq-flex-after-forbearance
+      - fhlmc-svc.9204.b
+
+  - id: short_sale
+    phrase: short sale
+    aliases: [pre-foreclosure sale, preforeclosure sale]
+    passages: [fnma-svc.D2-3.3-01, fhlmc-svc.9204.b]
+
+  - id: deed_in_lieu
+    phrase: mortgage release deed in lieu of foreclosure
+    aliases: [DIL, deed in lieu, deed-in-lieu, deed in lieu of foreclosure]
+    passages: [fnma-svc.D2-3.3-02, fhlmc-svc.9204.b]
