@@ -129,6 +129,7 @@ async def test_the_three_kinds_of_search_are_reported_side_by_side() -> None:
     assert report["reworded_set"]["status"] == "unreviewed"
     assert report["criteria"]["SC-001"]["pass"] is True
     assert set(report["criteria"]) >= {"SC-001", "SC-002", "SC-003", "user_story_1_example"}
+    # (the alias and link steps are off in tests; tests/rag/test_graph_expansion.py covers them)
     assert report["criteria"]["user_story_1_example"]["ok"] is False
 
 

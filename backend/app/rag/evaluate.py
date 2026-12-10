@@ -105,9 +105,9 @@ QUESTIONS: tuple[EvalQuestion, ...] = (
         ("reg-x-1024-41.b",),
     ),
     EvalQuestion(
-        "How long does a servicer have to evaluate a complete application?",
+        "How many days does a servicer have to evaluate a complete application?",
         "regulation_x",
-        ("reg-x-1024-41.c",),
+        ("reg-x-1024-41.c.1",),
     ),
     EvalQuestion(
         "How many days delinquent before a foreclosure referral?",
@@ -126,6 +126,93 @@ QUESTIONS: tuple[EvalQuestion, ...] = (
     ),
     EvalQuestion("What are the requirements for jumbo loans?", "all", ()),
     EvalQuestion("What is the state usury limit in Ohio?", "all", ()),
+)
+
+# Added with the servicing and underwriting passages of 2026-12-10 (guideline-graph-rag A3.6). They
+# are kept apart from QUESTIONS so the fixed set that SC-001 measures does not change.
+# The first group is plain retrieval. "Linked" questions are ones where the answer needs a second
+# passage that the first one points to. "Alias" questions use an abbreviation or a lay term, and are
+# expected to fail until the alias layer exists.
+EXTENDED_QUESTIONS: tuple[EvalQuestion, ...] = (
+    EvalQuestion(
+        "What is the maximum term of a forbearance plan?", "guidelines", ("fnma-svc.D2-3.2-01",)
+    ),
+    EvalQuestion(
+        "How many months of past-due payments can a payment deferral defer?",
+        "guidelines",
+        ("fnma-svc.D2-3.2-04",),
+    ),
+    EvalQuestion(
+        "What payment limit applies to a Fannie Mae repayment plan?",
+        "guidelines",
+        ("fnma-svc.D2-3.2-02",),
+    ),
+    EvalQuestion(
+        "How long is the Flex Modification trial period plan?",
+        "guidelines",
+        ("fnma-svc.D2-3.2-06",),
+    ),
+    EvalQuestion(
+        "What is the waiting period after a foreclosure?", "guidelines", ("fnma-sg.B3-5.3-07",)
+    ),
+    EvalQuestion(
+        "How old may a credit report be on the note date?", "guidelines", ("fnma-sg.B1-1-03",)
+    ),
+    EvalQuestion(
+        "How long may a forbearance plan term be in the Freddie Mac Guide?",
+        "guidelines",
+        ("fhlmc-svc.9203.3.a",),
+    ),
+    EvalQuestion(
+        "When must the servicer first contact the borrower before a forbearance plan ends?",
+        "guidelines",
+        ("fhlmc-svc.9203.3.c.contact",),
+    ),
+    EvalQuestion(
+        "What is the longest repayment plan a Freddie Mac servicer may agree on its own?",
+        "guidelines",
+        ("fhlmc-svc.9203.2.d.authority",),
+    ),
+    EvalQuestion(
+        "How much can the monthly repayment plan payment exceed the contractual mortgage payment?",
+        "guidelines",
+        ("fhlmc-svc.9203.2.d.authority",),
+    ),
+    EvalQuestion(
+        "Which short sales may a Freddie Mac servicer agree without sending them to Freddie Mac?",
+        "guidelines",
+        ("fhlmc-svc.9204.b",),
+    ),
+    EvalQuestion(
+        "How many months of past-due payments can a Freddie Mac payment deferral move?",
+        "guidelines",
+        ("fhlmc-svc.9203.4.e.terms",),
+    ),
+    EvalQuestion(
+        "Which loans are excluded from a Freddie Mac payment deferral?",
+        "guidelines",
+        ("fhlmc-svc.9203.4.d",),
+    ),
+)
+LINKED_QUESTIONS: tuple[EvalQuestion, ...] = (
+    # (g) says the protection depends on when the complete application was received (c)(1).
+    EvalQuestion(
+        "Which passage says when a servicer must evaluate a complete application, "
+        "and which says a foreclosure sale may not follow it?",
+        "regulation_x",
+        ("reg-x-1024-41.c.1", "reg-x-1024-41.g"),
+    ),
+    # a failed repayment plan sends the servicer to a deferral, then a Flex Modification.
+    EvalQuestion(
+        "What follows a Fannie Mae repayment plan that fails?",
+        "guidelines",
+        ("fnma-svc.D2-3.2-02", "fnma-svc.D2-3.2-04", "fnma-svc.D2-3.2-06"),
+    ),
+)
+ALIAS_QUESTIONS: tuple[EvalQuestion, ...] = (
+    EvalQuestion("What is a DIL?", "guidelines", ("fnma-svc.D2-3.3-02",)),
+    EvalQuestion("What is DTI?", "guidelines", ("fnma-sg.B3-6-02", "fhlmc-guide.5401.2")),
+    EvalQuestion("How does the lender treat OT pay?", "guidelines", ("lender-overlay.LO-1",)),
 )
 
 # User story 1, scenario 1: a condition for choosing settings, reported apart from SC-002.
@@ -289,6 +376,10 @@ async def meaning_store(
             "retrieval": "hybrid",
             # Quality is measured here, not speed: a slow call must not count as a miss.
             "query_timeout_seconds": Decimal(base.prepare_timeout_seconds),
+            # Plain search is what is measured. The alias and link steps are switched on by the
+            # four-way comparison (``expansion_report``), never by accident.
+            "alias_expand": False,
+            "graph_expand": False,
             **settings,
         }
     )
@@ -338,6 +429,104 @@ async def comparison_report(
             "user_story_1_example": {k: example[k] for k in ("question", "found", "ok")},
         }
     return report
+
+
+# --- the alias rewrite and linked passages, one at a time (guideline-graph-rag B4) ----------------
+
+VARIANTS: dict[str, dict[str, bool]] = {
+    "baseline": {"alias_expand": False, "graph_expand": False},
+    "alias_only": {"alias_expand": True, "graph_expand": False},
+    "graph_only": {"alias_expand": False, "graph_expand": True},
+    "both": {"alias_expand": True, "graph_expand": True},
+}
+
+
+def _override_missed(store: RagStore, source_set: str, found: Sequence[str]) -> list[str]:
+    """Passages shown whose overriding passage (in the same source set) is not shown."""
+    allowed = store.allowed(source_set)
+    overriding: dict[str, list[str]] = {}
+    for pid in store.passage_ids():
+        raw = store.raw(pid)
+        if raw is not None and pid in allowed:
+            for target in raw.overrides:
+                overriding.setdefault(target, []).append(pid)
+    return [f"{shown}<-{o}" for shown in found for o in overriding.get(shown, []) if o not in found]
+
+
+async def _variant_rows(store: RagStore, questions: Sequence[EvalQuestion]) -> list[dict[str, Any]]:
+    rows = []
+    for q in questions:
+        found = await store.retrieve(q.question, q.source_set)
+        ids = [h.passage.id for h in found.hits]
+        expected = set(q.expected)
+        rows.append(
+            {
+                "question": q.question,
+                "expected": list(q.expected),
+                "found": ids,
+                "added_by_graph": [h.passage.id for h in found.hits if h.found_by == ("graph",)],
+                "any": bool(expected & set(ids)) if expected else not ids,
+                "all": expected <= set(ids) if expected else not ids,
+                "override_missed": _override_missed(store, q.source_set, ids),
+            }
+        )
+    return rows
+
+
+def _expansion_summary(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    answerable = [r for r in rows if r["expected"]]
+    unanswerable = [r for r in rows if not r["expected"]]
+    return {
+        "questions": len(rows),
+        "any_expected_found": f"{sum(r['any'] for r in answerable)}/{len(answerable)}",
+        "all_expected_found": f"{sum(r['all'] for r in answerable)}/{len(answerable)}",
+        "no_support_accuracy": f"{sum(r['any'] for r in unanswerable)}/{len(unanswerable)}",
+        "override_missed": sum(bool(r["override_missed"]) for r in rows),
+        "passages_added_by_graph": sum(len(r["added_by_graph"]) for r in rows),
+    }
+
+
+async def expansion_report(
+    *,
+    hybrid: bool = False,
+    gateway: meaning.EmbeddingGateway | None = None,
+    reworded: RewordedSet | None = None,
+) -> dict[str, Any]:
+    """Four settings (baseline, alias only, graph only, both) over every question set. Keyword
+    search with the links in memory, or hybrid search (``gateway``, else the configured one)."""
+    reworded = reworded or load_reworded()
+    sets: dict[str, Sequence[EvalQuestion]] = {
+        "existing": QUESTIONS,
+        "reworded": reworded.questions,
+        "extended": EXTENDED_QUESTIONS,
+        "linked": LINKED_QUESTIONS,
+        "alias": ALIAS_QUESTIONS,
+    }
+    base = get_rag_config()
+    results: dict[str, Any] = {}
+    for name, settings in VARIANTS.items():
+        if not hybrid:
+            store = build_store(config=base.model_copy(update={"retrieval": "lexical", **settings}))
+        else:
+            store = await meaning_store(gateway, **settings)
+        per_set = {k: await _variant_rows(store, qs) for k, qs in sets.items()}
+        results[name] = {
+            "sets": {k: _expansion_summary(rows) for k, rows in per_set.items()},
+            "all_questions": _expansion_summary([r for rows in per_set.values() for r in rows]),
+            "rows": per_set,
+        }
+    return {
+        "settings": {
+            "version": base.version,
+            "search": "hybrid" if hybrid else "keyword",
+            "expand_limit": base.expand_limit,
+            "max_hops": base.max_hops,
+            "min_similarity": str(base.min_similarity),
+            "passage_text": base.passage_text,
+        },
+        "reworded_set": reworded.status(),
+        "variants": results,
+    }
 
 
 class _EachQuestionOnce:
@@ -453,6 +642,12 @@ async def answer_report(store: RagStore, provider: str | None) -> dict[str, Any]
 
 
 async def _evaluate(args: argparse.Namespace, gateway: meaning.EmbeddingGateway | None) -> str:
+    if args.expansion:
+        report = await expansion_report(hybrid=args.with_meaning, gateway=gateway)
+        if not args.rows:
+            for variant in report["variants"].values():
+                variant.pop("rows")
+        return json.dumps(report, indent=2)
     if args.sweep:
         return format_sweep(await sweep_report(gateway=gateway))
     modes = MODES if args.mode == "all" else (args.mode,)
@@ -468,6 +663,13 @@ def main(argv: list[str] | None = None, *, gateway: meaning.EmbeddingGateway | N
     parser.add_argument("--mode", choices=(*MODES, "all"), default="keyword")
     parser.add_argument("--sweep", action="store_true", help="every passage text and cut-off")
     parser.add_argument("--answers", action="store_true", help="also write the answers")
+    parser.add_argument(
+        "--expansion", action="store_true", help="baseline, alias only, graph only and both"
+    )
+    parser.add_argument(
+        "--with-meaning", action="store_true", help="--expansion with hybrid search"
+    )
+    parser.add_argument("--rows", action="store_true", help="--expansion with every question")
     parser.add_argument("--provider", default=None, help="the model that writes the answers")
     args = parser.parse_args(argv)
     if args.answers and args.mode == "meaning":

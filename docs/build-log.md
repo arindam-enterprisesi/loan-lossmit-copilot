@@ -683,3 +683,93 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
 - **Model:** the policy reader now runs on Claude Sonnet 4.6 (steadier than Haiku 4.5 over five runs each).
 - **Not done:** no browser click-through of the new review rules; the evaluation sheet has no ratings by a person.
 - **For Amogh:** `frontend/` policy lab screens and `api-types.ts` changed.
+
+### 2026-12-09: guideline corpus, Regulation X in full (branch `feat/abhay/guideline-graph-rag`)
+
+- **Built:** passages can carry topics and links (`parent`, `overrides`, `implements`, `refers_to`,
+  `supersedes`) and dates; `python -m app.rag.lint` checks them and reports coverage against the flags and
+  checklist items (`config/rag_topics.yaml`, illustrative); 12 CFR 1024.35, .36, .39, .40 and .41 are now the eCFR
+  text as of 2026-12-07, labelled `authoritative` (`python -m app.rag.ingest.ecfr`). The four paraphrased passages
+  are gone. Corpus: 31 passages, now 84 (Regulation X is 57 of them).
+- **IDs changed:** `reg-x-1024-41.c` no longer exists, because (c) is over 400 words and is split. The 30-day rule is
+  `reg-x-1024-41.c.1`; `timing_rules.yaml` (now 2026-12-09.1), the evaluation questions and the tests follow. The
+  loss mitigation checks accept any passage under `c.` as a read of "1024.41(c)". `b`, `d` to `j` keep their IDs.
+- **Search got harder, not easier:** the real text repeats "complete loss mitigation application" in most passages, so
+  plain-word search ranks the 30-day passage 9th for "How long does a servicer have to evaluate a complete
+  application?", and "How soon must a servicer acknowledge..." finds nothing. Two evaluation questions and the
+  tests that cite the five-day figure now use wording nearer to the regulation. The lay-wording gap is for the
+  alias layer and search by meaning to close; it is measured in the pilot evaluation, not tuned away here.
+- **Stand-in, to check:** the eCFR legal notice has not been checked by a person (it is an unofficial copy). Nothing
+  here is legal advice. Open: the coverage report still lists 11 holes (assets, credit, hardship budget and three
+  checklist items) that the next commit fills.
+- **Not for Amogh:** `frontend/` mocks still cite old `reg-x-1024-41` paraphrase text; they are left as they are.
+
+### 2026-12-10: guideline corpus, search settings and the Neo4j pilot (branch `feat/abhay/guideline-graph-rag`)
+
+- **Search settings:** `rag.yaml` 2026-12-10.1 uses `passage_text: sentences` and `min_similarity: 0.30` (was `titled`,
+  0.27), chosen from `--sweep` on the 84-passage corpus. Still illustrative and untuned: no setting passed every
+  condition, and the reworded set is unreviewed.
+- **Corpus:** 96 passages. New: `fnma-svc` (Servicing Guide D2-3.2-01, -02, -04, -06 and D2-3.3-01, -02) and six
+  Selling Guide passages (B1-1-01, B1-1-03, B3-4.1-01, B3-5.3-04, -05, -07), each paraphrased from the live page read
+  on 2026-12-10. The Sample Investor A loss mitigation passages now say which Servicing Guide passage they `implement`.
+- **Stand-ins and gaps:** Freddie Mac: the Guide site did not load for the fetch tool (it needs a browser), so the
+  user pasted Sections 9203.2 (repayment plans) and 9203.3 (forbearance plans), both effective 2026-11-16, and three
+  FAQ answers from their browser on 2026-12-10, and `fhlmc-svc` is a paraphrase of those only (9203.2: 8 passages on
+  repayment plans; 9203.3: forbearance, plus the post-forbearance payment deferral and Flex Modification
+  solicitation). The user also pasted the Chapter 9204 workout options section (effective 2025-11-19; the pasted text shows no section
+  number, so ids are `9204.a`-`9204.c`). Fetching Section 9203.4 (payment deferral) returned an empty page shell too, so the user pasted it as well
+  (12 passages, ids `9203.4.a` to `9203.4.g`; its effective date was not in the pasted text). Modification, short sale
+  and deed in lieu are not covered for Freddie Mac beyond the solicitation and authority passages (Chapters 9206 to
+  9209 not read). Adding 9203.2 made plain keyword
+  search answer "what follows a failed repayment plan" from Freddie text, so the linked-question example now names
+  Fannie Mae to keep showing what the graph adds. Not read, so not written: overdrafts
+  (AL-W102), credit alerts (CR-W105), hardship budget (HB-W101); they stay holes in `python -m app.rag.lint --coverage`.
+  The workout hierarchy (F-2-10) exists on the site but its page was not read. The numbers in `fnma-sg.B3-3.1-02` (our
+  pay stub paraphrase) may not match the live Guide, where B3-3.1-02 is titled "Tax Return and Transcript
+  Documentation Requirements"; not checked, and the older paraphrases were not re-verified.
+- **Pilot:** `data/sources/concepts.yaml` (13 concepts, illustrative) and `app/rag/concepts.py` rewrite an alias before
+  searching; `app/rag/links.py` and `app/services/graph/` add linked passages after ranking, from memory or from a
+  Neo4j copy (`neo4j:5-community` in `docker-compose.yml` and CI; `NEO4J_URI` unset means memory only). Prompt
+  `answer@2` shows each added passage's relation. The agents' `search_passages` tool shows it too.
+- **Neo4j loader:** first run against a live server on 2026-12-10 (108 passages then); the live round-trip test
+  passes. `NEO4J_URI` unset still means memory only; CI starts a Neo4j service.
+- **Evaluation (`python -m app.rag.evaluate --expansion [--with-meaning]`), 47 questions:**
+  - Keyword search: any expected passage found 22/39 baseline, 25/39 with aliases, 22/39 graph only, 25/39 both; all
+    expected passages found 19, 22, 20, 23; the three alias questions 0/3 then 3/3; the two linked questions (needing a
+    second passage) 1/2 then 2/2 with the graph.
+  - Hybrid (Titan): any found 31, 33, 31, 33 of 39; all found 26, 31, 27, 31. Passages whose overriding overlay passage
+    was not shown ("override missed"): 4 baseline, 2 alias only, 1 graph only, 1 both.
+  - **Not an improvement everywhere:** the aliases help most. The links fix the override and linked-passage cases but
+    add up to 3 passages to nearly every answer (68 added across 47 questions), and they add passages to questions the
+    corpus should not answer. Unsupported-question accuracy did not improve (5/8 hybrid in every setting).
+  - **A leak to look at:** under hybrid search "What are the requirements for jumbo loans?" now returns the reserves
+    passage `fnma-sg.B3-4.1-01` (keyword search returns nothing). It did not at 0.27 with `titled` text. The fixed
+    no-support accuracy is 1/2. Two reworded "no support" questions (bankruptcy waiting period, late fee) are now partly
+    covered by the new passages, so their labels are stale; the reworded set needs the review it was waiting for.
+- **Test setup:** `tests/conftest.py` turns the alias and link steps off for tests that check ranking; the
+  expansion tests build their own stores with them on.
+- **For Amogh:** nothing in `frontend/`. Expanded passages arrive as ordinary passages; a "this overrides" badge would
+  need a contract change and a screen change.
+
+## 2026-12-10: case trail graph (why and impact), same branch
+
+- **What:** a derived, read-only Neo4j copy of one case's evidence trail, and two questions over it. `trace why`
+  (what a finding, flag, calculation, waterfall option, timing item or report rests on: document lines, calculations,
+  passages, settings versions, agent run and prompt, then the sign-off and any outcome a person recorded) and
+  `trace impact` (which cases and reports relied on a passage, rule set, prompt or policy pack; `--dangling` finds
+  citations to passage ids that no longer exist). Spec of record: `docs/case-trail-graph.md`.
+- **Built:** `app/services/graph/trace_{reader,builder,loader,queries,walk}.py`, `trace.py`, `rebuild.py --case /
+  --all-cases`. Tests: `tests/graph/test_trace_{builder,queries,live}.py`, `tests/db/test_case_trail.py` (Angela's
+  whole run). The rulebook loader's `MATCH (n) DETACH DELETE n` is now limited to the rulebook's labels, so a rulebook
+  reload no longer deletes trails (test added).
+- **Privacy:** ids, versions, timestamps and codes only; the reader selects named columns, the builder reads JSON
+  through allow-lists. Tests check Angela's built graph for her name, her figures, free text and decision words.
+- **Found on real data:** the demo LM-0001's stored timing items were computed under timing rules 2026-12-03.1 and
+  cite `reg-x-1024-41.c`, a paragraph id the Regulation X load replaced with `.c.1`; `trace impact --dangling` reports
+  it. A fresh clock computation under 2026-12-09.1 cites `.c.1`.
+- **Stand-ins and limits:** passage text and version are not stored per run (impact finds "cited P", not "P as it
+  read then"); loss mitigation has no outcome table so its trail ends at the sign-off; extraction runs are not in the
+  graph; evidence that is not a link yet is counted as `skipped`; the copy has no tenant isolation; nothing rebuilds a
+  case automatically. The demo database has few runs, so most demo cases show flags and documents; run the pipeline,
+  then `rebuild --case LM-0001`.
+- **For Amogh:** nothing in `frontend/` and no contract change. A screen or endpoint over this would need a contract PR.

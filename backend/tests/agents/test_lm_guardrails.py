@@ -7,6 +7,7 @@ what-if figure without calling it hypothetical, and may only cite passages read 
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -149,6 +150,27 @@ def test_a_citation_or_ref_that_does_not_resolve_is_removed(text: str, kind: str
     assert kind in kinds
     kept, _ = final(allowed)
     assert kept["items_for_human_review"] == ["A person confirms the duration."]
+
+
+@pytest.mark.parametrize(
+    ("read", "text", "unresolved"),
+    [
+        # (c) is stored as parts; reading one of them is reading 1024.41(c)
+        ("reg-x-1024-41.c.1", "12 CFR 1024.41(c) may apply.", False),
+        ("reg-x-1024-41.c.2.iv", "See reg-x-1024-41.c for the time limit.", False),
+        # another paragraph, or a longer name that only starts the same, is not the same section
+        ("reg-x-1024-41.b", "12 CFR 1024.41(c) may apply.", True),
+        ("reg-x-1024-41.c.1", "12 CFR 1024.41(f) may apply.", True),
+        ("reg-x-1024-41.cc", "12 CFR 1024.41(c) may apply.", True),
+        ("reg-x-1024-35.b", "12 CFR 1024.35(b) may apply.", False),
+    ],
+)
+def test_a_section_is_read_when_any_part_stored_under_it_was_read(
+    read: str, text: str, unresolved: bool
+) -> None:
+    pillar = replace(check(), retrieved=frozenset({read}))
+    kinds = {kind for kind, _ in pillar.problems(text)}
+    assert ("unresolved citation" in kinds) is unresolved
 
 
 def test_without_a_pillar_check_the_other_reports_are_checked_as_before() -> None:

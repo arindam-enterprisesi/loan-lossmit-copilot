@@ -1,0 +1,112 @@
+# The corpus vocabulary and its checks (plan: guideline graph, commit A1). Read by app/rag/lint.py.
+# A passage names its topics in its metadata comment (data/sources/README.md); the linter refuses a
+# topic that is not listed here, so two people cannot spell one topic two ways. Code reads this file
+# and no model does. Bump `version` whenever a value changes (CLAUDE.md rule 4).
+version: "2026-12-09.1"
+label: illustrative
+source: >-
+  Written for the demo from the topics the pipeline already raises (checklists.yaml, thresholds.yaml,
+  validation.yaml, rule_sets/, timing_rules.yaml). The limits are working values, not a standard.
+
+# A passage longer than this many words is reported, so a long paragraph is split into children.
+max_passage_words: 400
+# A passage whose `verified_on` date is older than this many days is reported as drifting.
+verified_within_days: 365
+
+# underwriting (uw), loss mitigation (lm), Regulation X (regx)
+topics:
+  - uw.income.stable
+  - uw.income.variable
+  - uw.employment_docs
+  - uw.tax_returns
+  - uw.assets.deposits
+  - uw.assets.large_deposit
+  - uw.assets.gift
+  - uw.assets.reserves
+  - uw.assets.overdrafts
+  - uw.credit.score
+  - uw.credit.report_age
+  - uw.credit.utilization
+  - uw.credit.history
+  - uw.credit.inquiries
+  - uw.credit.alerts
+  - uw.dti
+  - uw.debts
+  - lm.application
+  - lm.hardship
+  - lm.budget
+  - lm.determine_option
+  - lm.order
+  - lm.repayment_plan
+  - lm.forbearance
+  - lm.payment_deferral
+  - lm.loan_modification
+  - lm.short_sale
+  - lm.deed_in_lieu
+  - regx.early_intervention
+  - regx.continuity_of_contact
+  - regx.error_resolution
+  - regx.information_request
+  - regx.receipt
+  - regx.evaluation
+  - regx.denial
+  - regx.borrower_response
+  - regx.foreclosure_referral
+  - regx.foreclosure_sale
+  - regx.appeal
+  - regx.duplicate_request
+
+# What each thing the pipeline produces should be able to point at in the corpus. A flag code or
+# checklist item names the topic a person would ask the assistant about when it appears. "exempt"
+# means no guideline covers it (a document-integrity check, an internal count). Waterfall conditions
+# and timing rules already name the passage they cite, so the report checks that passage exists.
+covers:
+  flags:
+    AL-W101: uw.assets.large_deposit
+    AL-W102: uw.assets.overdrafts
+    AL-W103: uw.debts
+    AL-W104: uw.employment_docs
+    AL-W105: uw.assets.reserves
+    AL-W106: uw.dti
+    AL-W107: exempt
+    AL-I101: exempt
+    HB-W101: lm.budget
+    HB-W102: lm.hardship
+    HB-W103: lm.hardship
+    HB-W104: lm.hardship
+    HB-W105: lm.hardship
+    HB-I101: exempt
+    CR-W101: uw.credit.utilization
+    CR-W102: uw.credit.history
+    CR-W103: uw.credit.inquiries
+    CR-W104: uw.credit.history
+    CR-W105: uw.credit.alerts
+    CR-I101: exempt
+    CR-I102: exempt
+    DI-CHK-01: exempt
+    DI-CHK-02: exempt
+    DI-CHK-03: exempt
+    DI-CHK-04: exempt
+    DI-CHK-05: exempt
+    DI-CHK-06: exempt
+    DI-CHK-07: exempt
+    DI-CHK-08: exempt
+    DI-W601: exempt
+    DI-W604: exempt
+    DI-W605: exempt
+    DI-W501: exempt
+    DI-W502: exempt
+    DI-W701: exempt
+    DI-E201: exempt
+    DI-E301: exempt
+    DI-E401: exempt
+    DI-E801: exempt
+    cannot_check: exempt
+  checklist:
+    pay_stubs_30_days: uw.employment_docs
+    w2_two_years: uw.employment_docs
+    tax_returns_two_years: uw.tax_returns
+    bank_statements_2_months: uw.assets.deposits
+    credit_report_120_days: uw.credit.report_age
+    signed_application: lm.application
+    hardship_letter: lm.hardship

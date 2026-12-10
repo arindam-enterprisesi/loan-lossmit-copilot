@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
 # The compose `web` service is a placeholder that would take port 3000 from the real frontend.
-SERVICES = ["postgres", "redis", "api", "worker"]
+SERVICES = ["postgres", "redis", "neo4j", "api", "worker"]
 FRONTEND_PORT = 3000
 
 

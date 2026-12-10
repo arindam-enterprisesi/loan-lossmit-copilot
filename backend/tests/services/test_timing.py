@@ -131,7 +131,7 @@ def test_the_shipped_rules_are_the_three_of_the_research_and_illustrative() -> N
     assert [(r.passage_id, r.event, r.days, r.counting) for r in config.rules] == [
         ("reg-x-1024-41.b", CaseEventKind.APPLICATION_RECEIVED, 5, BUSINESS),
         ("reg-x-1024-41.f", CaseEventKind.EARLIEST_UNPAID_DUE_DATE, 120, CALENDAR),
-        ("reg-x-1024-41.c", CaseEventKind.APPLICATION_COMPLETE, 30, CALENDAR),
+        ("reg-x-1024-41.c.1", CaseEventKind.APPLICATION_COMPLETE, 30, CALENDAR),
     ]
     assert [(h.step, h.draft_type) for r in config.rules for h in r.holds] == [
         (TimingStep.RELEASE, DraftType.BORROWER_STATUS_UPDATE)

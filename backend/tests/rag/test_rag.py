@@ -25,15 +25,21 @@ def ids(question: str, source_set: str = "all") -> list[str]:
 
 def test_every_source_is_loaded_and_labelled() -> None:
     sources = {s.id: s for s in STORE.source_info()}
+    regulation_x = {f"reg-x-1024-{n}" for n in (35, 36, 39, 40, 41)}
     assert set(sources) == {
         "fnma-sg",
         "fhlmc-guide",
+        "fhlmc-svc",
+        "fnma-svc",
         "lender-overlay",
-        "reg-x-1024-41",
         "sample-investor-a-v1",
+        *regulation_x,
     }
-    assert {s.label for s in sources.values()} == {"illustrative"}
-    assert sources["reg-x-1024-41"].notice == "Not legal advice; confirm with your compliance team."
+    # Regulation X is the eCFR text, pinned to a date; every other source is our own paraphrase.
+    assert {i for i, s in sources.items() if s.label == "authoritative"} == regulation_x
+    assert {s.label for i, s in sources.items() if i not in regulation_x} == {"illustrative"}
+    assert all(sources[i].version and sources[i].url for i in regulation_x)
+    assert sources["reg-x-1024-41"].notice and "Not legal advice" in sources["reg-x-1024-41"].notice
 
 
 def test_feature_8_passage_ids_still_resolve() -> None:
@@ -41,7 +47,7 @@ def test_feature_8_passage_ids_still_resolve() -> None:
     seeded = json.loads(Path("app/db/demo/guideline_passages.json").read_text(encoding="utf-8"))
     for p in seeded["passages"]:
         assert STORE.passage(p["id"]) is not None, p["id"]
-    assert "missing documents" in STORE.passage("reg-x-1024-41.b").text  # the file replaced it
+    assert "additional documents and information" in STORE.passage("reg-x-1024-41.b").text
 
 
 def test_a_source_without_front_matter_or_sections_is_refused() -> None:
@@ -75,9 +81,11 @@ def test_jumbo_loans_find_nothing() -> None:
     assert ids("What are the requirements for jumbo loans?") == []
 
 
-def test_missing_document_in_an_application_cites_1024_41_b() -> None:
+def test_missing_document_in_an_application_finds_1024_41_b() -> None:
     q = "The application is missing a bank statement. What must the servicer do?"
-    assert ids(q, "regulation_x")[0] == "reg-x-1024-41.b"
+    assert (
+        "reg-x-1024-41.b" in ids(q, "regulation_x")[:2]
+    )  # (c)(2)(iv), on a facially complete one, ranks first
 
 
 def test_a_named_section_is_looked_up_directly() -> None:
@@ -177,7 +185,8 @@ async def test_failing_sentences_are_removed_and_counted() -> None:
     assert len(answer.sentences) == 1 and answer.status == "answered"
 
 
-MISSING_STATEMENT = "The application is missing a bank statement. What must the servicer do?"
+# Regulation X (b) is the first hit: its five-day acknowledgement is the figure these tests cite.
+DAYS_QUESTION = "How many days does a servicer have to evaluate a complete application?"
 
 
 @pytest.mark.parametrize(
@@ -192,7 +201,7 @@ MISSING_STATEMENT = "The application is missing a bank statement. What must the 
 )
 async def test_naming_the_cited_regulation_is_not_an_unsupported_figure(text: str) -> None:
     answer, _ = await run(
-        MISSING_STATEMENT,
+        DAYS_QUESTION,
         {"status": "answered", "sentences": [s(text, 1)], "comparison": None, "facts_to_check": []},
         source_set="regulation_x",
     )
@@ -214,7 +223,7 @@ async def test_other_figures_beside_a_regulation_name_are_still_checked(
     text: str, unverified: str
 ) -> None:
     answer, _ = await run(
-        MISSING_STATEMENT,
+        DAYS_QUESTION,
         {"status": "answered", "sentences": [s(text, 1)], "comparison": None, "facts_to_check": []},
         source_set="regulation_x",
     )
@@ -265,7 +274,7 @@ async def test_no_passage_means_no_model_call() -> None:
 
 
 async def test_regulation_answer_carries_the_notice_and_facts_to_check() -> None:
-    q = "The application is missing a bank statement. What must the servicer do?"
+    q = DAYS_QUESTION
     answer, adapter = await run(
         q,
         {

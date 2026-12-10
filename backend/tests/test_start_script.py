@@ -43,7 +43,7 @@ def test_starts_the_backend_then_migrates_then_stops(
     start.main([])
     assert commands == [
         "docker compose stop web",
-        "docker compose up -d --wait --wait-timeout 180 postgres redis api worker",
+        "docker compose up -d --wait --wait-timeout 180 postgres redis neo4j api worker",
         "docker compose exec -T api alembic upgrade head",
         "docker compose stop",
     ]
@@ -53,7 +53,7 @@ def test_flags(start: ModuleType, commands: list[str]) -> None:
     start.main(["--build", "--no-migrate", "--keep-backend"])
     assert commands == [
         "docker compose stop web",
-        "docker compose up -d --wait --wait-timeout 180 --build postgres redis api worker",
+        "docker compose up -d --wait --wait-timeout 180 --build postgres redis neo4j api worker",
     ]
 
 

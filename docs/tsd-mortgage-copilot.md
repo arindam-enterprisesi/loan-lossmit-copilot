@@ -280,7 +280,7 @@ result is exactly the keyword result and the record says `keyword_only` with one
 `preparing`, `service_error`, `timeout`, `model_mismatch`). Only the question is ever embedded, never a case fact.
 Everything that answers a question calls `RagStore.retrieve()` (kept so by `tests/rag/test_search_callers.py`).
 
-**Answer** (`POST /guidelines/ask`): retrieve → model (`answer@1`) writes short sentences with citations → code removes any
+**Answer** (`POST /guidelines/ask`): retrieve → model (`answer@2`) writes short sentences with citations → code removes any
 sentence whose citation, quote or figure fails. No passage → "no supporting passage found" and no model call. Feedback goes
 to `POST /guidelines/answers/{id}/feedback`. The question, answer, removed sentences and retrieval record go to the audit
 event `guideline.asked`.
@@ -526,7 +526,7 @@ other-pillar case; never a hint about another borrower's data), 409 (`file_locke
 | Use | Shape | Tools |
 |---|---|---|
 | Classify, extract, label transactions, read the hardship letter, explain an income flag | One structured call each (`classify@2`, `extract@3`, `label-transactions@1`, `hardship@1`, `income-explain@1`) | None |
-| Guideline answer | One structured call after retrieval (`answer@1`) | None |
+| Guideline answer | One structured call after retrieval (`answer@2`) | None |
 | Underwriting copilot | Graph: Supervisor, two sub-agents with tools, Writer, Critic | Section 6.3 |
 | Loss mitigation recommendation | Graph: Supervisor, three sub-agents with tools, Writer, Critic | Section 7.4 |
 | Communications drafter | One call for the free sections | None |

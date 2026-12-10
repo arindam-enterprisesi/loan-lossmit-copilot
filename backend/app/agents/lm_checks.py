@@ -45,7 +45,12 @@ class LmCheck:
         named = [f"reg-x-{part}-{sub}.{letter}" for part, sub, letter in _SECTION.findall(sentence)]
         for source in self.sources:
             named += re.findall(rf"\b{re.escape(source)}(?:\.[a-z0-9-]+)+", sentence)
-        return [p for p in dict.fromkeys(named) if p not in self.retrieved]
+        # A long Regulation X paragraph is stored as parts (c.1, c.2.i ...): reading any part of
+        # "1024.41(c)" is reading that section, so a named id also matches the ids under it.
+        return [p for p in dict.fromkeys(named) if not self._was_read(p)]
+
+    def _was_read(self, passage_id: str) -> bool:
+        return any(r == passage_id or r.startswith(f"{passage_id}.") for r in self.retrieved)
 
     def _unresolved_refs(self, sentence: str) -> list[str]:
         unknown = [r for r in _REF.findall(sentence) if r not in self.known_refs]

@@ -1,4 +1,4 @@
-"""The cited answer (Feature Design 5.4 steps 4 to 8): retrieve, call answer@1, check in code.
+"""The cited answer (Feature Design 5.4 steps 4 to 8): retrieve, call answer@2, check in code.
 
     answer = await ask("How is overtime income evaluated?", "all")
 
@@ -29,11 +29,12 @@ from app.llm.checks import check_figures, decision_words, normalise, numbers_in
 from app.llm.gateway import Gateway, get_gateway
 from app.llm.tasks import clean_text
 from app.prompts.schemas.guidelines import GuidelineAnswerResult
+from app.rag.links import PHRASES
 from app.rag.store import Hit, RagStore, get_rag_store
 
 NO_SUPPORT = "no supporting passage found"
 TASK = "guideline_answer"
-PROMPT_ID = "answer@1"
+PROMPT_ID = "answer@2"
 
 
 @dataclass
@@ -66,7 +67,20 @@ class CheckedAnswer:
         return out
 
 
+def link_line(hit: Hit, markers: dict[str, int]) -> str:
+    """What the system knows about how an added passage relates to the one it was found from."""
+    if not hit.relation:
+        return ""
+    if hit.relation == "concept":
+        return f"\nLink: found through the concept {clean_text(hit.linked_from or '')}"
+    via = markers.get(hit.linked_from or "")
+    if via is None:
+        return ""
+    return f"\nLink: this passage {PHRASES.get(hit.relation, hit.relation)} [{via}]"
+
+
 def format_passages(hits: Sequence[Hit]) -> str:
+    markers = {hit.passage.id: n for n, hit in enumerate(hits, start=1)}
     blocks = []
     for marker, hit in enumerate(hits, start=1):
         s = hit.source
@@ -74,6 +88,7 @@ def format_passages(hits: Sequence[Hit]) -> str:
             f"[{marker}] {clean_text(s.title)} | section {clean_text(hit.passage.section)}: "
             f"{clean_text(hit.passage.heading)} | {s.label}"
             + (f" | version {clean_text(s.version)}" if s.version else "")
+            + link_line(hit, markers)
             + f"\n{clean_text(hit.passage.text)}"
         )
     return "\n\n".join(blocks)

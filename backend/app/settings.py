@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://copilot:copilot@localhost:5432/copilot"
     redis_url: str = "redis://localhost:6379/0"
 
+    # The rulebook graph in Neo4j: a derived, read-only copy of the guideline links and concepts
+    # (CLAUDE.md rule 7 is about model SDKs; the driver is imported only under app/services/graph).
+    # Unset means "no graph": the guideline assistant uses the same links from memory.
+    neo4j_uri: str | None = None
+    neo4j_user: str = "neo4j"
+    neo4j_password: SecretStr = SecretStr("copilot-graph")
+
     # The replicated SAP FS-CML database held in another project's Supabase. It is read through
     # Supabase's REST API with the project's publishable (anon) key, which only reads what the
     # project's Row-Level Security allows. Unset means "no replica": nothing else changes.

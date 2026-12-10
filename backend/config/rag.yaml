@@ -1,6 +1,6 @@
 # Guideline assistant settings (Feature Design 5.3 and 5.5). Read by app/rag/config.py.
 # Every setting carries a label and a source (CLAUDE.md rule 4). Bump `version` when a value changes.
-version: "2026-12-03.1"
+version: "2026-12-10.1"
 label: illustrative
 source: >-
   Feature Design 5.3 and 5.5, illustrative settings chosen for the demo; the search-by-meaning
@@ -31,11 +31,13 @@ bm25_b: "0.75"
 
 # --- search by meaning (used only when retrieval is "hybrid") ---
 
-# A passage counts as a meaning match from this cosine similarity (0 to 1). 0.27 is a demo value
-# set on 2026-12-03 and NOT tuned: it was tried only on a few questions already seen. An
-# uncovered question reached 0.267 then, so the margin is very small and another uncovered
-# question may pass. Tuning (T043) replaces it.
-min_similarity: "0.27"
+# A passage counts as a meaning match from this cosine similarity (0 to 1). 0.30 was chosen on
+# 2026-12-10 from the sweep (`python -m app.rag.evaluate --sweep`) on the 84-passage corpus with
+# "sentences": it keeps every fixed question and finds 7 of the 14 reworded ones (the 0.27 "titled"
+# setting found 5). It is still NOT tuned: the reworded set is unreviewed, two reworded questions
+# with no support still return a passage at every cut-off, and 0.20 to 0.26 would find more but
+# lets uncovered questions through. Review the set, then tune again.
+min_similarity: "0.30"
 
 # Reciprocal rank fusion: a passage scores weight / (rrf_k + rank) in each ranking it is in.
 rrf_k: 60
@@ -51,7 +53,24 @@ retry_after_seconds: 60
 
 # What is embedded for a passage: "titled" (source title, section, heading and text), "untitled"
 # (without the source title) or "sentences" (one vector per sentence).
-passage_text: titled
+passage_text: sentences
+
+# --- concepts and links (guideline-graph-rag, 2026-12-10; illustrative, not yet tuned) ---
+
+# Rewrite a word the corpus does not use ("DTI") into the phrase it does ("debt-to-income ratio")
+# before searching. The list is data/sources/concepts.yaml, written by us and reviewed in a PR.
+alias_expand: true
+
+# After the ranking, add passages linked to the hits (overrides, implements, refers to, parent,
+# and the passages of a matched concept), from the same files, held in memory or read from Neo4j.
+graph_expand: true
+# At most this many linked passages are added beyond top_k. A linked passage is only added if it is in the
+# question's source set, and never when search found nothing.
+expand_limit: 3
+# How far to follow links from a hit. 1 is a hit's direct neighbours.
+max_hops: 1
+# Longest wait for Neo4j before the same links are read from memory.
+graph_query_timeout_seconds: "2"
 
 # Shown with every answer that cites a regulation (Feature Design 5.2 step 6).
 regulation_notice: "Not legal advice; confirm with your compliance team."

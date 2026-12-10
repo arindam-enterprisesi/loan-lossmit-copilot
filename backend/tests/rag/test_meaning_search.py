@@ -10,6 +10,7 @@ import pytest
 from app.llm.types import AdapterResponse
 from app.rag import meaning
 from app.rag.answer import ask
+from app.rag.config import get_rag_config
 
 # Imported by name so the startup fixture in tests/conftest.py does not replace it here.
 from app.rag.meaning import enable_meaning_search
@@ -23,8 +24,18 @@ PAY_STUB = "fnma-sg.B3-3.1-02"
 PAY_STUB_TEXT = "| B3-3.1-02 "  # only in that passage's embedded text
 
 
+def titled_store() -> RagStore:
+    """The fake embeddings key on a passage's whole embedded text, so these tests embed it whole.
+
+    (The shipped setting is "sentences": one vector per sentence.)
+    """
+    base = get_rag_config()
+    off = {"alias_expand": False, "graph_expand": False}
+    return build_store(config=base.model_copy(update={"passage_text": "titled", **off}))
+
+
 async def meaning_store(similarities: Mapping[str, float]) -> tuple[RagStore, FakeEmbeddings]:
-    store = build_store()
+    store = titled_store()
     fake = FakeEmbeddings(similarities)
     state = await meaning.prepare(store, meaning_gateway(fake), MemoryVectorRepository())
     assert state == "ready"
@@ -46,7 +57,7 @@ async def test_a_reworded_question_is_found_by_meaning() -> None:
 
 
 async def test_below_the_cut_off_nothing_is_found() -> None:
-    cut_off = float(build_store().config.min_similarity)
+    cut_off = float(titled_store().config.min_similarity)
     store, _ = await meaning_store({PAY_STUB_TEXT: cut_off - 0.01})
     found = await store.retrieve(QUESTION)
     assert found.hits == [] and found.record.passages == []
@@ -54,7 +65,7 @@ async def test_below_the_cut_off_nothing_is_found() -> None:
 
 
 async def test_only_the_chosen_source_set_is_returned() -> None:
-    title = build_store().source("reg-x-1024-41").title
+    title = titled_store().source("reg-x-1024-41").title
     store, _ = await meaning_store({title: 0.6, PAY_STUB_TEXT: 0.5})
     regulation = await store.retrieve(QUESTION, "regulation_x")
     assert regulation.hits and all(h.source.id == "reg-x-1024-41" for h in regulation.hits)

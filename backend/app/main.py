@@ -35,6 +35,7 @@ from app.api.routers import (
 from app.db.tenant import log_rls_status
 from app.llm.tracing import configure_tracing
 from app.rag import meaning
+from app.services.graph.attach import enable_graph_links
 from app.services.queue import close_queue
 from app.services.sap_sync.connection import log_startup_check
 from app.settings import get_settings
@@ -67,6 +68,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await log_startup_check()  # one console line: is the SAP replica connected? (never fatal)
     await log_rls_status()  # and one: is tenant isolation really in force? (never fatal)
     meaning.enable_meaning_search()  # prepares in the background when retrieval is hybrid
+    enable_graph_links()  # reads links from Neo4j when NEO4J_URI is set; memory otherwise
     yield
     await close_queue()  # the job queue's Redis connection is opened on first use
 

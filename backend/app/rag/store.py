@@ -12,24 +12,33 @@ Retrieval (Feature Design 5.4 steps 2 to 4) runs in code:
 been switched on (``app.rag.meaning``) it combines both rankings (``app.rag.hybrid``), and
 otherwise it returns the keyword results. Its record says which of the two happened.
 
+Two steps wrap that (guideline-graph-rag). Before searching, an alias ("DTI") is replaced by the
+phrase the corpus uses (``app.rag.concepts``). After ranking, passages linked to the hits (one that
+overrides a hit, one the hit refers to, the passages of a matched concept) are added, up to
+``expand_limit`` and only from the question's source set (``app.rag.links``, or the Neo4j copy of
+the same links). Neither step runs when search found nothing, so "no passage, no model call" holds.
+
 The scores are search relevance, not money or a ratio about a borrower, so they are floats.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from app.rag.concepts import ConceptIndex, Rewrite, load_concepts
 from app.rag.config import RagConfig, get_rag_config
 from app.rag.hybrid import fuse
-from app.rag.sources import SOURCE_SETS, Passage, Source, load_all
+from app.rag.links import Link, LinkGraph, PassageLinks
+from app.rag.sources import SOURCE_SETS, Passage, Source, load_all, sources_dir
 from app.services.guidelines import GuidelinePassage, GuidelineSource
 
 log = logging.getLogger("app.rag.store")
@@ -47,6 +56,7 @@ STOPWORDS = frozenset(
     """.split()  # noqa: SIM905
 )
 _WORD = re.compile(r"[a-z0-9]+")
+_REG_X_PREFIX = "reg-x-"
 _SECTION_REF = re.compile(r"\b(?:[A-Z]\d+-\d+(?:\.\d+)*(?:-\d+)?|\d{4}\.\d+(?:\([a-z]\))?)", re.I)
 
 
@@ -71,7 +81,11 @@ class Hit:
     direct: bool = False  # the question named this section
     similarity: float | None = None  # cosine similarity, when found by meaning
     fused: float | None = None  # fused rank score; none in keyword-only results
-    found_by: tuple[str, ...] = ()  # "section", "words", "meaning"
+    found_by: tuple[str, ...] = ()  # "section", "words", "meaning", "graph"
+    # For a passage added from the links: the passage (or concept) it was found from, and what it
+    # is to it (see app.rag.links). Empty for a search hit.
+    linked_from: str | None = None
+    relation: str | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +98,8 @@ class SearchRecord:
     model: str | None  # the embedding model, when hybrid
     settings_version: str
     passages: list[dict[str, Any]]
+    concepts: list[str] = field(default_factory=list)  # concepts an alias in the question matched
+    links: str | None = None  # where links came from: "memory", "neo4j", or why memory was used
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -126,9 +142,15 @@ class RagStore:
         sources: dict[str, Source],
         passages: dict[str, Passage],
         config: RagConfig | None = None,
+        concepts: ConceptIndex | None = None,
     ) -> None:
         self.config = config or get_rag_config()
         self.meaning: MeaningSearch | None = None  # attached by app.rag.meaning
+        # In-memory links are always there; a Neo4j-backed source may replace `links`
+        # (app.services.graph).
+        self.memory_links: PassageLinks = LinkGraph(passages)
+        self.links: PassageLinks = self.memory_links
+        self.concepts = concepts
         self._sources = sources
         self._passages = passages
         # The source title is indexed with each passage: "under Sample Investor A" or "Freddie Mac"
@@ -209,8 +231,9 @@ class RagStore:
         for pid in allowed:
             p = self._passages[pid]
             names = {p.section.lower(), p.section.split(".")[0].lower()}
-            if p.source_id == "reg-x-1024-41":
-                names.add(f"1024.41({p.section.lower()})")
+            if p.source_id.startswith(_REG_X_PREFIX):
+                number = p.source_id.removeprefix(_REG_X_PREFIX).replace("-", ".")
+                names.add(f"{number}({p.section.split('.')[0].lower()})")
             if names & wanted:
                 found.append(pid)
         return found
@@ -279,26 +302,37 @@ class RagStore:
         self, question: str, source_set: str = "all", k: int | None = None
     ) -> Retrieval:
         """Keyword and meaning results combined; keyword results alone when meaning search is
-        not available. A failure of meaning search is recorded, never raised."""
+        not available. A failure of meaning search or of the links is recorded, never raised."""
         k, allowed = self._scope(source_set, k)
+        rewrite = self._rewrite(question)
+        hits, reason = await self._ranked(rewrite.question, allowed, k)
+        hits, links_used = await self._expand(hits, rewrite, allowed)
+        return self._retrieval(hits, reason, rewrite, links_used)
+
+    def _rewrite(self, question: str) -> Rewrite:
+        if self.concepts is None or not self.config.alias_expand:
+            return Rewrite(question)
+        return self.concepts.rewrite(question)
+
+    async def _ranked(
+        self, question: str, allowed: set[str], k: int
+    ) -> tuple[list[Hit], str | None]:
+        """The ranked hits and the reason meaning search was not used (None when it was)."""
         sections = self._section_hits(question, allowed)
         keywords = self._keyword_hits(question, allowed)
         plain = self._combine(sections, keywords, k)
         if self.meaning is None:
-            reason = "disabled" if self.config.retrieval == "lexical" else "not_prepared"
-            return self._retrieval(plain, reason)
+            return plain, "disabled" if self.config.retrieval == "lexical" else "not_prepared"
         # No word to match and no section named: nothing to search for, so nothing to embed.
         if not sections and not terms(question):
-            return self._retrieval(plain, self.meaning.unavailable)
+            return plain, self.meaning.unavailable
         try:
             matches = await self.meaning.matches(question, allowed)
         except MeaningUnavailable as exc:
-            return self._retrieval(plain, exc.reason)
+            return plain, exc.reason
         except Exception as exc:
             log.warning("search by meaning failed: %s", type(exc).__name__)
-            return self._retrieval(
-                plain, "timeout" if isinstance(exc, TimeoutError) else "service_error"
-            )
+            return plain, "timeout" if isinstance(exc, TimeoutError) else "service_error"
         known = {h.passage.id: h for h in (*keywords, *sections)}
         fused = fuse(
             [h.passage.id for h in sections],
@@ -318,9 +352,59 @@ class RagStore:
             )
             for f in fused
         ]
-        return self._retrieval(hits, None)
+        return hits, None
 
-    def _retrieval(self, hits: list[Hit], reason: str | None) -> Retrieval:
+    async def _expand(
+        self, hits: list[Hit], rewrite: Rewrite, allowed: set[str]
+    ) -> tuple[list[Hit], str | None]:
+        """Add linked passages after the ranking. Returns the hits and where the links came from."""
+        limit = self.config.expand_limit
+        if not self.config.graph_expand or not hits or limit == 0:
+            return hits, None
+        have = {h.passage.id for h in hits}
+        linked, used = await self._links_of(hits)
+        if self.concepts is not None and rewrite.concepts:
+            linked += [
+                Link(pid, "concept", cid)
+                for cid in rewrite.concepts
+                for pid in self.concepts.passages_of((cid,))
+            ]
+        extra: list[Hit] = []
+        for link in linked:
+            if link.passage_id in have or link.passage_id not in allowed:
+                continue  # already shown, or outside the question's source set
+            have.add(link.passage_id)
+            extra.append(
+                replace(
+                    self._hit(link.passage_id, found_by=("graph",)),
+                    linked_from=link.via,
+                    relation=link.relation,
+                )
+            )
+            if len(extra) == limit:
+                break
+        return [*hits, *extra], used
+
+    async def _links_of(self, hits: list[Hit]) -> tuple[list[Link], str]:
+        ids = [h.passage.id for h in hits]
+        hops = self.config.max_hops
+        if self.links is self.memory_links:
+            return await self.memory_links.neighbours(ids, hops), "memory"
+        try:
+            async with asyncio.timeout(float(self.config.graph_query_timeout_seconds)):
+                return await self.links.neighbours(ids, hops), self.links.name
+        except Exception as exc:
+            log.warning("links from %s failed: %s", self.links.name, type(exc).__name__)
+            reason = "timeout" if isinstance(exc, TimeoutError) else "service_error"
+            return await self.memory_links.neighbours(ids, hops), f"memory:{reason}"
+
+    def _retrieval(
+        self,
+        hits: list[Hit],
+        reason: str | None,
+        rewrite: Rewrite | None = None,
+        links_used: str | None = None,
+    ) -> Retrieval:
         hybrid = reason is None
         record = SearchRecord(
             mode="hybrid" if hybrid else "keyword_only",
@@ -334,18 +418,35 @@ class RagStore:
                     "score": round(h.score, 4),
                     "similarity": None if h.similarity is None else round(h.similarity, 4),
                     "fused": None if h.fused is None else round(h.fused, 6),
+                    **(
+                        {"linked_from": h.linked_from, "relation": h.relation} if h.relation else {}
+                    ),
                 }
                 for h in hits
             ],
+            concepts=list(rewrite.concepts) if rewrite else [],
+            links=links_used,
         )
         return Retrieval(hits, record)
 
 
 def build_store(directory: Path | None = None, config: RagConfig | None = None) -> RagStore:
     sources, passages = load_all(directory)
-    return RagStore(sources, passages, config)
+    concepts_file = (directory or sources_dir()) / "concepts.yaml"
+    concepts = ConceptIndex(load_concepts(concepts_file)) if concepts_file.is_file() else None
+    if concepts is not None:
+        concepts = _known_only(concepts, passages)
+    return RagStore(sources, passages, config, concepts)
 
 
 @lru_cache
 def get_rag_store() -> RagStore:
     return build_store()
+
+
+def _known_only(concepts: ConceptIndex, passages: dict[str, Passage]) -> ConceptIndex:
+    """A store built from another directory may lack passages a concept names; leave those out."""
+    file = concepts.file.model_copy(deep=True)
+    for c in file.concepts:
+        c.passages = [p for p in c.passages if p in passages]
+    return ConceptIndex(file)

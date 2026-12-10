@@ -23,6 +23,7 @@ from app.services.classification import get_classifier
 from app.services.credit_runs import run_credit_job
 from app.services.document_config import get_document_fields, get_validation_config
 from app.services.extractor import get_extractor
+from app.services.graph.attach import enable_graph_links
 from app.services.hardship import run_hardship_job
 from app.services.income_runs import run_income_job
 from app.services.ingestion_config import get_ingestion_config
@@ -41,6 +42,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     drop_blank_aws_env()
     configure_tracing()  # LangSmith, when LANGSMITH_TRACING is on; before any model call
     meaning.enable_meaning_search()  # prepares in the background when retrieval is hybrid
+    enable_graph_links()  # reads links from Neo4j when NEO4J_URI is set; memory otherwise
     settings = get_settings()
     logger.info(
         "worker started (PIPELINE_LLM=%s, OCR_ENGINE=%s)",

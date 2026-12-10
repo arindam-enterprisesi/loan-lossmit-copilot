@@ -533,7 +533,9 @@ PAY_STUB = "fnma-sg.B3-3.1-02"
 
 
 async def meaning_ctx(similarities: dict[str, float]) -> ToolContext:
-    store = build_store()
+    # The fake keys on a passage's whole embedded text, so embed it whole (shipped: "sentences").
+    base = get_rag_store().config
+    store = build_store(config=base.model_copy(update={"passage_text": "titled"}))
     fake = FakeEmbeddings(similarities)
     await meaning.prepare(store, meaning_gateway(fake), MemoryVectorRepository())
     return make_ctx(store=store)

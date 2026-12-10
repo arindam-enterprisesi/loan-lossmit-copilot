@@ -15,6 +15,7 @@ flowchart LR
   API -->|enqueue| Q[("Redis")]
   Q --> W["arq worker (backend/app/worker.py)"]
   W --> DB
+  API --> N4[("Neo4j: derived copy of guideline<br/>links and case trails, read-only")]
   API --> S3[("S3: documents, page images")]
   W --> S3
   W --> GW["LLM Gateway (backend/app/llm)"]
@@ -160,10 +161,12 @@ the case's facts to check.
 ## Guideline retrieval (Feature 5)
 
 Sources are Markdown files in `data/sources/` (one passage per section, ID `<source>.<section>`),
-plus the seeded Sample Investor A passages. All are labelled illustrative. There are two ways to find
+plus the seeded Sample Investor A passages. Regulation X (12 CFR 1024.35, .36, .39, .40, .41) is the
+eCFR text and labelled authoritative; everything else is an illustrative paraphrase. Passages carry
+topics and links, checked by `python -m app.rag.lint`. There are two ways to find
 passages, chosen by `retrieval` in `backend/config/rag.yaml`. **It is `hybrid` since 2026-12-03, as a
 demo setting**: it was switched on before a person reviewed the reworded question set and before the
-cut-off (`min_similarity`, 0.27) was tuned, so the conditions under Evaluation are not yet shown to
+cut-off (`min_similarity`, now 0.30) was tuned, so the conditions under Evaluation are not yet shown to
 hold.
 
 | Search | How | Where |
@@ -194,6 +197,22 @@ is sent as a throwaway query, because the first call to the service in a new pro
 or `model_mismatch`. Nothing is raised to the person asking. A later search starts one new
 preparation once `retry_after_seconds` has passed, or at once when the configured model changed,
 without waiting for it. The times, cut-off and weights are in `rag.yaml`, labelled `illustrative`.
+
+**Aliases and linked passages** (guideline-graph-rag). Before searching, an alias from
+`data/sources/concepts.yaml` is replaced by the phrase the guides use ("DTI" becomes "debt-to-income
+ratio"). After ranking, `retrieve()` adds passages linked to the hits (overrides, implements, refers
+to, supersedes, parent, and the passages of a matched concept), at most `expand_limit` and only from
+the question's source set. The links are read from memory (`app/rag/links.py`) or from a Neo4j copy
+(`app/services/graph/`, when `NEO4J_URI` is set), with memory as the fallback. Neo4j is a derived,
+read-only copy rebuilt from `data/sources`; nothing depends on it, and only `app/services/graph`
+imports its driver (`tests/llm/test_provider_isolation.py`). See `docs/rag-pipeline.md`.
+
+**Case trail graph.** The same Neo4j database also holds a derived copy of one case's evidence trail
+(ids, versions, timestamps and codes only), built from Postgres by `python -m
+app.services.graph.rebuild --case LM-0001`. `python -m app.services.graph.trace why` shows what a
+finding, flag, calculation, waterfall option or timing item rests on; `trace impact` shows which cases
+and reports relied on a passage, rule set, prompt or policy pack, and `--dangling` finds citations to
+passage ids that no longer exist. No API route or screen reads it yet. See `docs/case-trail-graph.md`.
 
 **Records.** Each retrieval records the mode, reason, model, settings version and, per passage, how
 it was found (`section`, `words`, `meaning`), its keyword score, similarity and fused score. The

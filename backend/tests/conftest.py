@@ -27,6 +27,19 @@ def no_meaning_search_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.rag.meaning.enable_meaning_search", lambda *args, **kwargs: None)
 
 
+@pytest.fixture(autouse=True)
+def search_without_alias_or_graph_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests are about how passages are ranked and found. The alias rewrite and the linked
+    passages added after ranking (guideline-graph-rag) are off for them, so a result is exactly the
+    ranking; tests of those two steps build their own store with the settings on."""
+    from app.rag.config import get_rag_config
+    from app.rag.store import get_rag_store
+
+    off = get_rag_config().model_copy(update={"alias_expand": False, "graph_expand": False})
+    monkeypatch.setattr("app.rag.store.get_rag_config", lambda: off)
+    monkeypatch.setattr(get_rag_store(), "config", off)
+
+
 @dataclass(frozen=True)
 class Rendered:
     out: Path

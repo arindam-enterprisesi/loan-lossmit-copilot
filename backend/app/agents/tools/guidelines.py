@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.agents.tools.base import Tool, ToolContext, ToolError, ToolOutput
 from app.llm.tasks import clean_text
+from app.rag.links import PHRASES
 from app.rag.store import Hit, SearchRecord
 
 
@@ -41,6 +42,8 @@ def _how(hit: Hit) -> str:
         found.append(f"words {hit.score:.2f}")
     if hit.similarity is not None:
         found.append(f"meaning {hit.similarity:.2f}")
+    if hit.relation:
+        found.append(f"linked: {hit.relation} {hit.linked_from}")
     return ", ".join(found)
 
 
@@ -85,6 +88,11 @@ async def search_passages(ctx: ToolContext, args: SearchPassagesArgs) -> ToolOut
             f"[{passage.id}] {hit.source.title}, section {passage.section}: {passage.heading} "
             f"| {hit.source.label}"
         )
+        if hit.relation and hit.relation != "concept":
+            phrase = PHRASES.get(hit.relation, hit.relation)
+            header += f" | link: this passage {phrase} [{hit.linked_from}]"
+        elif hit.relation:
+            header += f" | link: found through the concept {clean_text(hit.linked_from or '')}"
         blocks.append(f"{header}\n{excerpt}")
         passages.append(
             {
@@ -96,6 +104,11 @@ async def search_passages(ctx: ToolContext, args: SearchPassagesArgs) -> ToolOut
                 "direct": hit.direct,
                 "found_by": list(hit.found_by),
                 "similarity": None if hit.similarity is None else round(hit.similarity, 4),
+                **(
+                    {"relation": hit.relation, "linked_from": hit.linked_from}
+                    if hit.relation
+                    else {}
+                ),
             }
         )
         ctx.retrieved.add(passage.id)

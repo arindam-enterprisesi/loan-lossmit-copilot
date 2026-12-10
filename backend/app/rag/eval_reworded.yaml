@@ -55,7 +55,7 @@ questions:
 
   - question: "Once all the paperwork for mortgage relief is in, how quickly must an answer come back?"
     source_set: regulation_x
-    expected: [reg-x-1024-41.c]
+    expected: [reg-x-1024-41.c.1]
 
   - question: "What is the earliest point repossession proceedings may be opened against a non-payer?"
     source_set: regulation_x

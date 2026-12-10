@@ -34,6 +34,12 @@ class RagConfig(BaseModel):
     prepare_timeout_seconds: int = Field(gt=0)
     retry_after_seconds: int = Field(gt=0)
     passage_text: Literal["titled", "untitled", "sentences"]
+    # The concept and alias layer and graph expansion (guideline-graph-rag).
+    alias_expand: bool
+    graph_expand: bool
+    expand_limit: int = Field(ge=0, le=10)
+    max_hops: int = Field(ge=1, le=3)
+    graph_query_timeout_seconds: Decimal = Field(gt=0)
     regulation_notice: str
 
 

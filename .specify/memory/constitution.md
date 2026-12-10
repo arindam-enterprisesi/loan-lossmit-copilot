@@ -73,6 +73,10 @@ Rationale: the worked examples are the agreed definition of correct figures.
   team's agreement before it is built.
 - `contracts/openapi.yaml` is the API contract.
 - Stack: FastAPI backend, Next.js frontend, Postgres with pgvector, Redis with an arq worker.
+  Neo4j holds a derived, read-only copy of the guideline links and concepts and of each case's
+  evidence trail (ids, versions, timestamps and codes only). It is rebuilt from `data/sources` and
+  from Postgres, never a source of truth, and the assistant works without it. Its driver is imported
+  only under `backend/app/services/graph/`.
 - Prompts live in `backend/app/prompts/<name>@<version>.md`. Provider and model per task live in
   `backend/config/llm.yaml`.
 - Logs MUST hold only IDs, task names and token counts, never document text.
@@ -103,4 +107,4 @@ or redefining a principle, MINOR for adding a principle or materially expanding 
 wording. Every plan and PR review MUST check compliance, and any exception MUST be written down with
 its reason.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-07
+**Version**: 1.2.0 | **Ratified**: 2026-12-02 | **Last Amended**: 2026-12-10

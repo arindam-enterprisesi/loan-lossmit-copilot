@@ -160,7 +160,7 @@ async def research(
         "facts_to_check": facts_to_check,
         "searches": [{"key": q.key, **(answer.search or {})} for q, answer in results],
     }
-    return output, {**model, "prompt_id": "answer@1"}
+    return output, {**model, "prompt_id": "answer@2"}
 
 
 def render_guidance(research_output: dict[str, Any] | None) -> str:
