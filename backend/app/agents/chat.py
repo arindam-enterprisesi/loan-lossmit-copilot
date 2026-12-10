@@ -6,6 +6,7 @@ writes to a case.
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import re
@@ -20,10 +21,11 @@ import sqlalchemy as sa
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import EvaluationMode, FlagStatus, RequestStatus
+from app.db.enums import CaseStatus, EvaluationMode, FlagStatus, PipelineStage, RequestStatus
 from app.db.models import (
     Application,
     ApplicationOutcome,
+    CaseStatusChange,
     Document,
     ExtractionRun,
     Flag,
@@ -38,7 +40,7 @@ from app.llm.checks import check_figures, decision_words, numbers_in
 from app.llm.gateway import Gateway, get_gateway
 from app.llm.tasks import clean_text
 from app.llm.types import Message, ToolCall, ToolResult, ToolSpec
-from app.services import lending_views, pl_underwriting
+from app.services import case_stages, lending_views, pl_underwriting
 from app.services.case_status import BORROWER_LABEL
 from app.services.credit_policy import library
 from app.settings import get_settings
@@ -46,10 +48,11 @@ from app.settings import get_settings
 logger = logging.getLogger(__name__)
 
 TASK = "portfolio_chat"
-PROMPT = "portfolio-chat@2"
+PROMPT = "portfolio-chat@3"
 MAX_STEPS = 6
 MAX_CALLS_PER_STEP = 5
 LIST_LIMIT = 25
+HISTORY_LIMIT = 20
 
 OFF = "The chat needs a model, which is switched off in this setup."
 FAILED = "The chat could not reach the model. Please try again."
@@ -333,6 +336,90 @@ async def _case_documents(session: AsyncSession, args: OneCase) -> dict[str, Any
     }
 
 
+def _status_name(value: str) -> str:
+    """A stored case status as staff read it."""
+    try:
+        return "Open" if value == CaseStatus.OPEN else BORROWER_LABEL[CaseStatus(value)]
+    except ValueError:
+        return value.replace("_", " ").capitalize()
+
+
+def _links() -> list[dict[str, str]]:
+    """The pipeline's arrows: each stage to the stage that rests on it, without the arrows that
+    another path already implies (intake, documents and hardship first; budget and confirmation
+    before the rules; then research and the report)."""
+    stages = case_stages.STAGES
+    edges = {(a, b) for b, rests_on in case_stages.RESTS_ON.items() for a in rests_on}
+    edges |= {(a, b) for a, b in itertools.pairwise(stages) if b not in case_stages.RESTS_ON}
+
+    def reaches(
+        a: PipelineStage, b: PipelineStage, skip: tuple[PipelineStage, PipelineStage]
+    ) -> bool:
+        stack, seen = [a], {a}
+        while stack:
+            here = stack.pop()
+            for x, y in edges:
+                if x == here and (x, y) != skip and y not in seen:
+                    if y == b:
+                        return True
+                    seen.add(y)
+                    stack.append(y)
+        return False
+
+    kept = [e for e in edges if not reaches(e[0], e[1], e)]
+    kept.sort(key=lambda e: (stages.index(e[0]), stages.index(e[1])))
+    return [{"from": a.value, "to": b.value} for a, b in kept]
+
+
+async def _case_pipeline(session: AsyncSession, args: OneCase) -> dict[str, Any]:
+    case = await _find(session, args.case_ref)
+    if case is None:
+        return {"found": False, "case_ref": args.case_ref}
+    out: dict[str, Any] = {"found": True, "case_ref": case["case_ref"], "has_pipeline": False}
+    if case["copilot"] != "loss_mitigation":
+        out["note"] = "Only mortgage loss mitigation cases go through the pipeline."
+        return out
+    states = await case_stages.load_states(session, uuid.UUID(case["id"]))
+    out["has_pipeline"] = True
+    out["stages"] = [
+        {
+            "stage": s.stage.value,
+            "name": case_stages.STAGE_NAMES[s.stage],
+            "status": s.status,
+            "reason": s.reason if s.status in ("waiting", "blocked", "failed") else None,
+        }
+        for s in states
+    ]
+    out["links"] = _links()
+    return out
+
+
+async def _case_history(session: AsyncSession, args: OneCase) -> dict[str, Any]:
+    case = await _find(session, args.case_ref)
+    if case is None:
+        return {"found": False, "case_ref": args.case_ref}
+    changes = await session.scalars(
+        sa.select(CaseStatusChange)
+        .where(CaseStatusChange.case_id == uuid.UUID(case["id"]))
+        .order_by(CaseStatusChange.created_at.desc())
+        .limit(HISTORY_LIMIT)
+    )
+    return {
+        "found": True,
+        "case_ref": case["case_ref"],
+        "changes": [
+            {
+                "date": c.created_at.date().isoformat(),
+                "from": _status_name(c.from_status),
+                "to": _status_name(c.to_status),
+                "reason": c.reason,
+                "by": "the system" if c.actor_id is None else "a team member",
+            }
+            for c in changes
+        ],
+    }
+
+
 async def _loan_policy(session: AsyncSession, args: NoArguments) -> dict[str, Any]:
     entries = library(datetime.now(UTC).date())
     return {"rules": [{"id": key, **entry} for key, entry in entries.items()]}
@@ -358,6 +445,16 @@ TOOLS: dict[str, tuple[str, type[BaseModel], Runner]] = {
         "One case's documents and the values read from them.",
         OneCase,
         _case_documents,
+    ),
+    "case_pipeline": (
+        "One mortgage loss mitigation case's pipeline: each stage and where it stands.",
+        OneCase,
+        _case_pipeline,
+    ),
+    "case_history": (
+        "One case's status changes over time, newest first, each with its date and reason.",
+        OneCase,
+        _case_history,
     ),
     "loan_policy": (
         "The whole Barbados personal loan policy: every limit and rate, and the quoted clauses, "
@@ -496,8 +593,13 @@ async def ask(
     return answer
 
 
+async def case_ids(session: AsyncSession) -> dict[str, str]:
+    """Case reference to case ID, for the cases staff may see. A card uses it to link to a case."""
+    return {c["case_ref"]: c["id"] for c in await _cases(session)}
+
+
 async def _citations(session: AsyncSession, answer: Answer) -> list[dict[str, Any]]:
-    ids = {c["case_ref"]: c["id"] for c in await _cases(session)}
+    ids = await case_ids(session)
     citations: list[dict[str, Any]] = [
         {"type": "case", "case_ref": ref, "id": ids[ref]}
         for ref in dict.fromkeys(_CASE_REF.findall(answer.text))

@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
+import uuid
 from collections.abc import Sequence
 from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents import chat
-from app.db.enums import Role
+from app.agents import a2ui_compose, chat
+from app.db.enums import PipelineStage, Role
+from app.db.models import CaseStatusChange, ChatMessage
 from app.db.seed import seed, user_id
 from app.llm.gateway import StepResult
 from app.llm.types import Message, ToolCall
@@ -78,6 +82,7 @@ async def test_conversations_are_kept_and_belong_to_their_owner(
     reply = await client.post(f"{URL}/messages", headers=mine, json={"question": "Any cases?"})
     assert reply.status_code == 200, reply.text
     assert reply.json()["answer"]["content"] == chat.OFF  # tests run with models switched off
+    assert reply.json()["answer"]["surfaces"] == []  # and a switched-off answer has no cards
     conversation = reply.json()["conversation_id"]
     kept = await client.get(f"{URL}/conversations/{conversation}", headers=mine)
     assert [m["role"] for m in kept.json()["messages"]] == ["user", "assistant"]
@@ -171,3 +176,127 @@ async def test_a_policy_answer_cites_the_rules_it_used(session: AsyncSession) ->
         "The highest debt service ratio is 45%. Above 45% it is prohibited."
     ]
     assert "illustrative" in answer.citations[0]["source"]
+
+
+async def test_cards_come_with_the_answer_and_come_back_with_the_conversation(
+    client: httpx.AsyncClient, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await seed(session, "a-long-password")
+    await session.commit()
+    listed, failed = await chat._run_tool(session, ToolCall("1", "list_cases", {}))
+    assert not failed and listed["total"] >= 1
+
+    async def scripted(*_: Any, **__: Any) -> chat.Answer:
+        return chat.Answer("Here are the cases.", calls=[("list_cases", {}, listed)])
+
+    monkeypatch.setattr(chat, "ask", scripted)
+    mine = _headers("admin")
+    reply = await client.post(f"{URL}/messages", headers=mine, json={"question": "List them"})
+    assert reply.status_code == 200, reply.text
+    [card] = reply.json()["answer"]["surfaces"]
+    assert card["version"] == "1.0"
+    assert card["createSurface"]["metadata"] == {"kind": "list"}
+    rows = card["createSurface"]["dataModel"]["cases"]
+    assert len(rows) == listed["shown"]
+    assert all(row["case"].get("caseId") for row in rows)  # each case links to its own page
+
+    conversation = reply.json()["conversation_id"]
+    kept = await client.get(f"{URL}/conversations/{conversation}", headers=mine)
+    question, answer = kept.json()["messages"]
+    assert question["surfaces"] == []
+    assert answer["surfaces"] == [card]  # rebuilt from the stored look-up, the same card
+
+
+def test_the_pipeline_arrows_leave_out_the_ones_another_path_implies() -> None:
+    arrows = {(a["from"], a["to"]) for a in chat._links()}
+    assert arrows == {
+        ("intake", "documents"),
+        ("documents", "hardship_reading"),
+        ("hardship_reading", "budget"),
+        ("hardship_reading", "confirmation"),
+        ("budget", "rules"),
+        ("confirmation", "rules"),
+        ("rules", "research"),
+        ("research", "report"),
+    }
+
+
+async def test_the_pipeline_and_the_history_of_a_case_can_be_looked_up(
+    session: AsyncSession,
+) -> None:
+    await seed(session, "a-long-password")
+    ids = await chat.case_ids(session)
+
+    async def look(tool: str, **arguments: Any) -> dict[str, Any]:
+        output, failed = await chat._run_tool(session, ToolCall("1", tool, arguments))
+        assert not failed
+        return output
+
+    piped = await look("case_pipeline", case_ref="LM-0001")
+    assert piped["has_pipeline"] is True
+    assert [s["stage"] for s in piped["stages"]] == [s.value for s in PipelineStage]
+    assert {s["name"] for s in piped["stages"]} >= {"Intake", "Report"}
+    assert piped["links"] == chat._links()
+    # Only a loss mitigation case has a pipeline; a case that is not there is not found.
+    assert (await look("case_pipeline", case_ref="LP-0001"))["has_pipeline"] is False
+    assert (await look("case_pipeline", case_ref="XX-1"))["found"] is False
+
+    session.add(
+        CaseStatusChange(
+            case_id=uuid.UUID(ids["LP-0001"]),
+            from_status="submitted",
+            to_status="with_our_team",
+            reason="Picked up",
+            actor_id=None,
+        )
+    )
+    await session.flush()
+    history = await look("case_history", case_ref="LP-0001")
+    [change] = history["changes"]
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", change.pop("date"))
+    assert change == {
+        "from": "Submitted",
+        "to": "With our team",
+        "reason": "Picked up",
+        "by": "the system",
+    }
+    assert (await look("case_history", case_ref="LM-0001"))["changes"] == []
+    assert chat._status_name("open") == "Open"
+    assert chat._status_name("something_new") == "Something new"
+
+
+async def test_a_model_laid_out_card_is_kept_as_it_was_shown(
+    client: httpx.AsyncClient, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await seed(session, "a-long-password")
+    await session.commit()
+    listed, _ = await chat._run_tool(session, ToolCall("1", "list_cases", {}))
+    shown = [{"version": "1.0", "createSurface": {"surfaceId": "kept", "components": []}}]
+    asked: dict[str, Any] = {}
+
+    async def scripted(*_: Any, **__: Any) -> chat.Answer:
+        return chat.Answer("Here are the cases.", calls=[("list_cases", {}, listed)])
+
+    async def laid_out(**given: Any) -> list[dict[str, Any]]:
+        asked.update(given)
+        return shown
+
+    monkeypatch.setattr(chat, "ask", scripted)
+    monkeypatch.setattr(a2ui_compose, "compose", laid_out)
+    mine = _headers("admin")
+    reply = await client.post(f"{URL}/messages", headers=mine, json={"question": "List them"})
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["answer"]["surfaces"] == shown
+    assert asked["question"] == "List them" and asked["answer"] == "Here are the cases."
+    assert asked["ids"]["LP-0001"] and [c[0] for c in asked["calls"]] == ["list_cases"]
+
+    conversation = reply.json()["conversation_id"]
+    kept = await client.get(f"{URL}/conversations/{conversation}", headers=mine)
+    assert kept.json()["messages"][1]["surfaces"] == shown  # as it was shown, not laid out again
+
+    # A message from before cards were kept has none stored: they are rebuilt from its look-ups.
+    await session.execute(sa.update(ChatMessage).values(surfaces=None))
+    await session.commit()
+    again = await client.get(f"{URL}/conversations/{conversation}", headers=mine)
+    [rebuilt] = again.json()["messages"][1]["surfaces"]
+    assert rebuilt["createSurface"]["metadata"] == {"kind": "list"}

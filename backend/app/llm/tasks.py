@@ -42,7 +42,7 @@ _CLOSING_TAG_RE = re.compile(
     r"</\s*(document|transactions|letter|application|flags|evidence|question|passages|"
     r"case_facts|case|dossier|findings|finding|guidance|fixes|waterfall|hardship|code_checks|draft|"
     r"tool_results|working_notes|items|sections|facts|audience|draft_type|earlier|"
-    r"candidates|reviewer_notes|policy_text)\s*>",
+    r"candidates|reviewer_notes|policy_text|answer|blocks|actions|references|problems)\s*>",
     re.IGNORECASE,
 )
 
