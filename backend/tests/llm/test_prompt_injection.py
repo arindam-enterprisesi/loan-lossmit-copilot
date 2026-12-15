@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from app.agents.dossier import Dossier, Fact, FlagGroup
-from app.agents.guardrails import check_draft
+from app.agents.common.dossier import Dossier, Fact, FlagGroup
+from app.agents.common.guardrails import check_draft
 from app.llm.checks import numbers_in
 from app.llm.prompts import PROMPTS_DIR, load_prompt
 from app.llm.tasks import clean_text
@@ -52,6 +52,11 @@ LM_PROMPTS = [
     "lm-whatif-analyst@4",
     "lm-writer@5",
     "lm-critic@1",
+    "lm-supervisor@2",
+    "lm-guide-researcher@4",
+    "regulation-researcher@2",
+    "lm-whatif-analyst@5",
+    "lm-critic@2",
     "comms-drafter@1",
 ]
 
