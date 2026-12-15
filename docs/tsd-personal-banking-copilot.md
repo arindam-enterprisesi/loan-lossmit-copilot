@@ -25,7 +25,7 @@ FastAPI ── routers: borrower · lending · cases · documents · jobs · cha
    ├── Postgres   applications, application_versions, policy_evaluations, verification_checks, policy_exceptions,
    │              loan_term_proposals, file_notes, application_outcomes, reports, review_conditions, sign_offs ...
    ├── S3         originals and page images
-   └── Redis/arq ── worker ── process_documents · run_agents(kind="personal_loan") ── agents/personal_loan ── llm.gateway ── model
+   └── Redis/arq ── worker ── process_documents · run_agents(kind="personal_loan") ── agents/personal_banking ── llm.models (get_model) ── model
 ```
 
 | Layer | Contents |
@@ -51,8 +51,8 @@ FastAPI ── routers: borrower · lending · cases · documents · jobs · cha
 | `services/pl_memo.py` | Writes the credit memo and its conditions; `decide_condition`, `add_condition` |
 | `services/case_status.py` | The status machine (`ALLOWED`) |
 | `services/lending_views.py` | `staff_file`, `staff_cases`, `borrower_view`, `dashboard` |
-| `agents/personal_loan.py`, `pl_case.py` | The underwriting agent graph for personal loans; the dossier, findings, policy store and what-if tool |
-| `agents/subagents.py` (`pl_*` functions), `agents/graph.py`, `workflow.py`, `research.py`, `guardrails.py` | Shared with mortgage |
+| `agents/personal_banking/` (`run.py`, `graph.py`, `supervisor.py`, `tasks.py`, `policy_researcher.py`, `whatif_analyst.py`, `critic.py`, `case.py`) | The underwriting agent graph for personal loans; `case.py` has the dossier, findings, policy store and what-if tool |
+| `agents/common/` (`nodes.py`, `state.py`, `invoke.py`, `research.py`, `guardrails.py`, ...), `agents/middleware.py` | Shared with mortgage: the graph's tail, building and running an agent, the code checks, the middleware |
 | `agents/chat.py` | Staff chat, including the `loan_policy` look-up |
 | `api/routers/borrower.py`, `lending.py` | The two routers this product uses (plus `cases`, `documents`, `jobs`, `chat`, `audit`) |
 | `db/models/lending.py` | Tables for this product (section 10) |
@@ -368,24 +368,27 @@ reruns, exceptions, revised terms and new memos while locked.
 
 ## 7. The underwriting agent
 
-`agents/personal_loan.py` uses the same graph as the mortgage copilot ([tsd-mortgage-copilot.md](tsd-mortgage-copilot.md)
-section 6.3). The personal loan specific parts:
+`agents/personal_banking/graph.py` has its own graph on the same shared steps as the mortgage copilot
+([tsd-mortgage-copilot.md](tsd-mortgage-copilot.md) section 6.3): `research` (the Supervisor, whose tools are the
+sub-agents, wrapped as tools, and a code-only `coverage` tool), then `write`, `critic`, `redraft`, `guardrails` and
+`finalize` from `agents/common/nodes.py`. There is no fixed-questions path for personal loans. The agents are LangChain
+`create_agent` agents; a map of the folder is `backend/app/agents/README.md`. The personal loan specific parts:
 
 | Piece | Detail |
 |---|---|
-| Dossier (`pl_case.build_dossier`) | Figures with working, rule results, declared against documented, recorded checks. Never the borrower's documents |
-| Findings (`pl_case.build_findings`) | One per rule not within policy, one per difference, one per check still to record; priority `significant`, `attention` or `information` |
+| Dossier (`personal_banking/case.build_dossier`) | Figures with working, rule results, declared against documented, recorded checks. Never the borrower's documents |
+| Findings (`personal_banking/case.build_findings`) | One per rule not within policy, one per difference, one per check still to record; priority `significant`, `attention` or `information` |
 | Policy library | A `RagStore` of its own (`policy_store`; hybrid search, vectors in memory): v0.9 clauses, the Barbados addendum and rate sheet (each value with a sentence saying what it means) and five short summaries of Barbados rules (`backend/config/credit_policy/barbados/*.md`, loaded by `barbados_sources`; `kind: lender_overlay`, `label: illustrative`, each with a notice) as passages. **Kept out of mortgage searches and the reverse** |
 | What-if tool | The same `evaluate` on other amount and term. Allowed figures: `annual_rate, instalment, total_repayable, debt_service_ratio, residual_income, unsecured_exposure, debt_payments_counted` |
 | Checks | The shared checks, plus `without_counts`: any sentence in which the model counted what is on the file ("three findings") is removed, because code does the counting |
 
 | Agent | Task name | Prompt | Tools |
 |---|---|---|---|
-| Supervisor | `supervisor` | `pl-supervisor@2` | none |
-| Policy researcher | `guideline_researcher` | `pl-researcher@2` | search and read policy passages |
-| What-if analyst | `whatif_analyst` | `pl-whatif-analyst@1` | the what-if tool |
+| Supervisor | `supervisor` | `pl-supervisor@3` | `ask_policy_researcher`, `ask_whatif_analyst`, `coverage` (the first two are the sub-agents, wrapped as tools) |
+| Policy researcher | `guideline_researcher` | `pl-researcher@3` | search and read policy passages |
+| What-if analyst | `whatif_analyst` | `pl-whatif-analyst@2` | the what-if tool |
 | Writer | `underwriting_writer` | `pl-writer@1` | none |
-| Critic | `critic` | `pl-critic@3` | look up a stored result, check wording |
+| Critic | `critic` | `pl-critic@4` | look up a stored result, check wording |
 
 The memo narrative has four parts: `summary`, `strengths`, `points_to_review`, `questions`. Run configuration (the agents'
 settings version and the policy pack's name, version, label and hash) is stored in `analysis_runs.config_versions`
@@ -503,7 +506,7 @@ uploads nothing). Unit tests for the checks are in `tests/evaluation/`. Nothing 
 judge would need to be aligned with people's labels first. Because the models are not deterministic, compare experiments
 over several runs, not one.
 
-**Search comparison.** `backend/app/evaluation/pl_retrieval.py` (`python -m app.evaluation.pl_retrieval`, in the api container) searches the policy library four ways (keyword, meaning, hybrid, hybrid with graph) on 18 questions with known passages. Vectors are held in memory, so nothing is written to `rag_chunks`. On 11 December 2026, after the addendum passages were given plain-language sentences, it found 6, 14, 15 and 15 (16 with two graph hops) of 16 answerable questions. The agents now use hybrid search: `prepare_policy_store` (`pl_case.py`) attaches an in-memory `MeaningIndex` before the agents run and falls back to keywords if the embeddings model is unavailable. The library's own graph limits (2 hops, 3 passages) are in `config/pl_rag.yaml`, read by `personal_loan_rag_config`. In round 1 `with_checks_task` adds a policy lookup, beyond `max_research_tasks`, for any unrecorded check no policy task covers (recorded as `added_for` in the plan).
+**Search comparison.** `backend/app/evaluation/pl_retrieval.py` (`python -m app.evaluation.pl_retrieval`, in the api container) searches the policy library four ways (keyword, meaning, hybrid, hybrid with graph) on 18 questions with known passages. Vectors are held in memory, so nothing is written to `rag_chunks`. On 11 December 2026, after the addendum passages were given plain-language sentences, it found 6, 14, 15 and 15 (16 with two graph hops) of 16 answerable questions. The agents now use hybrid search: `prepare_policy_store` (`personal_banking/case.py`) attaches an in-memory `MeaningIndex` before the agents run and falls back to keywords if the embeddings model is unavailable. The library's own graph limits (2 hops, 3 passages) are in `config/pl_rag.yaml`, read by `personal_loan_rag_config`. After the Supervisor has run, `with_checks_task` adds a policy lookup, beyond `max_research_tasks`, for any unrecorded check no policy task covers (recorded as `added_for` in the plan).
 
 Method notes: the engine is pure, so a result is a function of the pack and the stored inputs; `policy_evaluations` keeps the
 inputs so any result can be replayed. A stored snapshot is compared against the new inputs before a new row is written.

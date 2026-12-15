@@ -795,3 +795,78 @@ the audit record's `search` now has `concepts` and `links`, and the top Regulati
 missing-document question is now `reg-x-1024-41.c.2.iv`.
 
 Not a stand-in. No contract change.
+
+## 2026-12-15: agents rebuilt on LangChain and LangGraph (branch `feat/abhay/agents-langgraph-layout`)
+
+What changed (docs follow it: `backend/app/agents/README.md`, `architecture.md`, both TSDs, `agents-study-note.md`,
+`pb-underwriting-agent-explained.md`, the underwriting and loss mitigation architecture notes): the three pillars'
+agents are now `create_agent` agents with `@tool` tools; the Supervisor calls its sub-agents as tools; models come from
+`app.llm.models.get_model(task)` (same `config/llm.yaml`, `init_chat_model`, Bedrock through the Converse API); everything
+cross-cutting is one file, `app/agents/middleware.py`. CLAUDE.md rule 7 now lets `app/agents` import `langchain`,
+`langchain_core` and `langgraph`; provider packages and `init_chat_model` stay in `app/llm`; every non-agent call still
+uses `app.llm.gateway` (out of scope and unchanged: staff chat, policy lab chat, the communications drafter, the guideline
+assistant). Old shared files are gone (`graph.py`, `state.py`, `workflow.py`, `subagents.py`, `tool_loop.py`,
+`tools/base.py`); `lm.py`, `case_graph.py`, `personal_loan.py`, `pl_case.py`, `underwriting.py` moved into
+`loss_mitigation/`, `personal_banking/` and `underwriting/`. New prompt versions: `supervisor@2`,
+`guideline-researcher@2`, `whatif-analyst@2`, `critic@3`, `lm-supervisor@2`, `lm-guide-researcher@4`,
+`regulation-researcher@2`, `lm-whatif-analyst@5`, `lm-critic@2`, `pl-supervisor@3`, `pl-researcher@3`,
+`pl-whatif-analyst@2`, `pl-critic@4`. The older versions remain and no agent uses them.
+
+### Stand-ins
+
+- **Scripted chat model for tests.** Every agent test now replays scripted replies through `ScriptedChatModel`
+  (`tests/agents/fakes.py`), handed out by `app.llm.models.model_override`. Two helpers script a whole pillar:
+  `Team` (`tests/agents/uw_fakes.py`, underwriting) and `LmFake` (`tests/agents/lm_fakes.py`, loss mitigation). These replace the
+  scripted `Gateway` and fake adapters. Real: the graph, tools, middleware, checks and database. Not real: the model's
+  replies, and the way a provider reports usage and stop reasons (the fake supplies them). Swap: none planned; the
+  live check is the provider smoke (`python -m app.llm.smoke`, which now also runs an agent tool-call check through
+  `get_model`) and `pytest -m live`. Status: **Open** (a stand-in by design).
+- **No provider other than Bedrock was run on this path.** Gemini, OpenAI and the Claude API had no keys, so
+  `get_model` for them is built from the library's documentation and tested only with the fake. Status: **Open**.
+
+### Behaviour changes, said plainly
+
+1. **The Supervisor is an agent that calls tools.** Before, it returned a JSON plan, code cut it down and fanned the
+   tasks out with `Send`, and code allowed one follow-up round when it found a gap. Now one Supervisor run calls the
+   sub-agent tools (and a code-only `coverage` tool). The bounds moved into the tools: a task for an unknown finding or
+   item is refused, so is a repeat, and so is a task over `graph.max_research_tasks` (`max_lm_research_tasks` for loss
+   mitigation). If no sub-agent produced a checked result, code runs the default tasks. `graph.research_rounds` is no
+   longer read. The run can spend more or fewer model calls than the fixed plan did, and the budgets in `agents.yaml` are
+   untuned.
+2. **Resume granularity.** Before, every research task was its own checkpoint. Now the supervisor phase is one graph
+   node, so one checkpoint, and a failure part way through it reruns that phase. Sub-agents inside tools use no
+   checkpointer.
+3. **One conversation instead of two calls.** An agent used to run a tool phase and then make a second, separate
+   schema-checked call that read a transcript of the tool results. Now it answers in the same conversation. When the step
+   budget runs out, `ModelCalls` makes one last call with no tools bound that reads a transcript of the tool results (cut to
+   `context.max_transcript_chars`), which reproduces the old answer turn; `usage.exhausted` records it.
+4. **Bedrock through the Converse API.** The gateway used InvokeModel (`anthropic[bedrock]`); agents use
+   `ChatBedrockConverse`. Verified live on Haiku 4.5 and, for the `effort` option, Sonnet 4.6. `effort` is not sent to
+   Haiku 4.5 (it rejects it). A temperature of null is still never sent.
+5. **`rules_what_if` ignores arguments it was not told about** that the model supplies, instead of rejecting the call.
+6. **Test seam changed** (see stand-ins).
+
+### What the gateway did that agents had to get back, and where it stands
+
+| Gateway did | Now | Status |
+|---|---|---|
+| Claude API server-side fallback beta (`options.fallbacks`) | No LangChain wrapper, so agents cannot use it. Nothing in `config/llm.yaml` sets it | Lost for agents; no behaviour change today |
+| Schema-constrained answer with one retry that feeds the validation error back | Provider structured output when the model supports it, else a tool call with the library's own retry switched off. `ModelCalls` catches a validation failure and asks once more with the field names and reasons (never the values), then raises `AgentModelError` | Rebuilt in `middleware.py` (read in the code; which tests cover the second ask was not checked) |
+| Size of the history (a budget-cut transcript for the answer call) | No history trim was built. A tool result is cleaned and cut to `tools.max_result_chars` and the step budget bounds the number of turns, so history is bounded by `max_steps` x `max_result_chars`, not trimmed | Changed; revisit if a prompt grows |
+| One checkpoint per research task | One checkpoint for the supervisor phase | Changed (behaviour change 2) |
+| Bedrock InvokeModel | Converse API | Verified live (spike below) |
+| Scripted `Gateway` test seam | `ScriptedChatModel` through `model_override` | Replaced (stand-ins) |
+
+Rebuilt with the same behaviour, in `middleware.py`: errors that carry a class and status but never provider text, the
+`app.llm.calls` log line (task, prompt id, provider, model, attempt, tokens, latency, tool names only), the token tally
+for `agent_runs`, a reply cut off at `max_tokens` or refused treated as an error, the step budget and per-turn cap,
+refused repeated calls, the `require_tool` reminder and the tool audit.
+
+### Spike (2026-12-15, before the rebuild)
+
+`init_chat_model("bedrock_converse")` with the project's inference profile worked for tool calling and for structured
+output: both `ProviderStrategy` and `ToolStrategy` worked on Haiku 4.5. Haiku 4.5 rejects `effort`. An unknown model id
+produced an error that did not echo the request text. Gemini, OpenAI and the Claude API were not tested (no keys).
+
+The plan expected no contract change and no migration (`agent_runs` and `agent_tool_calls` keep their shape); this entry
+does not check that against the diff. The rewritten agent tests are in `tests/agents/`.

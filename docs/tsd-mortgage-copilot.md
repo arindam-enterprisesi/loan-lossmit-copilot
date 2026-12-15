@@ -10,7 +10,7 @@
 Sections 1 to 4 are the foundation every part shares. Sections 5 to 7 describe one part each (onboarding,
 underwriting, loss mitigation). Sections 8 to 13 cover the data, the API, the AI, security, testing and running it.
 A short rule runs through everything: **code decides and calculates; the model reads, labels and writes; a person
-decides.** Where this document says "the model", it means a call through `app.llm.gateway`.
+decides.** Where this document says "the model", it means a call through `app.llm.gateway`, or for an agent a chat model from `app.llm.models.get_model`.
 
 ## 1. Architecture
 
@@ -61,11 +61,12 @@ Next.js (frontend/)  ── /api/proxy adds the sign-in token ──►  FastAPI
 | `services/reports.py`, `report_writer.py`, `review_conditions.py`, `review.py` | Reports, findings, conditions, sign-off |
 | `services/guidelines.py`, `rag/` | Guideline library, retrieval, answer checks |
 | `services/audit.py`, `security.py`, `auth_config.py`, `queue.py`, `config_versions.py` | Audit, tokens, permission map, job queue, config version records |
-| `agents/graph.py`, `underwriting.py`, `workflow.py`, `subagents.py`, `research.py`, `prerequisites.py`, `dossier.py`, `findings.py`, `guardrails.py`, `final_wording.py` | The underwriting agent graph and its checks |
-| `agents/case_graph.py`, `lm.py`, `lm_research.py`, `lm_checks.py`, `communications.py`, `skills.py`, `jobs.py` | The loss mitigation case graph, report graph and drafter |
-| `agents/tools/` | Read-only tools (`guidelines`, `calculations`, `evidence`, `claims`, `lm`, `what_if_rules`) |
-| `agents/tool_loop.py`, `checkpoint.py`, `context.py`, `config.py`, `chat.py` | Tool loop, graph checkpoints, prompt budgets, agent settings, staff chat |
-| `llm/gateway.py`, `tasks.py`, `checks.py`, `adapters/`, `config.py`, `tracing.py`, `embeddings.py` | The model gateway and text checks |
+| `agents/underwriting/` (`run.py`, `graph.py`, `supervisor.py`, `subagent.py`, `guideline_researcher.py`, `whatif_analyst.py`, `critic.py`, `case.py`), `agents/prerequisites.py` | The underwriting agent graph and its agents |
+| `agents/loss_mitigation/` (`run.py`, `graph.py`, `pipeline.py`, `supervisor.py`, `subagent.py`, `guide_researcher.py`, `regulation_researcher.py`, `whatif_analyst.py`, `critic.py`, `state.py`, `case.py`, `checks.py`, `final_wording.py`), `agents/communications.py`, `agents/jobs.py` | The loss mitigation case graph, report graph and drafter |
+| `agents/common/` (`state.py`, `nodes.py`, `invoke.py`, `logged.py`, `runner.py`, `writer.py`, `draft.py`, `dossier.py`, `findings.py`, `research.py`, `guardrails.py`, `context.py`, `skills.py`, `classic.py`) | What the pillars share: the graph's state and tail, building and running an agent, the code checks |
+| `agents/tools/` | The agents' `@tool` functions (`guidelines`, `what_if`, `evidence`, `lm`), their `ToolContext` and `ToolOutput` |
+| `agents/middleware.py`, `checkpoint.py`, `config.py`, `chat.py` | The one middleware file (call log, tokens, safe errors, limits, tool audit), graph checkpoints, agent settings, staff chat |
+| `llm/gateway.py`, `models.py`, `tasks.py`, `checks.py`, `adapters/`, `config.py`, `tracing.py`, `embeddings.py` | The model gateway (non-agent calls), `get_model` (agents) and text checks |
 | `prompts/*.md`, `prompts/skills/`, `prompts/schemas/` | Versioned prompts, procedure notes, output shapes |
 | `db/models/`, `db/migrations/`, `db/enums.py`, `db/tenant.py`, `db/seed.py`, `db/reset_demo.py`, `db/demo/` | Tables, migrations, enums, row security, demo data |
 
@@ -287,37 +288,47 @@ event `guideline.asked`.
 
 ### 6.3 The underwriting agent graph
 
-`agents/graph.py` (LangGraph; used only to orchestrate; every model call still goes through `app.llm.gateway`).
+`agents/underwriting/graph.py` (a LangGraph `StateGraph`). The agents are LangChain `create_agent` agents; their
+models come from `app.llm.models.get_model(task)` (settings in `config/llm.yaml`), not from the gateway. A learner's
+map of the folder is `backend/app/agents/README.md`.
 
 ```
 worker: ensure_inputs (income → credit → assets if missing or stale)
-graph:  route_start ──► plan (Supervisor) ──► research_task × N (side by side) ──► review (code) ──► merge (code)
-                    ├─► research (fixed questions)  [when graph.agentic_underwriting is false]
-                    └─► reuse_research
-        merge ──► write (Writer) ──► critic ──► redraft (once) ──► guardrails (code) ──► finalize (code)
+graph:  START ──► research ──► write (Writer) ──► critic ──► redraft (once) ──► guardrails (code) ──► finalize (code)
+        research = the Supervisor agent, whose tools are ask_guideline_researcher, ask_whatif_analyst and coverage,
+                   then a merge in code; or the fixed questions when graph.agentic_underwriting is false;
+                   a re-run of only the Writer or the Critic reuses the stored research
 ```
+
+The Supervisor phase is one graph node, so one checkpoint: a failure part way reruns that phase. The steps from `write`
+on are shared by every pillar (`agents/common/nodes.py`).
 
 | Setting (`agents.yaml`, illustrative) | Value |
 |---|---|
 | `graph.agentic_underwriting` | `true` (false = fixed `research_questions`, no Supervisor or sub-agents) |
-| `graph.research_rounds` | 2 (the plan, then at most one follow-up) |
-| `graph.max_research_tasks`, `research_concurrency` | 4, 3 |
+| `graph.research_rounds` | 2 (no longer read: one Supervisor run replaces the plan and the follow-up round) |
+| `graph.max_research_tasks`, `research_concurrency` | 4, 3 (the task cap is enforced in the sub-agent tools; the concurrency applies to the default tasks) |
 | `tools.max_steps` | 3 (4 for the what-if analyst) |
 | `tools.max_calls_per_step`, `max_result_chars`, `max_passage_chars` | 2, 4,000, 1,500 |
 | `context.max_block_chars`, `max_notes_chars`, `max_transcript_chars` | 12,000, 3,000, 6,000 |
 | `inputs.auto_run`, `stale_after_input_change` | `true`, `true` |
 | `jobs.active_window_seconds` | 600 |
 
-- **Dossier** (`agents/dossier.py`): stored figures with working, open flags, unmet checklist items. **Findings**
-  (`agents/findings.py`): one per flag or gap, each with a review priority from `priority_by_code` (first matching pattern
+- **Dossier** (`agents/common/dossier.py`): stored figures with working, open flags, unmet checklist items. **Findings**
+  (`agents/common/findings.py`): one per flag or gap, each with a review priority from `priority_by_code` (first matching pattern
   wins). Priority is the order to review in, never eligibility.
-- **Tools** (`agents/tools/`): `search_passages`, `get_passage` (guideline researcher), `what_if` (what-if analyst; all
-  arithmetic is the service's), `lookup_evidence`, `check_wording` (critic). Each agent gets only its own tools. `execute`
-  never raises: a bad call returns an error the model can read. A passage ID becomes citable only after a tool returned it in this
-  run (`ToolContext.retrieved`); a figure a tool computed joins the allowed numbers (`computed_numbers`).
-- **Tool loop** (`agents/tool_loop.py`) drives `Gateway.step`: enforces the step budget, rejects a repeated call or too
-  many calls in one turn, and writes each call to `agent_tool_calls` (arguments are IDs and parameters, never document text).
-- **Checks** (`agents/research.py`, `guardrails.py`, `final_wording.py`): a reference survives only if a tool returned its
+- **Tools** (`agents/tools/`, each a `@tool`): `search_passages`, `get_passage` (guideline researcher), `what_if` (what-if
+  analyst; all arithmetic is the service's), `lookup_evidence`, `check_wording` (critic). Each agent gets only its own tools.
+  The Supervisor's tools are the sub-agents, wrapped as tools. A bad call returns an error the model can read, never an
+  exception. A passage ID becomes citable only after a tool returned it in this run (`ToolContext.retrieved`); a figure a
+  tool computed joins the allowed numbers (`computed_numbers`).
+- **Middleware** (`agents/middleware.py`, one file, added to every agent by `agent_middleware`): `ModelCalls` writes the
+  `app.llm.calls` log line, adds up tokens, turns a provider error into one that carries a class and status only, treats
+  a reply cut off or refused as an error, ends a run cleanly when the step budget is spent and asks once more when the
+  structured answer does not validate; `StepLimits` handles the `require_tool` reminder; `ToolCalls` enforces the
+  per-turn cap, refuses a repeated call, never echoes arguments and writes each call to `agent_tool_calls` (arguments are
+  IDs and parameters, never document text).
+- **Checks** (`agents/common/research.py`, `common/guardrails.py`, `loss_mitigation/final_wording.py`): a reference survives only if a tool returned its
   passage in this run, its quotation is an exact piece of that passage and its figures are the passage's own; a what-if
   scenario only if its figures are the tool's (numbered `what_if.<n>.<name>`) and it uses no other number. The critic's
   "pass" with code issues is treated as "fix". Removals go to `guardrail_results.research`, with the plan, gaps and failed
@@ -327,7 +338,7 @@ graph:  route_start ──► plan (Supervisor) ──► research_task × N (si
   report version on the same run.
 - **Checkpoints** (`agent_checkpoints`, `agent_checkpoint_writes`, behind tenant security; `agents/checkpoint.py`): the
   graph's state after each step, thread = the analysis run. `resume=True` carries on without asking the model again for work
-  already done. The state holds plain data only; the database session and the gateway travel in a context.
+  already done. The state holds plain data only; the database session and the retrieval store travel in a context.
 - **Output:** `report_writer.write_report` writes `reports` (kind `underwriting`, `source=agents`), `findings` and
   `review_conditions`. `reports.version` starts at 1 per run.
 
@@ -354,7 +365,7 @@ graph:  route_start ──► plan (Supervisor) ──► research_task × N (si
 | Staff confirmation | `POST /lending/cases/{id}/loan-match/confirm` → `loan_match.confirm`: refuses if already linked, if no match (422 `no_match`), or if the loan already has an open case (`already_open`); seeds the loan record from the account; the caller then starts the pipeline |
 | SAP replica | Schema `sap` (30 tables, written only by `services/sap_sync`); the common layer (`parties`, `loans`, `loan_source_links`, ...) ties SAP and copilot records together. A replica-built loan record has no investor |
 
-### 7.2 The case graph and stages (`agents/case_graph.py`, `services/case_pipeline.py`)
+### 7.2 The case graph and stages (`agents/loss_mitigation/pipeline.py`, `services/case_pipeline.py`)
 
 ```
 intake ─► documents ─► hardship_reading ─► budget ─► confirmation ──(all four confirmed)──► rules ─► report_graph
@@ -370,7 +381,7 @@ intake ─► documents ─► hardship_reading ─► budget ─► confirmatio
 | budget | `budget.py`, `budget_runs.py`; a model labels new lines | `budget_lines` (stated, observed, adjusted) and measures |
 | confirmation | `case_pipeline._confirmation` | `waiting` until all four items are confirmed (`all_confirmed`) |
 | rules | `rules_engine.py`, `recommendation_runs.py` | `waterfall_results`, `lender_views` (+ `lender_view_calculations`) |
-| research, report | `agents/lm.py`, `lm_research.py` | `reports` kind `lm_recommendation`, `findings`, `agent_runs` |
+| research, report | `agents/loss_mitigation/run.py`, `case.py` | `reports` kind `lm_recommendation`, `findings`, `agent_runs` |
 
 **Records and out-of-date.** Each stage appends a `case_stage_records` row (`stage, outcome, input_fingerprint,
 output_run_id, detail`; rows are only added; the highest `seq` of a stage is current). The fingerprint is a SHA-256 over
@@ -402,33 +413,34 @@ underwriting graph (a stage that is current is skipped on restart).
   (1 − discount) − costs; loss = claim − recovery; payment reduction × months; re-default share × loss; cost =
   reduction + re-default loss; difference = loss − cost. Each figure is a stored `calculations` row; the view lists their IDs.
 
-### 7.4 The report graph (`agents/lm.py`, `lm_research.py`, `subagents.py`)
+### 7.4 The report graph (`agents/loss_mitigation/graph.py`, `supervisor.py`, `case.py`)
 
 ```
-plan (Supervisor) ─► investor guide researcher ┐
-                  ─► Regulation X researcher    ├─► review (code: items with no passage? one follow-up) ─► merge ─► Writer ─► Critic ─► guardrails ─► finalize
-                  ─► what-if analyst            ┘
+research: Supervisor ─► ask_guide_researcher ┐
+  (an agent whose    ─► ask_regulation_researcher ├─► coverage (code) ─► merge (code)
+   tools are these)  ─► ask_whatif_analyst   ┘
+then: Writer ─► Critic ─► redraft (once) ─► guardrails ─► finalize
 ```
 
 | Agent | Task name | Prompt | Tools | Skill chosen by code from |
 |---|---|---|---|---|
-| Supervisor | `supervisor` | `lm-supervisor@1` | none | — |
-| Investor guide researcher | `guideline_researcher` | `lm-guide-researcher@3` | `search_passages`, `get_passage`, `get_waterfall_option` | the options in its task |
-| Regulation X researcher | `regulation_researcher` | `regulation-researcher@1` | `search_passages`, `get_passage`, `get_case_facts` | the checklist outcome |
-| What-if analyst | `whatif_analyst` | `lm-whatif-analyst@4` | `rules_what_if`, `get_waterfall_option` | the kind of change asked |
+| Supervisor | `supervisor` | `lm-supervisor@2` | `ask_guide_researcher`, `ask_regulation_researcher`, `ask_whatif_analyst`, `coverage` | — |
+| Investor guide researcher | `guideline_researcher` | `lm-guide-researcher@4` | `search_passages`, `get_passage`, `get_waterfall_option` | the options in its task |
+| Regulation X researcher | `regulation_researcher` | `regulation-researcher@2` | `search_passages`, `get_passage`, `get_case_facts` | the checklist outcome |
+| What-if analyst | `whatif_analyst` | `lm-whatif-analyst@5` | `rules_what_if`, `get_waterfall_option` | the kind of change asked |
 | Writer | `lm_writer` | `lm-writer@5` | none | — |
-| Critic | `critic` | `lm-critic@1` | `lookup_evidence`, `check_wording`, `get_hardship_profile`, `check_option_claims` | — |
+| Critic | `critic` | `lm-critic@2` | `lookup_evidence`, `check_wording`, `get_hardship_profile`, `check_option_claims` | — |
 | Drafter | `communications_drafter` | `comms-drafter@1` | none | the draft type |
 
 - Items: one per option the rules reached and one per `regulation_topics` entry that applies (`always`, `incomplete`,
-  `delinquent`). If the Supervisor's plan cannot be used, code runs a default plan (`max_lm_research_tasks` 10). A
+  `delinquent`). A sub-agent tool refuses a task for an unknown item, a repeat, or one over `max_lm_research_tasks` (10); if no sub-agent produced a checked result, code runs a default plan. A
   Supervisor question with decision wording, or suggesting a recorded value change, is replaced by the standard question.
 - `rules_what_if` runs the investor's rules with something changed, stores nothing, and labels every figure hypothetical. A
   what-if analyst that stops without calling it is reminded once. A scenario is kept only if it cites a result that tool
   returned.
 - **Skills** (`prompts/skills/*.md`, mapped in `skills.yaml`) are procedure text only: no figure, period or rule. Their
   names and versions are recorded on each `agent_runs` row.
-- **Wording guards** (`lm_checks.py`, `final_wording.py`, patterns in `lm_pipeline.yaml`): see FSD 8.8. Just before
+- **Wording guards** (`loss_mitigation/checks.py`, `final_wording.py`, patterns in `lm_pipeline.yaml`): see FSD 8.8. Just before
   saving, every text field is read again and sentences with decision wording or breaking the three wording rules
   (met claims, not-reached claims, "documented" expenses) are removed. "Facts to check" loses repeats.
 - **Code writes each option's name and status**, in the investor's order and never ranked.
@@ -534,10 +546,12 @@ other-pillar case; never a hint about another borrower's data), 409 (`file_locke
 
 ### 10.2 Gateway and tasks
 
-`app.llm.gateway.run(task, prompt_id, variables, output_model)` is the one entry. Provider and model per task are in
+`app.llm.gateway.run(task, prompt_id, variables, output_model)` is the one entry for every call that is not an agent; the
+agents get a LangChain chat model from `app.llm.models.get_model(task)` with the same `llm.yaml` settings (Bedrock through
+the Converse API). Provider and model per task are in
 `config/llm.yaml` (version `2026-12-09.1`): default provider Bedrock (Claude Haiku 4.5 inference profile), with Claude API
 (Opus 5.5), Gemini and OpenAI configured. Output is validated against a strict schema with **one retry carrying the
-validation error**. `Gateway.step(...)` runs one tool-using turn on all four providers. Prompts live in
+validation error**. Prompts live in
 `prompts/<name>@<version>.md`; each says its inputs are data and `clean_text` stops any input closing the tag it sits in
 (`tests/llm/test_prompt_injection.py`). Logs hold IDs, task names, token counts and tool names only.
 
@@ -590,7 +604,7 @@ The suite has 3,314 tests collected (43 live-provider tests are skipped unless `
 | Worked examples to the cent | `golden/test_income_golden.py`, `test_assets_golden.py`, `test_credit_golden.py`, `test_budget_golden.py`, `test_rules_golden.py`, `test_reconciliation_golden.py`, `test_sap_loan_record_golden.py` |
 | Documents | `db/test_pipeline.py`, `test_documents_api.py`, `test_ocr_scans.py`, `llm/test_extract.py`, `llm/test_classify.py`, `data/` (the generated documents and their defects) |
 | Analyses | `db/test_income_api.py`, `test_asset_api.py`, `test_credit_api.py`, `test_completeness_api.py` |
-| Agents | `agents/` (budgets, context, tools, research, guardrails, final wording, skills, tool loop), `db/test_agent_graph.py`, `test_agent_inputs.py`, `test_agent_research.py`, `test_agent_start.py`, `test_agent_checkpoint_saver.py`, `test_lm_agentic.py` |
+| Agents | `agents/` (budgets, context, tools, middleware, research, guardrails, final wording, skills; the scripted chat model in `agents/fakes.py`), `db/test_agent_graph.py`, `test_agent_inputs.py`, `test_agent_research.py`, `test_agent_start.py`, `test_agent_checkpoint_saver.py`, `test_lm_agentic.py` |
 | Loss mitigation | `db/test_case_pipeline.py`, `test_case_stages.py`, `test_lm_pipeline_api.py`, `test_second_review_api.py`, `test_compliance_clock_api.py`, `test_drafts_api.py`, `test_recommendation_api.py`, `test_hardship_portal.py` |
 | Guidelines | `rag/`, `db/test_guideline_ask_api.py`, `test_rag_chunks.py` |
 | Access and contract | `db/test_endpoint_matrix.py` (every endpoint against 401, 403, other-pillar 404 and 422), `api/test_contract_*`, `api/test_roles.py`, `db/test_row_level_security.py`, `db/test_account_access.py` |

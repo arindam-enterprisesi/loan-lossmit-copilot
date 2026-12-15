@@ -65,10 +65,17 @@ to the cent and must stay green.
 
 ## Model providers (the LLM steps)
 
-Every model call goes through the LLM Gateway (`backend/app/llm/gateway.py`): a named prompt
-(`backend/app/prompts/<name>@<version>.md`), a Pydantic output model, one retry on a schema failure,
-and a log line with IDs and token counts only. The provider and model per task are in
+Model calls reach a provider in one package, `backend/app/llm`, and every call uses a named prompt
+(`backend/app/prompts/<name>@<version>.md`). The provider and model per task are in
 `backend/config/llm.yaml`; switch a task's provider there, no code change.
+
+- **Agents** (underwriting, loss mitigation, personal banking) get their model from
+  `app.llm.models.get_model(task)` and are plain LangChain `create_agent` agents with `@tool` tools;
+  `backend/app/agents/middleware.py` writes the log line (IDs and token counts only), cuts the tool
+  budget and records the tool-call audit.
+- **Every other call** (extraction, classification, the guideline assistant, chat drafts) goes through the
+  LLM Gateway (`backend/app/llm/gateway.py`): a Pydantic output model, one retry on a schema failure,
+  and a log line with IDs and token counts only.
 
 | Provider | `.env` | Model in `llm.yaml` | Checked |
 | --- | --- | --- | --- |
@@ -189,7 +196,7 @@ documents, the hardship letter reading and the budget, then stops until the spec
 the reason, onset, duration and intent. The last confirmation resumes the same pass: rules and lender
 view, then the report. `GET .../lm-pipeline` shows each stage's status, the next thing to do and the
 rule set of the investor on the loan record; `GET .../lm-pipeline/events` is the case's event log (IDs
-and counts, never document text). The graph is `backend/app/agents/case_graph.py`; the settings are
+and counts, never document text). The graph is `backend/app/agents/loss_mitigation/pipeline.py`; the settings are
 `backend/config/lm_pipeline.yaml`.
 
 When something changes later (a corrected value, a document type, an override, a budget adjustment),
@@ -294,9 +301,10 @@ After a reset, run `docker compose restart api worker`.
 | Path | What | Owner |
 | --- | --- | --- |
 | `contracts/openapi.yaml` | API contract (source of truth for the frontend types) | Abhay, Amogh |
-| `backend/app/llm` | LLM Gateway and provider adapters | Abhay, Amogh |
+| `backend/app/llm` | `get_model` for agents, the LLM Gateway for other calls, provider adapters | Abhay, Amogh |
 | `backend/app/prompts` | Versioned prompts (`name@version.md`) and output schemas | Abhay, Amogh |
-| `backend/app/rag`, `backend/app/agents` | Guideline retrieval and answers; the three agents (a LangGraph graph) | Abhay, Amogh |
+| `backend/app/rag` | Guideline retrieval and answers | Abhay, Amogh |
+| `backend/app/agents` | The agents, one folder per pillar (`underwriting`, `loss_mitigation`, `personal_banking`) on LangChain and LangGraph; start with `backend/app/agents/README.md` | Abhay, Amogh |
 | `backend/app/api`, `services`, `db` | REST endpoints, calculations, rules, storage | Abhay |
 | `backend/config` | Checklists, methods, thresholds, `llm.yaml` | Abhay |
 | `data/` | Synthetic scenarios and guideline sources in `data/sources` | Abhay (`data/sources`: also Amogh) |

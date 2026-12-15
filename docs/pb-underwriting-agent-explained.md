@@ -12,6 +12,15 @@ it comes from that run. The "where in the code" notes at the end are for enginee
 to 8 describe the first run and are still true of the mechanism, except where a step says it changed. Section 9 explains
 what was added and what the later runs showed. If you only have time for one section after the short version, read 9.
 
+**Update, 15 December 2026: how the Supervisor works now.** The agents were rebuilt on LangChain. The Supervisor no
+longer returns a task list that code then runs, with a second round planned afterwards. It is an agent whose *tools are
+the helpers*: it calls `ask_policy_researcher` and `ask_whatif_analyst` itself, and a code-only `coverage` tool that
+lists the findings still without a supporting passage. One Supervisor run replaces the plan and the follow-up round, and
+the "round 1" and "follow-up" wording in steps 6 and 8 and the appendix describes the earlier mechanism and the real run
+of 11 December. The limits are the same in spirit and now sit in the helper tools (code refuses a task for an unknown
+finding, a repeated task, and any task over the limit). Everything after the research (merge, Writer, Critic, redraft,
+guardrails) is as described. The code map in section 8 is current.
+
 ---
 
 ## 1. The short version
@@ -73,8 +82,8 @@ are treated as data and never handed to a model.
    ▼
  [5] Code builds the points to review (F1, F2 ...) and the "dossier"
    ▼
- [6] Supervisor plans ──► [7] Helpers research side by side ──► [8] Code looks for gaps
-                                                                      │ (one follow-up round at most)
+ [6] Supervisor calls the helpers ──► [7] Helpers research ──► [8] Supervisor asks code for gaps (coverage)
+                                                                      │ (it may ask a helper again, within the limit)
    ┌──────────────────────────────────────────────────────────────────┘
    ▼
  [9] Findings merged by code ──► [10] Writer drafts ──► [11] Code checks + Critic reads
@@ -139,8 +148,9 @@ declared-against-documented comparison and every recorded check, one per line, e
 ### Step 6. The Supervisor plans the research
 
 The Supervisor (an AI model) sees only the list of findings, not the file. Its job is to say which findings deserve a
-closer look and which helper should do it. It has no tools. It returns a short task list, and code trims that list to
-what is allowed: only known finding IDs, only the two helper types, at most four tasks. (Changed on 11 December: the
+closer look and which helper should do it. Since 15 December it does this by calling the helpers as tools (see the update
+at the top), and the first version of this step, described here, had it return a short task list instead. Either way code
+holds the bounds: only known finding IDs, only the two helper types, at most four tasks. (Changed on 11 December: the
 Supervisor used to skip a person-check that was not recorded yet. Now it asks the Policy researcher once for the
 Barbados rule behind such checks. It still does no calculation for them. See section 9.)
 
@@ -178,10 +188,10 @@ which terms to use. A scenario is information, not a suggestion.
 
 ### Step 8. Code looks for gaps, then one follow-up round at most
 
-Code checks which findings still have no supporting policy passage. Only if there is a gap, and a round is left, does the
-Supervisor get a second go. It plans one follow-up, asking in different words. In Trevor's run there was one follow-up
-task, a reworded question about credit score requirements. The follow-up never repeats a question already asked. Two
-rounds is the limit.
+Code checks which findings still have no supporting policy passage. (Now the Supervisor asks for this itself with the
+`coverage` tool, and may ask a helper again in different words while tasks are left under the limit.) In Trevor's run,
+which used the earlier mechanism, there was a gap and a follow-up round with one task, a reworded question about credit
+score requirements. A question already asked is never asked again. The limit on tasks bounds the whole.
 
 ### Step 9. Code merges the results
 
@@ -339,13 +349,15 @@ passage. One sentence was removed for decision wording. In the memo step, the Cr
 | Refreshing the checks | `backend/app/services/pl_underwriting.py` (`refresh`) |
 | The rules and calculator | `backend/app/services/personal_loan.py` |
 | Where the facts come from | `backend/app/services/pl_inputs.py` |
-| Findings, dossier, policy library, what-if tool | `backend/app/agents/pl_case.py` |
-| The whole run | `backend/app/agents/personal_loan.py` |
-| The graph of steps (plan, research, write, check) | `backend/app/agents/graph.py` |
-| Sub-agents and tools | `backend/app/agents/subagents.py`, `tool_loop.py`, `tools/` |
-| Draft checks and the final filter | `backend/app/agents/guardrails.py`, `workflow.py` |
-| The five prompts | `backend/app/prompts/pl-supervisor@2.md`, `pl-researcher@2.md`, `pl-whatif-analyst@1.md`, `pl-writer@1.md`, `pl-critic@3.md` |
-| The Barbados rule summaries | `backend/config/credit_policy/barbados/*.md`, loaded by `barbados_sources()` in `pl_case.py` |
+| Findings, dossier, policy library, what-if tool | `backend/app/agents/personal_banking/case.py` |
+| The whole run | `backend/app/agents/personal_banking/run.py` |
+| The graph of steps (research, write, check) | `backend/app/agents/personal_banking/graph.py`, then the shared steps in `backend/app/agents/common/nodes.py` |
+| The Supervisor and the helpers (each helper is also a tool the Supervisor calls) | `backend/app/agents/personal_banking/supervisor.py`, `tasks.py`, `policy_researcher.py`, `whatif_analyst.py` |
+| The tools | `backend/app/agents/tools/` (and `loan_what_if` in `personal_banking/case.py`) |
+| What runs around every model and tool call (log, token count, limits, audit) | `backend/app/agents/middleware.py` |
+| Draft checks and the final filter | `backend/app/agents/common/guardrails.py`, `common/nodes.py` |
+| The five prompts (current) | `backend/app/prompts/pl-supervisor@3.md`, `pl-researcher@3.md`, `pl-whatif-analyst@2.md`, `pl-writer@1.md`, `pl-critic@4.md` |
+| The Barbados rule summaries | `backend/config/credit_policy/barbados/*.md`, loaded by `barbados_sources()` in `personal_banking/case.py` |
 | Their tests | `backend/tests/agents/test_pl_barbados_sources.py`, `backend/tests/llm/test_prompts_and_config.py` |
 | Saving the memo | `backend/app/services/pl_memo.py` |
 | Settings (rounds, task limits, step budgets) | `backend/config/agents.yaml` |
@@ -495,7 +507,7 @@ cut-off (`min_similarity`) was tuned on the mortgage guides, not on this library
 some runs. The cause was not the search: with three failed rules the Supervisor had to spend its four tasks on two what-ifs
 and a policy question, and it sometimes split the three unrecorded checks across tasks or skipped them. So code now makes
 sure of it: after the Supervisor plans round 1, any unrecorded check that no policy lookup covers gets one added lookup,
-beyond the usual four-task limit (`with_checks_task` in `pl_case.py`). It is recorded in the plan as `added_for`.
+beyond the usual four-task limit (`with_checks_task` in `personal_banking/case.py`). It is recorded in the plan as `added_for`.
 
 **Result in LangSmith** (dataset `pb-underwriting-agent`, three cases, "AML rule cited while the AML check is unrecorded"):
 

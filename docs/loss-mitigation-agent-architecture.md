@@ -2,9 +2,10 @@
 
 How the loss mitigation pipeline takes a case from its documents to a reviewed report and drafts
 (Feature Design 7 to 9; specification in `specs/002-lm-agent-pipeline/`). Source:
-`backend/app/agents/case_graph.py` (the case graph), `graph.py`, `lm.py` and `lm_research.py` (the
-report graph), `subagents.py`, `tools/` and `skills.py`, `communications.py` (the drafter), and the
-settings in `backend/config`. The agents read, classify and write narrative. Code does the arithmetic
+`backend/app/agents/loss_mitigation/pipeline.py` (the case graph), `graph.py`, `run.py`, `supervisor.py`
+and `case.py` (the report graph and its Supervisor), the sub-agent files beside them, `tools/`,
+`common/skills.py`, `middleware.py` (what runs around every model and tool call), `communications.py`
+(the drafter), and the settings in `backend/config`. A map of the folder is `backend/app/agents/README.md`. The agents read, classify and write narrative. Code does the arithmetic
 and applies the rules, and people record every judgement and review. Nothing is sent.
 
 ## 1. The case graph: one pass over a case
@@ -46,13 +47,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    PLAN["plan: Supervisor<br/>over the items code listed"] --> GR["Investor guide researcher"]
-    PLAN --> RR["Regulation X researcher"]
-    PLAN --> WI["What-if analyst"]
-    GR --> REVIEW["review (code): items with no passage?<br/>one follow-up round"]
-    RR --> REVIEW
-    WI --> REVIEW
-    REVIEW --> MERGE["merge (code)"]
+    SUP["research: Supervisor agent<br/>over the items code listed;<br/>its tools are the three sub-agents<br/>and coverage (code)"] --> GR["Investor guide researcher"]
+    SUP --> RR["Regulation X researcher"]
+    SUP --> WI["What-if analyst"]
+    GR --> MERGE["merge (code): checked results only"]
+    RR --> MERGE
+    WI --> MERGE
     MERGE --> WRITE["Writer: option reasons and narrative"]
     WRITE --> CRITIC["Critic"]
     CRITIC -->|"fix, once"| WRITE
@@ -61,17 +61,19 @@ flowchart TD
 ```
 
 The items are one per option the rules reached and one per Regulation X topic that applies to the
-case (`regulation_topics` in `config/lm_pipeline.yaml`). If the Supervisor's plan cannot be used,
-code runs a default plan.
+case (`regulation_topics` in `config/lm_pipeline.yaml`). The Supervisor calls the sub-agents as tools; each
+tool refuses a task for an unknown item, a repeat, or one over `graph.max_lm_research_tasks`, and checks the
+sub-agent's answer before it is kept. If no sub-agent produced a checked result, code runs a default plan. The
+whole research is one graph node, so one checkpoint: a failure part way reruns it.
 
 | Agent | Prompt | Tools | May search | Skill chosen by code from |
 |---|---|---|---|---|
-| Supervisor | `lm-supervisor@1` | none | nothing | |
-| Investor guide researcher | `lm-guide-researcher@3` | `search_passages`, `get_passage`, `get_waterfall_option` | investor guide only | the options in its task |
-| Regulation X researcher | `regulation-researcher@1` | `search_passages`, `get_passage`, `get_case_facts` | Regulation X only | the checklist outcome |
-| What-if analyst | `lm-whatif-analyst@4` | `rules_what_if`, `get_waterfall_option` | nothing | the kind of change asked |
+| Supervisor | `lm-supervisor@2` | `ask_guide_researcher`, `ask_regulation_researcher`, `ask_whatif_analyst`, `coverage` | nothing | |
+| Investor guide researcher | `lm-guide-researcher@4` | `search_passages`, `get_passage`, `get_waterfall_option` | investor guide only | the options in its task |
+| Regulation X researcher | `regulation-researcher@2` | `search_passages`, `get_passage`, `get_case_facts` | Regulation X only | the checklist outcome |
+| What-if analyst | `lm-whatif-analyst@5` | `rules_what_if`, `get_waterfall_option` | nothing | the kind of change asked |
 | Writer | `lm-writer@5` | none | nothing | |
-| Critic | `lm-critic@1` | `lookup_evidence`, `check_wording`, `get_hardship_profile`, `check_option_claims` | nothing | |
+| Critic | `lm-critic@2` | `lookup_evidence`, `check_wording`, `get_hardship_profile`, `check_option_claims` | nothing | |
 | Communications drafter | `comms-drafter@1` | none | nothing | the draft type |
 
 - Tools are read-only. `rules_what_if` runs the investor's own rules with something changed, stores
@@ -102,7 +104,7 @@ they checked.
 
 Just before a report is saved, code reads every text field of it once more, including the record
 of the research and of these checks, and takes out any sentence with decision wording or breaking
-one of those three wording rules (`app/agents/final_wording.py`). "Facts to check" then loses its
+one of those three wording rules (`app/agents/loss_mitigation/final_wording.py`). "Facts to check" then loses its
 repeats and each line starts with a capital. The raw agent outputs, kept as the audit record, are
 sent by the API without decision wording. Removals are listed on the report without the removed
 words. Code writes each option's name and status, in the investor's order and never ranked.
