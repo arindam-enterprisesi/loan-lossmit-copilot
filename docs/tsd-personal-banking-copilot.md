@@ -375,17 +375,17 @@ section 6.3). The personal loan specific parts:
 |---|---|
 | Dossier (`pl_case.build_dossier`) | Figures with working, rule results, declared against documented, recorded checks. Never the borrower's documents |
 | Findings (`pl_case.build_findings`) | One per rule not within policy, one per difference, one per check still to record; priority `significant`, `attention` or `information` |
-| Policy library | A `RagStore` of its own (`policy_store`): v0.9 clauses, the Barbados addendum and the rate sheet as passages. **Kept out of mortgage searches and the reverse** |
+| Policy library | A `RagStore` of its own (`policy_store`; hybrid search, vectors in memory): v0.9 clauses, the Barbados addendum and rate sheet (each value with a sentence saying what it means) and five short summaries of Barbados rules (`backend/config/credit_policy/barbados/*.md`, loaded by `barbados_sources`; `kind: lender_overlay`, `label: illustrative`, each with a notice) as passages. **Kept out of mortgage searches and the reverse** |
 | What-if tool | The same `evaluate` on other amount and term. Allowed figures: `annual_rate, instalment, total_repayable, debt_service_ratio, residual_income, unsecured_exposure, debt_payments_counted` |
 | Checks | The shared checks, plus `without_counts`: any sentence in which the model counted what is on the file ("three findings") is removed, because code does the counting |
 
 | Agent | Task name | Prompt | Tools |
 |---|---|---|---|
-| Supervisor | `supervisor` | `pl-supervisor@1` | none |
-| Policy researcher | `guideline_researcher` | `pl-researcher@1` | search and read policy passages |
+| Supervisor | `supervisor` | `pl-supervisor@2` | none |
+| Policy researcher | `guideline_researcher` | `pl-researcher@2` | search and read policy passages |
 | What-if analyst | `whatif_analyst` | `pl-whatif-analyst@1` | the what-if tool |
 | Writer | `underwriting_writer` | `pl-writer@1` | none |
-| Critic | `critic` | `pl-critic@2` | look up a stored result, check wording |
+| Critic | `critic` | `pl-critic@3` | look up a stored result, check wording |
 
 The memo narrative has four parts: `summary`, `strengths`, `points_to_review`, `questions`. Run configuration (the agents'
 settings version and the policy pack's name, version, label and hash) is stored in `analysis_runs.config_versions`
@@ -490,6 +490,20 @@ Errors are `{code, message}`: `terms_blocked`, `invalid_terms`, `above_request`,
 | Contract | `api/test_contract_*.py` |
 | Gap | No test targets day-first date reading or `BDS$` amounts directly |
 | Frontend | `npm test`: portal, file, queue, dashboard, chat and the banned-wording test |
+
+**Agent evaluation (LangSmith).** `backend/app/evaluation/pl_underwriting.py` holds a dataset named
+`pb-underwriting-agent`: one example for each demo case (PL-0001 to PL-0003), whose inputs are only the case reference and
+whose reference outputs are assertions (short claims a good memo must meet). The target runs the agent in-process on the
+case and rolls the database back, so an experiment adds no memo version. Every assertion is graded by code, not by a model:
+citations resolve, no decision words, no counted findings, figures are the calculator's, conditions stay pending, no agent
+failed, each unrecorded check has a "Record the ... check" condition, and the Barbados AML summary is cited while the AML
+check is unrecorded. Two extra scores give the share passed and the number of things the code checks removed. Commands
+(run in the api container): `python -m app.evaluation.pl_underwriting sync | run | local` (`local` prints the grades and
+uploads nothing). Unit tests for the checks are in `tests/evaluation/`. Nothing here judges how good a sentence is: a model
+judge would need to be aligned with people's labels first. Because the models are not deterministic, compare experiments
+over several runs, not one.
+
+**Search comparison.** `backend/app/evaluation/pl_retrieval.py` (`python -m app.evaluation.pl_retrieval`, in the api container) searches the policy library four ways (keyword, meaning, hybrid, hybrid with graph) on 18 questions with known passages. Vectors are held in memory, so nothing is written to `rag_chunks`. On 11 December 2026, after the addendum passages were given plain-language sentences, it found 6, 14, 15 and 15 (16 with two graph hops) of 16 answerable questions. The agents now use hybrid search: `prepare_policy_store` (`pl_case.py`) attaches an in-memory `MeaningIndex` before the agents run and falls back to keywords if the embeddings model is unavailable. The library's own graph limits (2 hops, 3 passages) are in `config/pl_rag.yaml`, read by `personal_loan_rag_config`. In round 1 `with_checks_task` adds a policy lookup, beyond `max_research_tasks`, for any unrecorded check no policy task covers (recorded as `added_for` in the plan).
 
 Method notes: the engine is pure, so a result is a function of the pack and the stored inputs; `policy_evaluations` keeps the
 inputs so any result can be replayed. A stored snapshot is compared against the new inputs before a new row is written.

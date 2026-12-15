@@ -61,7 +61,8 @@ Status: **Open** (still a stand-in), **Planned** (will be a stand-in when the ta
 | L2 | The servicer's loan register for hardship matching | `backend/app/db/demo/servicing.py`: two invented loans (8800412288, 8800550031). | Read the servicer's system, or the SAP copy once it carries an investor. | Open |
 | L3 | Barbados borrowers and their documents | `data/synthetic/barbados.py` (three applicants, five documents each). The rule-based reader reads their "Label: value" layout. On 7 Dec all 15 were also read correctly by the real model (Bedrock). | Replace with real documents: layouts will vary. | Open |
 | L4 | Barbados policy values, rate sheet, retirement age | `backend/config/credit_policy/`, all labelled illustrative; v0.9 is a draft template made with Copilot. | CIBC supplies confirmed values. | Open |
-| L5 | Underwriting copilot and chat answers | Prompts `pl-supervisor@1`, `pl-researcher@1`, `pl-whatif-analyst@1`, `pl-writer@1`, `pl-critic@2` and model task `portfolio_chat`. Automated tests use a scripted stand-in. Tried by hand against Bedrock on 7 Dec: one demo application and a few questions, not an evaluation. The policy library the researcher searches is built from `clauses.yaml` and the parameter files, by word search only. | Build an evaluation set before relying on the wording. | Open |
+| L4b | Barbados regulatory summaries the personal loan agents cite | `backend/config/credit_policy/barbados/*.md`: short paraphrases (not copies) of the Central Bank AML/CFT Guideline (Nov 2021), Market Conduct Guideline (Jul 2024) and Credit Risk Management Guideline 2012:01, and of the Fair Credit Reporting Act and Data Protection Act **as read from the Bills**, on 11 Dec 2026. No reuse terms were found on the sources. No Barbados source sets a debt service, residual income or score limit. | Compliance checks each summary against the official text and the enacted Acts, and the bank adds its own rules. | Open |
+| L5 | Underwriting copilot and chat answers | Prompts `pl-supervisor@2`, `pl-researcher@2`, `pl-whatif-analyst@1`, `pl-writer@1`, `pl-critic@2` and model task `portfolio_chat`. Automated tests use a scripted stand-in. Tried by hand against Bedrock on 7 Dec: one demo application and a few questions, not an evaluation. The policy library the researcher searches is built from `clauses.yaml` and the parameter files, by hybrid search (keyword plus meaning, vectors in memory) since 11 Dec 2026. | Build an evaluation set before relying on the wording. A first set exists (11 Dec 2026): three demo cases graded by code assertions in LangSmith (`app/evaluation/pl_underwriting.py`); it does not judge how good the wording is. | Open |
 | L6 | Delivery of messages and letters | Shown in the borrower portal only. Nothing is emailed or posted, and this is not a legal notice. | A delivery service, after compliance rules on it. | Open |
 
 ## Outside the team
@@ -773,3 +774,24 @@ Nothing has been changed in Amogh's `frontend/`; main's version of it was merged
   case automatically. The demo database has few runs, so most demo cases show flags and documents; run the pipeline,
   then `rebuild --case LM-0001`.
 - **For Amogh:** nothing in `frontend/` and no contract change. A screen or endpoint over this would need a contract PR.
+
+## 2026-12-10: guideline assistant fixes found while testing in the browser
+
+Four things found by asking real questions in the Guideline assistant, each with a test:
+
+- **A quotation that is too long no longer removes the sentence.** It is dropped and the sentence
+  stays (figures and citation are still checked). Before, the Freddie Mac answer to "what is
+  repayment plan?" was removed for "quotation too long".
+- **A borrower's name in the question no longer hides every passage.** With a case attached, the
+  case's borrower names (and near misses such as "whitefield") are left out of the search only.
+- **"eligible", "eligibility" and "qualify" are left out of the search.** The guides avoid the words
+  (rule 3), so they only pulled in Regulation X passages that use them.
+- **`answer@3`:** "is X eligible for a repayment plan" now gets what the passages require plus
+  facts to check, never a verdict. `answer@2` is kept. Known limit: with a case that carries almost
+  no facts (one line), the model can still answer "no supporting passage found".
+
+Two database tests that had been skipped in the earlier full run were out of date and are updated:
+the audit record's `search` now has `concepts` and `links`, and the top Regulation X passage for a
+missing-document question is now `reg-x-1024-41.c.2.iv`.
+
+Not a stand-in. No contract change.

@@ -68,12 +68,29 @@ flowchart TD
 | 5. AI answer | The language model sees only those passages, plus case facts if a case is attached, and writes short sentences with citations. |
 | 6. Checks | Code removes sentences that fail (see below). The screen says how many were removed. |
 
+## What is searched, and what the model is asked
+
+The question is searched as typed, except for two kinds of word that are left out of the search (the
+model still gets the question as typed):
+
+- the attached case's borrower names, and near misses of them ("whitefield" for "Whitfield"), because
+  no guide uses a name and search counts a word that no source uses against every passage;
+- "eligible", "eligibility", "qualify" and their forms, because no guide answers them and the system
+  never states them (rule 3); left in, they only pull in passages that happen to use the word.
+
+A question that asks whether a borrower meets a condition ("is X eligible for a repayment plan") is
+answered with what the passages require, cited, and, with a case attached, a list of facts to check
+(prompt `answer@3`). It is never answered with a verdict. "No supporting passage found" is for a
+question that no passage speaks to.
+
 ## The checks on each sentence
 
 A sentence is removed if it:
 
 - cites nothing, or cites a passage that was not retrieved;
-- quotes text that is not an exact piece of a cited passage, or quotes too much;
+- quotes text that is not an exact piece of a cited passage (a quotation longer than
+  `max_quote_chars` is not a reason to remove the sentence: the quotation is dropped and the
+  sentence stays, with its citation and figure checks);
 - uses a number that no cited passage contains (the name of a cited regulation, such as
   "12 CFR 1024.41", is not counted as a number);
 - uses decision wording.
@@ -127,10 +144,10 @@ Two steps wrap the search; both are switched by `alias_expand` and `graph_expand
 - **Linked passages, after ranking.** A passage can say what it `overrides`, `implements`,
   `refers_to` or `supersedes`, and its `parent` (metadata comment, see `data/sources/README.md`). For
   each hit the assistant adds passages linked to it, plus the passages of a matched concept and its
-  wider concept, up to `expand_limit` (3) and `max_hops` (1) away. A linked passage is added only if
+  wider concept, up to `expand_limit` (6) and `max_hops` (3) away. A linked passage is added only if
   it is in the question's source set, and nothing is added when search found nothing, so "no
   passage, no model call" still holds. The model sees a line such as `Link: this passage overrides
-  [1]` (prompt `answer@2`); every sentence is still checked by the same code, and may only cite
+  [1]` (prompt `answer@3`); every sentence is still checked by the same code, and may only cite
   passages it was shown. The search record keeps IDs and relations, never text.
 - **Where the links come from.** The same files, held in memory (`app/rag/links.py`) or in a Neo4j
   copy (`app/services/graph/`) when `NEO4J_URI` is set. The copy is derived: rebuild it with

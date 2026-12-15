@@ -456,7 +456,7 @@ the loan should go ahead.
 |---|---|---|
 | 1 | Code | Re-runs the checks; builds the dossier and the findings (every rule not within policy, every difference, every check still to record) |
 | 2 | Supervisor (AI) | Chooses which findings need research |
-| 3 | Policy researcher and what-if analyst (AI, side by side) | One reads the policy (v0.9, the Barbados addendum, the rate sheet) as data and cites passages. The other re-runs the calculator and every check with another amount or term |
+| 3 | Policy researcher and what-if analyst (AI, side by side) | One reads the policy (v0.9, the Barbados addendum, the rate sheet and short summaries of Barbados rules on AML/CFT, conduct, credit reporting, data protection and credit risk) as data and cites passages. The other re-runs the calculator and every check with another amount or term |
 | 4 | Code | One follow-up round for findings with no passage; merges the research |
 | 5 | Writer (AI) | Drafts the memo and suggests conditions ("Provide …") |
 | 6 | Critic (AI + code) | Checks the draft against the facts; at most one redraft |
