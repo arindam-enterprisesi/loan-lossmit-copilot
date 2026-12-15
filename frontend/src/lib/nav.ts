@@ -64,7 +64,7 @@ export const PILLARS: Record<Pillar, PillarConfig> = {
       { slug: "assets-liabilities", label: "Assets and liabilities", icon: Scale, status: "live" },
       { slug: "credit-report", label: "Credit report", icon: Gauge, status: "soon" },
       { slug: "guideline-assistant", label: "Guideline assistant", icon: Search, status: "live" },
-      { slug: "underwriting-copilot", label: "Underwriting copilot", icon: Bot, status: "live" },
+      { slug: "underwriting-copilot", label: "Underwriting agent", icon: Bot, status: "live" },
       shared.hitl,
       shared.governance,
       shared.context,

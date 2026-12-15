@@ -154,7 +154,7 @@ export function FileScreen({ caseId, view = "all" }: { caseId: string; view?: Ca
           <div className="flex flex-wrap gap-4 text-sm font-semibold text-teal underline">
             {(hardship
               ? [["pipeline", "Pipeline"], ["hardship-budget", "Hardship and budget"], ["recommendation", "Recommendation"], ["communications", "Communications"]]
-              : [["document-intelligence", "Document intelligence"], ["income-analysis", "Income analysis"], ["assets-liabilities", "Assets and liabilities"], ["underwriting-copilot", "Underwriting copilot"]]
+              : [["document-intelligence", "Document intelligence"], ["income-analysis", "Income analysis"], ["assets-liabilities", "Assets and liabilities"], ["underwriting-copilot", "Underwriting agent"]]
             ).map(([slug, label]) => (
               <Link key={slug} href={`/${hardship ? "loss-mitigation" : "underwriting"}/${slug}`}>
                 {label}

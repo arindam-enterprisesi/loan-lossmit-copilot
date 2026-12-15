@@ -45,9 +45,10 @@ describe("AppSidebar with someone signed in", () => {
     expect(screen.getByText("Loss mitigation specialist")).toBeInTheDocument();
   });
 
-  it("an administrator can switch between both", () => {
+  it("an administrator gets a Home link instead of a switcher", () => {
     render(<AppSidebar pillar="underwriting" user={user("admin", "Ann Admin")} />);
-    expect(within(switcher()!).getAllByRole("link")).toHaveLength(2);
+    expect(switcher()).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
     expect(screen.getByText("Administrator")).toBeInTheDocument();
   });
 });

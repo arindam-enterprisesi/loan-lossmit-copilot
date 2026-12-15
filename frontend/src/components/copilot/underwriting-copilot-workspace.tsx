@@ -51,7 +51,7 @@ function BulletSection({ id, title, items }: { id: string; title: string; items:
 }
 
 /**
- * The Underwriting copilot for one case: press Run, watch the Researcher, Writer and Critic, then read the report
+ * The Underwriting agent for one case: press Run, watch the Researcher, Writer and Critic, then read the report
  * (findings by priority, any conflict between them, missing information, guideline references), accept, edit or
  * reject each suggested condition, and sign off. The report is a draft for the underwriter. It decides nothing.
  */

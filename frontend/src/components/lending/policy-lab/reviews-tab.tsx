@@ -56,7 +56,7 @@ export function ReviewsTab({ proposalId, onSelect, datasetId }: {
           <p className="text-sm text-muted-foreground">Nothing proposed yet.</p>
         )}
       </Section>
-      {proposal ? <One proposal={proposal} datasetId={datasetId} onChanged={(next) => { setProposal(next); load(); }} onSelect={onSelect} /> : null}
+      {proposal ? <One key={proposal.id} proposal={proposal} datasetId={datasetId} onChanged={(next) => { setProposal(next); load(); }} onSelect={onSelect} /> : null}
     </div>
   );
 }
@@ -71,11 +71,6 @@ function One({ proposal, datasetId, onChanged, onSelect }: {
   const [note, setNote] = useState("");
   const [seen, setSeen] = useState<string[]>([]);
   const [exported, setExported] = useState<Awaited<ReturnType<typeof policyLab.exportChange>> | null>(null);
-  useEffect(() => {
-    setExported(null);
-    setNote("");
-    setSeen([]);
-  }, [proposal.id]);
   const report = proposal.reports.at(-1);
   const changes = proposal.changes.map((c) => ({ parameter_id: c.parameter_id, value: c.to }));
   const review = (action: "accept" | "do_not_accept" | "return") => run(async () => onChanged(await policyLab.review(proposal.id, action, note, seen)));

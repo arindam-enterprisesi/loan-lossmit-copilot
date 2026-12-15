@@ -36,7 +36,7 @@ describe("nav config", () => {
   it("follows the PRD menus for each pillar", () => {
     const labels = (p: Pillar) => PILLARS[p].nav.map((n) => n.label);
     expect(labels("underwriting")).toContain("Income analysis");
-    expect(labels("underwriting")).toContain("Underwriting copilot");
+    expect(labels("underwriting")).toContain("Underwriting agent");
     expect(labels("loss_mitigation")).toContain("Hardship and budget");
     expect(labels("loss_mitigation")).toContain("Recommendation");
     expect(labels("loss_mitigation")).toContain("Pipeline");

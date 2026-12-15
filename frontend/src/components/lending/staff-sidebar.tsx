@@ -47,7 +47,7 @@ export function StaffSidebar({ user }: { user: SessionUser | null }) {
   const title = banking ? "Personal Banking Copilot" : "Lending Copilot";
 
   return (
-    <nav aria-label={`${title} navigation`} className="flex w-64 shrink-0 flex-col gap-4 border-r bg-sidebar px-3 py-5">
+    <nav aria-label={`${title} navigation`} className="sticky top-0 flex h-screen w-64 shrink-0 flex-col gap-4 self-start overflow-y-auto border-r bg-sidebar px-3 py-5">
       {banking ? (
         // The other copilots are one step away, in Home's menu.
         <Link href="/" className="flex items-center gap-1.5 px-2 text-xs font-semibold text-muted-foreground hover:text-teal">

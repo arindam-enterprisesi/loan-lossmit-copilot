@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SignOutButton } from "@/components/auth/sign-out-button";
-import { ROLE_LABEL, pillarsFor, type SessionUser } from "@/lib/session";
+import { ROLE_LABEL, type SessionUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { PILLARS, PILLAR_SLUG, navHref } from "@/lib/nav";
 import type { Pillar } from "@/lib/types";
@@ -12,13 +12,14 @@ import type { Pillar } from "@/lib/types";
 export function AppSidebar({ pillar, user = null }: { pillar: Pillar; user?: SessionUser | null }) {
   const pathname = usePathname();
   const config = PILLARS[pillar];
-  // A signed-in person sees only the copilots their role can use. With the demo data, both.
-  const visiblePillars = (Object.keys(PILLARS) as Pillar[]).filter((key) => !user || pillarsFor(user.role).includes(key));
+  // With the demo data (nobody signed in) the switcher is the only way to the other copilot. A signed-in
+  // person is already inside the one they opened, and the Home link below takes them to the others.
+  const visiblePillars = user ? [] : (Object.keys(PILLARS) as Pillar[]);
 
   return (
     <nav
       aria-label={`${config.title} navigation`}
-      className="flex w-64 shrink-0 flex-col gap-4 border-r bg-sidebar px-3 py-5"
+      className="sticky top-0 flex h-screen w-64 shrink-0 flex-col gap-4 self-start overflow-y-auto border-r bg-sidebar px-3 py-5"
     >
       <div className="px-2">
         <div className="font-heading text-base font-bold text-teal">{config.title}</div>
@@ -35,7 +36,7 @@ export function AppSidebar({ pillar, user = null }: { pillar: Pillar; user?: Ses
             href={`/${PILLAR_SLUG[key]}`}
             aria-current={key === pillar ? "true" : undefined}
             className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
+              "flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-md px-1 py-2 text-[11px] font-semibold transition-colors",
               key === pillar ? "bg-teal text-white shadow-sm" : "text-navy hover:bg-white/70",
             )}
           >
@@ -50,7 +51,7 @@ export function AppSidebar({ pillar, user = null }: { pillar: Pillar; user?: Ses
       ) : null}
 
       {user ? (
-        <div className="flex flex-wrap gap-x-3 px-3 text-xs">
+        <div className="flex flex-wrap gap-x-2.5 px-2 text-[11px]">
           <Link href="/" className="font-semibold text-teal underline">Home</Link>
           <Link href="/personal-banking" className="font-semibold text-teal underline">Personal Banking</Link>
           <Link href="/assistant" className="font-semibold text-teal underline">Assistant</Link>

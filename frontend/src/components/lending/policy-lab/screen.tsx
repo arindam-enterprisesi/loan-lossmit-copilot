@@ -81,7 +81,8 @@ export function PolicyLabScreen() {
         <TabsContent value="Data">
           <DataTab datasets={datasets} selected={datasetId} onSelect={setDatasetId} onChanged={loadDatasets} />
         </TabsContent>
-        <TabsContent value="Analysis">{usable ? <AnalysisTab datasetId={usable} onUse={use} /> : needsData}</TabsContent>
+        {/* Kept mounted so coming back to the tab shows the result at once instead of testing the policy again. */}
+        <TabsContent value="Analysis" keepMounted>{usable ? <AnalysisTab datasetId={usable} onUse={use} /> : needsData}</TabsContent>
         <TabsContent value="Challengers">
           <ChallengersTab
             drafts={drafts}
