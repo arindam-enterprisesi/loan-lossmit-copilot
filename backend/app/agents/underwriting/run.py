@@ -4,38 +4,35 @@
     report = await run_underwriting(session, case_id, rerun=AgentName.CRITIC)  # one agent again
 
 The report is written through ``report_writer`` as a draft; the underwriter reviews it. The
-snapshot and the findings come from stored results; the agents write the narrative only.
+snapshot and the findings come from stored results; the agents write the narrative only. This
+file builds what the graph needs (``graph.py``) and runs it.
 """
 
 from __future__ import annotations
 
 import uuid
+from functools import partial
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.common.classic import research as classic_research
+from app.agents.common.dossier import UNDERWRITING_FEATURES, build_dossier
+from app.agents.common.research import research_record
+from app.agents.common.runner import run_report
+from app.agents.common.state import (
+    AgentResult,
+    ProgressFn,
+    ReportContext,
+    ReportState,
+    initial_state,
+)
+from app.agents.common.writer import classic_critic_work
 from app.agents.config import AgentsConfig, get_agents_config
-from app.agents.dossier import UNDERWRITING_FEATURES, Dossier, build_dossier
-from app.agents.findings import CodedFinding, build_findings, render_findings
-from app.agents.graph import AgentContext, AgenticSetup, GraphState, ProgressFn, run_graph
-from app.agents.research import (
-    GUIDELINE,
-    WHATIF,
-    default_plan,
-    find_gaps,
-    merge_research,
-    research_record,
-    working_notes,
-)
-from app.agents.subagents import critic_work, guideline_work, plan_work, whatif_work
-from app.agents.workflow import (
-    NOT_AVAILABLE,
-    DraftSpec,
-    Question,
-    render_guidance,
-    research,
-)
+from app.agents.underwriting.case import findings_of, questions, sections, spec_for
+from app.agents.underwriting.critic import critic_work
+from app.agents.underwriting.graph import build_graph
 from app.db.enums import (
     AgentName,
     AgentRunStatus,
@@ -46,143 +43,9 @@ from app.db.enums import (
 )
 from app.db.models import AgentRun, AnalysisRun, Report
 from app.llm.gateway import Gateway
-from app.prompts.schemas.reports import UnderwritingDraft
 from app.rag.store import RagStore, get_rag_store
 from app.services import report_writer
 from app.services.report_writer import ConditionDraft, ReportDraft
-
-# What the snapshot shows, from stored results (ref -> label). Missing ones are left out.
-SNAPSHOT = (
-    ("income.candidate_monthly_income", "candidate_monthly_income"),
-    ("assets.documented_assets", "documented_assets"),
-    ("assets.funds_to_close", "funds_to_close"),
-    ("assets.funds_shortfall", "funds_shortfall"),
-    ("assets.monthly_obligations", "monthly_obligations"),
-    ("assets.front_end_ratio", "front_end_ratio"),
-    ("assets.dti", "dti"),
-    ("assets.dti_with_overtime", "dti_with_overtime"),
-    ("assets.ltv", "ltv"),
-    ("credit.representative_score", "representative_score"),
-)
-NOTE = (
-    "Draft written by the agents from stored results. Every figure comes from a stored "
-    "calculation; nothing here is a decision."
-)
-
-
-def snapshot(dossier: Dossier) -> dict[str, str]:
-    out = {"borrower": dossier.borrower, "case": dossier.case_ref}
-    for ref, label in SNAPSHOT:
-        fact = dossier.fact(ref)
-        if fact is not None:
-            out[label] = fact.value
-    return out
-
-
-def questions(findings: list[CodedFinding], config: AgentsConfig) -> list[Question]:
-    """One question per topic (``research_questions``), for the findings it covers."""
-    by_question: dict[str, list[str]] = {}
-    for f in findings:
-        question = config.research_question(f.topic)
-        if question and f.draft.priority != ReviewPriority.INFORMATION:
-            by_question.setdefault(question, []).append(f.id)
-    return [Question(",".join(ids), q, "guidelines") for q, ids in by_question.items()]
-
-
-def spec_for(
-    dossier: Dossier, findings: list[CodedFinding], research_output: dict[str, Any] | None
-) -> DraftSpec:
-    guidance = render_guidance(research_output)
-    case = f"{dossier.case_ref}: {dossier.borrower}"
-    rendered_findings = render_findings(findings)
-    dossier_text = dossier.render()
-
-    def variables(fixes: str) -> dict[str, Any]:
-        return {
-            "case": case,
-            "dossier": dossier_text,
-            "findings": rendered_findings,
-            "guidance": guidance,
-            "fixes": fixes,
-        }
-
-    return DraftSpec(
-        task="underwriting_writer",
-        prompt_id="uw-writer@1",
-        output_model=UnderwritingDraft,
-        variables=variables,
-        evidence=f"{dossier_text}\n\nFindings:\n{rendered_findings}\n\nGuidance:\n{guidance}",
-        allowed=dossier.allowed_numbers(rendered_findings, guidance),
-        known_refs=dossier.refs() | {f.id for f in findings},
-        known_findings={f.id for f in findings},
-    )
-
-
-def sections(
-    dossier: Dossier,
-    findings: list[CodedFinding],
-    draft: dict[str, Any] | None,
-    research_output: dict[str, Any] | None,
-) -> dict[str, Any]:
-    refs = research_output.get("references", []) if research_output else None
-    out: dict[str, Any] = {
-        "snapshot": snapshot(dossier),
-        "guideline_references": (
-            [{"passage_id": r["passage_id"], "summary": r["summary"]} for r in refs]
-            if refs is not None
-            else NOT_AVAILABLE
-        ),
-        "automated_findings_comparison": None,
-        "note": NOTE,
-    }
-    if research_output is not None and "what_if" in research_output:
-        # Scenarios the what-if analyst tried: each with its figures and their working, and none
-        # of them a stored result.
-        out["what_if_scenarios"] = research_output["what_if"]
-    if draft is None:
-        out.update(
-            conflicts=[], missing_information=[NOT_AVAILABLE], potential_risks=[NOT_AVAILABLE]
-        )
-        return out
-    out["conflicts"] = [
-        {
-            "title": c["title"],
-            "detail": c["detail"],
-            "evidence": [_evidence(dossier, findings, r) for r in c["evidence_refs"]],
-        }
-        for c in draft.get("conflicts", [])
-    ]
-    out["missing_information"] = draft.get("missing_information", [])
-    out["potential_risks"] = draft.get("potential_risks", [])
-    return out
-
-
-def _evidence(dossier: Dossier, findings: list[CodedFinding], ref: str) -> dict[str, Any]:
-    finding = next((f for f in findings if f.id == ref), None)
-    if finding is not None:
-        return dict(finding.draft.evidence[0])
-    fact = dossier.fact(ref)
-    if fact is not None and fact.evidence:
-        return {k: v for k, v in fact.evidence.items() if k != "id"}
-    return {"type": "rule", "id": ref}
-
-
-def agentic_setup(
-    dossier: Dossier, findings: list[CodedFinding], store: RagStore, config: AgentsConfig
-) -> AgenticSetup:
-    """Underwriting's Supervisor and sub-agents, as the graph takes them."""
-    return AgenticSetup(
-        dossier=dossier,
-        findings=findings,
-        store=store,
-        default_tasks=default_plan(questions(findings, config)),
-        planner=plan_work,
-        workers={GUIDELINE: guideline_work, WHATIF: whatif_work},
-        gaps=find_gaps,
-        notes=working_notes,
-        merge=merge_research,
-        critic=critic_work,
-    )
 
 
 async def _previous_outputs(session: AsyncSession, run: AnalysisRun) -> dict[str, dict[str, Any]]:
@@ -215,8 +78,8 @@ async def run_underwriting(
     rerun: AgentName | None = None,
     resume: bool = False,
     config: AgentsConfig | None = None,
-    gateway: Gateway | None = None,
     store: RagStore | None = None,
+    gateway: Gateway | None = None,
     progress: ProgressFn | None = None,
     inputs: dict[str, Any] | None = None,
 ) -> Report:
@@ -226,7 +89,9 @@ async def run_underwriting(
     ``resume`` carries a run on from its last checkpoint (give the run, or the case's newest is
     used) without repeating the steps that finished. ``progress(stage, fraction)`` is told as each
     step starts. ``inputs`` is what ``ensure_inputs`` did (the analyses it ran), kept in the
-    report's guardrail results. Flushes; the caller commits.
+    report's guardrail results. ``gateway`` is only for the fixed-questions Researcher (the
+    guideline assistant, which is not an agent); the agents get their models from
+    ``app.llm.models``. Flushes; the caller commits.
     """
     config = config or get_agents_config()
     previous: dict[str, dict[str, Any]] = {}
@@ -249,23 +114,18 @@ async def run_underwriting(
     dossier = await build_dossier(
         session, case_id, UNDERWRITING_FEATURES, skip_codes=config.skip_codes
     )
-    findings = build_findings(dossier, config)
+    findings = findings_of(dossier, config)
     store = store or get_rag_store()
-    agentic = (
-        agentic_setup(dossier, findings, store, config)
-        if config.graph.agentic_underwriting
-        else None
-    )
 
-    async def researcher() -> tuple[dict[str, Any], dict[str, Any]]:
-        return await research(
+    async def fixed_questions() -> AgentResult:
+        return await classic_research(
             questions(findings, config),
             store=store,
             gateway=gateway,
             concurrency=config.researcher_concurrency,
         )
 
-    async def finalize(state: GraphState) -> uuid.UUID:
+    async def finalize(state: ReportState) -> uuid.UUID:
         draft = state["draft"]
         conditions = [
             ConditionDraft(text=c["text"], priority=ReviewPriority(c["priority"]))
@@ -290,18 +150,23 @@ async def run_underwriting(
         await report_writer.finish_run(session, active_run, AnalysisStatus.SUCCEEDED)
         return report.id
 
-    ctx = AgentContext(
+    ctx = ReportContext(
         session=session,
         run=active_run,
         config=config,
-        gateway=gateway,
-        research=researcher,
-        make_spec=lambda research_output: spec_for(dossier, findings, research_output),
+        store=store,
+        make_spec=partial(spec_for, dossier, findings),
         finalize=finalize,
+        critic=critic_work if config.graph.agentic_underwriting else classic_critic_work,
+        dossier=dossier,
         progress=progress,
-        agentic=agentic,
     )
-    final = await run_graph(ctx, rerun=rerun, previous=previous, resume=resume)
+    final = await run_report(
+        partial(build_graph, classic=fixed_questions),
+        ctx,
+        None if resume else initial_state(rerun, previous),
+        resume=resume,
+    )
     report = await session.get(Report, uuid.UUID(str(final["report_id"])))
     assert report is not None  # finalize wrote it
     return report

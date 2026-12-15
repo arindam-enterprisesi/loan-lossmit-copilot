@@ -1,12 +1,16 @@
-"""The loss mitigation Supervisor's plan and the researchers' reports, in code (research R8).
+"""The loss mitigation items, the Supervisor's task checks and the researchers' reports, in code
+(research R8).
 
 Code lists the items there are to look up: one per option the rules reached, and one per
-Regulation X topic the case's facts raise (``config/lm_pipeline.yaml``). The Supervisor may only
-plan over that list. Its plan is cut down to what is usable, and an unusable one becomes the fixed
-tasks. The graph carries a task's item IDs under ``findings``, the key it uses for both pillars.
+Regulation X topic the case's facts raise (``config/lm_pipeline.yaml``). The Supervisor's tools may
+only take items from that list. A task is cut down to what is usable (``validate_lm_plan``, which
+the sub-agent tools run on each task they are given), and with no usable task the fixed tasks run
+(``default_lm_plan``). A task carries its item IDs under ``findings``, the key it uses for both
+pillars.
 
 Checking a researcher's note and merging the notes is the same code as underwriting's
-(``app.agents.research``), with both loss mitigation researchers counted as looking for passages.
+(``app.agents.common.research``), with both loss mitigation researchers counted as looking for
+passages.
 """
 
 from __future__ import annotations
@@ -16,9 +20,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from app.agents.context import Note
-from app.agents.final_wording import suggests_change
-from app.agents.research import (
+from app.agents.common.context import Note
+from app.agents.common.research import (
     GUIDELINE,
     MAX_ASK_CHARS,
     WHATIF,
@@ -26,6 +29,7 @@ from app.agents.research import (
     find_gaps,
     merge_research,
 )
+from app.agents.loss_mitigation.final_wording import suggests_change
 from app.db.enums import WaterfallStatus
 from app.llm.checks import decision_words
 from app.llm.tasks import clean_text
@@ -46,7 +50,9 @@ __all__ = [
     "lm_working_notes",
     "merge_lm_research",
     "render_items",
+    "rule_references",
     "validate_lm_plan",
+    "with_rule_references",
 ]
 
 REGULATION = "regulation_researcher"
@@ -198,6 +204,38 @@ def find_lm_gaps(results: Sequence[dict[str, Any]]) -> list[str]:
 
 def merge_lm_research(results: Sequence[dict[str, Any]], store: RagStore) -> dict[str, Any]:
     return merge_research(results, store, SEARCHERS)
+
+
+def rule_references(store: RagStore, passage_ids: list[str]) -> list[dict[str, Any]]:
+    out = []
+    for pid in passage_ids:
+        passage = store.passage(pid)
+        if passage is not None:
+            out.append(
+                {
+                    "passage_id": pid,
+                    "summary": f"{passage.heading}: {passage.text}",
+                    "for": ["waterfall"],
+                    "label": passage.label,
+                    "source": f"{passage.source_title}, {passage.heading}",
+                }
+            )
+    return out
+
+
+def with_rule_references(
+    found: dict[str, Any], store: RagStore, passage_ids: list[str]
+) -> dict[str, Any]:
+    """The research with the passages the reached options' conditions cite, which code reads from
+    the guideline index in this run, ahead of what the researchers found."""
+    references = {r["passage_id"]: r for r in rule_references(store, passage_ids)}
+    for ref in found["references"]:
+        held = references.get(ref["passage_id"])
+        if held is None:
+            references[ref["passage_id"]] = ref
+        else:
+            held["for"] = list(dict.fromkeys([*held["for"], *ref["for"]]))
+    return {**found, "references": list(references.values())}
 
 
 def lm_working_notes(results: Sequence[dict[str, Any]], gaps: Sequence[str]) -> list[Note]:

@@ -1,5 +1,6 @@
-"""The personal loan underwriting copilot: a Supervisor plans, sub-agents search the credit policy
-and try other loan terms, a Writer drafts, a Critic and code check. A scripted model stands in.
+"""The personal loan underwriting copilot: a Supervisor calls sub-agent tools that search the
+credit policy and try other loan terms, a Writer drafts, a Critic and code check. A scripted chat
+model per task stands in (``app.llm.models.model_override``); no gateway, no network.
 """
 
 from __future__ import annotations
@@ -13,15 +14,15 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.jobs import run_agents_job
-from app.agents.personal_loan import run_pl_underwriting, without_counts
-from app.agents.pl_case import policy_store
+from app.agents.personal_banking.case import policy_store
+from app.agents.personal_banking.run import run_pl_underwriting, without_counts
 from app.db.enums import JobStatus, ReportKind
-from app.db.models import AgentRun, Finding, Job, ReviewCondition
+from app.db.models import AgentRun, AgentToolCall, Finding, Job, ReviewCondition
 from app.db.seed import seed, user_id
-from app.llm.gateway import Gateway
-from app.llm.types import AdapterRequest, AdapterResponse, ToolCall
+from app.llm.models import model_override
 from app.rag.store import get_rag_store
 from app.storage import Storage
+from tests.agents.fakes import ScriptedChatModel, call, reply, script
 from tests.data import helpers  # noqa: F401  (puts data/ on the path)
 from tests.db.conftest import FakeQueue
 from tests.db.test_lending_journey import (
@@ -33,7 +34,6 @@ from tests.db.test_lending_journey import (
     _read_documents,
     _staff,
 )
-from tests.llm.fakes import fake_config
 
 from synthetic.barbados import APPLICANTS  # isort: skip
 
@@ -54,86 +54,76 @@ DRAFT = {
         }
     ],
 }
+NOTE = {
+    "references": [
+        {
+            "passage_id": PASSAGE,
+            "summary": "The section limits unsecured borrowing against income.",
+            "quote": None,
+        },
+        {"passage_id": "cp-v09.s19", "summary": "Never opened.", "quote": None},
+    ],
+    # A figure the researcher worked out itself must not reach the Writer.
+    "facts_to_check": ["The amount over the limit is 777,777.00."],
+    "gaps": ["Nothing covers the 888,888.00 above it."],
+}
+SCENARIOS = {
+    "scenarios": [
+        {
+            "label": "a smaller amount",
+            "figure_refs": ["what_if.1.instalment", "what_if.1.debt_service_ratio"],
+            "explanation": "The instalment and the ratio would both be lower.",
+        }
+    ]
+}
 
 
-class PlModel:
-    """Answers every call of the copilot; records every request."""
-
-    name = "fake"
+class PlModels:
+    """One scripted model per task, as a ``model_override`` factory. The sub-agents of a turn run
+    side by side, so each task has a model of its own; the Writer and the Critic answer every
+    time they are asked."""
 
     def __init__(self) -> None:
-        self.requests: list[AdapterRequest] = []
+        self.models: dict[str, ScriptedChatModel] = {
+            "supervisor": script(
+                reply(
+                    calls=[
+                        call(
+                            "ask_policy_researcher",
+                            {"findings": ["F1"], "ask": "What limits unsecured borrowing?"},
+                        ),
+                        call(
+                            "ask_whatif_analyst",
+                            {"findings": ["F1"], "ask": "Try a smaller amount."},
+                        ),
+                        call(
+                            "ask_policy_researcher",
+                            {"findings": ["F99"], "ask": "A finding that does not exist."},
+                        ),
+                    ]
+                ),
+                reply(calls=[call("coverage")]),
+                "The research is done.",
+            ),
+            # The checks task the code adds in round one may need one more look-up.
+            "guideline_researcher": script(*self._researcher() * 3),
+            "whatif_analyst": script(
+                reply(calls=[call("loan_what_if", {"amount": 5000, "term_months": 48})]),
+                reply(text=json.dumps(SCENARIOS)),
+            ),
+            "underwriting_writer": script(*[reply(text=json.dumps(DRAFT))] * 3),
+            "critic": script(*[reply(text='{"verdict": "pass", "fixes": []}')] * 3),
+        }
 
-    async def complete(self, request: AdapterRequest) -> AdapterResponse:
-        self.requests.append(request)
-        if request.output_model is None:
-            return self._tool_turn(request)
-        name = request.output_model.__name__
-        body: dict[str, Any]
-        if name == "SupervisorDecision":
-            first = "Round: 1" in request.messages[0].content
-            body = {
-                "tasks": [
-                    {
-                        "findings": ["F1"],
-                        "agent": "guideline_researcher",
-                        "ask": "What limits unsecured borrowing?",
-                    },
-                    {
-                        "findings": ["F1"],
-                        "agent": "whatif_analyst",
-                        "ask": "Try a smaller amount.",
-                    },
-                ]
-                if first
-                else []
-            }
-        elif name == "GuidelineResearchNote":
-            body = {
-                "references": [
-                    {
-                        "passage_id": PASSAGE,
-                        "summary": "The section limits unsecured borrowing against income.",
-                        "quote": None,
-                    },
-                    {"passage_id": "cp-v09.s19", "summary": "Never opened.", "quote": None},
-                ],
-                # A figure the researcher worked out itself must not reach the Writer.
-                "facts_to_check": ["The amount over the limit is 777,777.00."],
-                "gaps": ["Nothing covers the 888,888.00 above it."],
-            }
-        elif name == "WhatIfNote":
-            body = {
-                "scenarios": [
-                    {
-                        "label": "a smaller amount",
-                        "figure_refs": ["what_if.1.instalment", "what_if.1.debt_service_ratio"],
-                        "explanation": "The instalment and the ratio would both be lower.",
-                    }
-                ]
-            }
-        elif name == "PlDraft":
-            body = DRAFT
-        elif name == "CriticVerdict":
-            body = {"verdict": "pass", "fixes": []}
-        else:
-            raise AssertionError(name)
-        return AdapterResponse(text=json.dumps(body), input_tokens=10, output_tokens=10)
+    @staticmethod
+    def _researcher() -> list[Any]:
+        return [
+            reply(calls=[call("get_passage", {"passage_id": PASSAGE})]),
+            reply(text=json.dumps(NOTE)),
+        ]
 
-    def _tool_turn(self, request: AdapterRequest) -> AdapterResponse:
-        names = {t.name for t in request.tools}
-        call = None
-        if not any(m.tool_results for m in request.messages):
-            if "search_passages" in names:
-                call = ToolCall("1", "get_passage", {"passage_id": PASSAGE})
-            elif "loan_what_if" in names:
-                call = ToolCall("1", "loan_what_if", {"amount": 5000, "term_months": 48})
-        return AdapterResponse(
-            text="" if call else "I am ready.",
-            tool_calls=(call,) if call else (),
-            input_tokens=5,
-            output_tokens=5,
-        )
+    def __call__(self, task: str, provider: str | None = None) -> ScriptedChatModel:
+        return self.models[task]
 
 
 async def _submitted(
@@ -160,14 +150,10 @@ async def test_the_agents_research_try_terms_and_write_a_checked_memo(
     fake_queue: FakeQueue,
 ) -> None:
     case_id = await _submitted(docs_client, session, session_factory, s3_storage, fake_queue)
-    model = PlModel()
+    models = PlModels()
 
-    report = await run_pl_underwriting(
-        session,
-        uuid.UUID(case_id),
-        user_id=user_id("admin"),
-        gateway=Gateway({"fake": model}, fake_config()),
-    )
+    with model_override(models):
+        report = await run_pl_underwriting(session, uuid.UUID(case_id), user_id=user_id("admin"))
     await session.commit()
 
     assert report.kind == ReportKind.CREDIT_MEMO
@@ -176,9 +162,7 @@ async def test_the_agents_research_try_terms_and_write_a_checked_memo(
     assert narrative["points_to_review"] == ["Unsecured borrowing is above the limit."]
     assert report.guardrail_results["removed"]
     asked = [
-        r.messages[0].content
-        for r in model.requests
-        if r.output_model is not None and r.output_model.__name__ == "PlDraft"
+        "\n".join(m.text for m in seen) for seen in models.models["underwriting_writer"].calls_seen
     ]
     assert asked and not any("777,777" in text or "888,888" in text for text in asked)
     # Only the passage a tool opened may be cited.
@@ -215,6 +199,36 @@ async def test_the_agents_research_try_terms_and_write_a_checked_memo(
         "writer",
         "critic",
     }
+    # The Supervisor's tool calls are on the audit trail: the asks never are, only their IDs.
+    trail = (
+        await session.scalars(
+            sa.select(AgentToolCall)
+            .where(AgentToolCall.run_id == report.run_id, AgentToolCall.agent == "supervisor")
+            .order_by(AgentToolCall.seq)
+        )
+    ).all()
+    assert sorted(t.tool for t in trail) == [
+        "ask_policy_researcher",
+        "ask_policy_researcher",
+        "ask_whatif_analyst",
+        "coverage",
+    ]  # the three calls of one turn finish in any order
+    asked = [t for t in trail if t.tool == "ask_policy_researcher"]
+    assert all("ask" not in t.arguments and "ask_length" in t.arguments for t in asked)
+    (refused,) = [t for t in asked if t.error]
+    assert "no such finding" in refused.error and refused.arguments["findings"] == ["F99"]
+    # The what-if analyst's own call is recorded under it, and the figures it computed may be cited.
+    (what_if,) = (
+        await session.scalars(
+            sa.select(AgentToolCall).where(
+                AgentToolCall.run_id == report.run_id, AgentToolCall.tool == "loan_what_if"
+            )
+        )
+    ).all()
+    assert what_if.arguments == {"amount": 5000, "term_months": 48}
+    plan = report.guardrail_results["research"]["plan"]
+    assert plan["source"] == "supervisor"
+    assert [t["agent"] for t in plan["tasks"][:2]] == ["guideline_researcher", "whatif_analyst"]
 
 
 async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
@@ -233,14 +247,10 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
     assert file["agents_job"]["status"] == "queued"
     ((function, args, _),) = fake_queue.calls
     assert (function, args[2]) == ("run_agents", "personal_loan")
-    await run_agents_job(
-        session_factory,
-        uuid.UUID(args[0]),
-        user_id("admin"),
-        "personal_loan",
-        None,
-        gateway=Gateway({"fake": PlModel()}, fake_config()),
-    )
+    with model_override(PlModels()):
+        await run_agents_job(
+            session_factory, uuid.UUID(args[0]), user_id("admin"), "personal_loan", None
+        )
     job = await session.get(Job, uuid.UUID(args[0]), populate_existing=True)
     assert job is not None and job.status == JobStatus.SUCCEEDED, job
     file = await _ok(await docs_client.get(url, headers=admin))
@@ -300,14 +310,10 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
     fake_queue.calls.clear()
     await _ok(await docs_client.post(f"{url}/memo", headers=admin))
     ((_, args, _),) = fake_queue.calls
-    await run_agents_job(
-        session_factory,
-        uuid.UUID(args[0]),
-        user_id("admin"),
-        "personal_loan",
-        None,
-        gateway=Gateway({"fake": PlModel()}, fake_config()),
-    )
+    with model_override(PlModels()):
+        await run_agents_job(
+            session_factory, uuid.UUID(args[0]), user_id("admin"), "personal_loan", None
+        )
     again = await _ok(await docs_client.get(url, headers=admin))
     kept = [c for c in again["report"]["conditions"] if c["decision"] != "pending"]
     assert [c["edited_text"] or c["text"] for c in kept] == [

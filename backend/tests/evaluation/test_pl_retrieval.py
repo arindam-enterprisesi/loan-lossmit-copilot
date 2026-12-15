@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.agents.pl_case import policy_store
+from app.agents.personal_banking.case import policy_store
 from app.evaluation.pl_retrieval import QUESTIONS, Outcome, Question, summarise
 
 

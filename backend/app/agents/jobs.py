@@ -6,8 +6,8 @@
     POST /cases/{id}/lm-pipeline                                  -> kind "lm_pipeline"
     POST /cases/{id}/drafts (and a section's regenerate)         -> kind "lm_draft_<type>"
 
-A pipeline pass (``app.agents.case_graph``) is an analysis run of its own. At the confirmation pause
-its job ends and the pass stays open; the next job for the case resumes it.
+A pipeline pass (``loss_mitigation.pipeline``) is an analysis run of its own. At the
+confirmation pause its job ends and the pass stays open; the next job for the case resumes it.
 
 The LM agents also run straight after the rules in ``run_recommendation_job``
 (``run_lm_after_rules``). A failed agent never fails the job: the report completes with the
@@ -40,6 +40,7 @@ from app.db.enums import (
 )
 from app.db.models import AnalysisRun, Draft, Job
 from app.llm.gateway import Gateway
+from app.llm.models import is_overridden
 from app.rag.store import RagStore
 from app.services import audit, case_pipeline, drafts, hardship, hardship_runs, report_writer
 from app.services.analysis_config import AnalysisConfig
@@ -139,7 +140,7 @@ async def _enqueue(
 
 async def _target_run(session: AsyncSession, case_id: uuid.UUID, kind: Kind) -> AnalysisRun:
     if kind == "underwriting":
-        from app.agents.underwriting import latest_underwriting_run
+        from app.agents.underwriting.run import latest_underwriting_run
 
         run = await latest_underwriting_run(session, case_id)
     else:
@@ -180,9 +181,9 @@ async def run_agents_job(
     A new underwriting report first runs the analyses it is built on that are missing or stale
     (``ensure_inputs``). If no document has been read yet there is nothing to analyse, and the job
     fails with that reason instead of writing an empty report."""
-    from app.agents.lm import run_lm_agents
-    from app.agents.personal_loan import run_pl_underwriting
-    from app.agents.underwriting import run_underwriting
+    from app.agents.loss_mitigation.run import run_lm_agents
+    from app.agents.personal_banking.run import run_pl_underwriting
+    from app.agents.underwriting.run import run_underwriting
 
     rerun = AgentName(agent) if agent else None
     async with factory() as session:
@@ -248,9 +249,9 @@ async def run_agents_job(
 async def run_lm_after_rules(session: AsyncSession, run: AnalysisRun, **deps: Any) -> str:
     """The LM agents on a fresh waterfall run. Skipped without a model (``PIPELINE_LLM=fake``);
     a failure is logged and leaves the waterfall as it is."""
-    if not deps and get_settings().pipeline_llm == "fake":
+    if not deps and get_settings().pipeline_llm == "fake" and not is_overridden():
         return "skipped"
-    from app.agents.lm import run_lm_agents
+    from app.agents.loss_mitigation.run import run_lm_agents
 
     try:
         await run_lm_agents(session, run, **deps)
@@ -540,14 +541,13 @@ async def run_pipeline_job_lm(
     *,
     reader: hardship.HardshipReader | None = None,
     labeller: TransactionLabeller | None = None,
-    gateway: Gateway | None = None,
     store: RagStore | None = None,
     analysis_config: AnalysisConfig | None = None,
     pipeline: LoadedPipelineConfig | None = None,
 ) -> None:
     """What the worker runs: the case's pass, until it pauses for a person or ends. The keyword
     arguments are for tests."""
-    from app.agents.case_graph import CaseContext, run_case_graph
+    from app.agents.loss_mitigation.pipeline import CaseContext, run_case_graph
 
     async with factory() as session:
         job = await session.get(Job, job_id)
@@ -569,7 +569,6 @@ async def run_pipeline_job_lm(
             case_id,
             pass_id,
             deps,
-            gateway=gateway,
             store=store,
             progress=_job_progress(factory, job_id),
         )

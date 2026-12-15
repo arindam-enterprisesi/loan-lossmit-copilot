@@ -2,16 +2,18 @@
 
     intake -> documents -> hardship_reading -> budget -> confirmation -> rules -> report_graph
 
-* Every route is code: this graph calls no model of its own. The hardship reading, the labelling of
-  statement lines and the report graph call one only through ``app.llm.gateway``.
+* Every route is code: this graph calls no model of its own. The hardship reading and the labelling
+  of statement lines call one through ``app.llm.gateway``, the report graph's agents through
+  ``app.llm.models``.
 * A stage that is ``blocked`` or ``failed`` ends the pass; the next start begins at the top and each
   runner skips a stage whose inputs have not changed, so no finished stage is repeated.
 * ``confirmation`` is the only pause. While any of the four judgements is unconfirmed it calls
   ``interrupt``; the job ends and the pass stays open. On resume the database is read again (the
   resume value is only a signal), and if an earlier stage is no longer current the pass goes back to
   the first such stage.
-* ``report_graph`` runs the report graph (``app.agents.graph``) on the waterfall's own run, carrying
-  an unfinished one on from its checkpoint when it was started from the same research inputs.
+* ``report_graph`` runs the report graph (``loss_mitigation.graph``) on the waterfall's own run,
+  carrying an unfinished one on from its checkpoint when it was started from the same research
+  inputs.
 
 The state holds only IDs, stage outcomes and reasons. The thread is the ``lm_pipeline`` run.
 
@@ -35,11 +37,13 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, interrupt
 
 from app.agents.checkpoint import PgCheckpointSaver
+from app.agents.common.runner import unfinished_state
+from app.agents.common.state import ProgressFn
 from app.agents.config import AgentsConfig, get_agents_config
-from app.agents.graph import ProgressFn, unfinished_state
-from app.agents.lm import run_lm_agents
+from app.agents.loss_mitigation.graph import build_graph
+from app.agents.loss_mitigation.run import run_lm_agents
 from app.db.enums import CaseStageOutcome, PipelineStage
-from app.llm.gateway import Gateway
+from app.llm.models import is_overridden
 from app.rag.store import RagStore
 from app.services import case_pipeline, case_stages, reports
 from app.services.pipeline import cause_chain
@@ -89,7 +93,6 @@ class CaseContext:
     case_id: uuid.UUID
     pass_id: uuid.UUID
     deps: case_pipeline.PipelineDeps
-    gateway: Gateway | None = None
     store: RagStore | None = None
     config: AgentsConfig | None = None
     progress: ProgressFn | None = None
@@ -168,14 +171,14 @@ async def _report_stage(ctx: CaseContext) -> tuple[CaseStageOutcome, str | None]
         found = {s.stage: s.status for s in states}
         if found[PipelineStage.RESEARCH] == found[PipelineStage.REPORT] == "done":
             return CaseStageOutcome.DONE, None
-    if ctx.gateway is None and get_settings().pipeline_llm == "fake":
+    if get_settings().pipeline_llm == "fake" and not is_overridden():
         return CaseStageOutcome.FAILED, NO_MODEL
     try:
         async with ctx.deps.factory() as session:
             run = await reports.latest_waterfall_run(session, ctx.case_id)
             if run is None:
                 raise LookupError("no waterfall run to report on")
-            unfinished = await unfinished_state(session, run.id)
+            unfinished = await unfinished_state(build_graph, session, run.id)
             current = await case_stages.fingerprint(
                 session, ctx.case_id, PipelineStage.RESEARCH, ctx.deps.settings
             )
@@ -191,7 +194,6 @@ async def _report_stage(ctx: CaseContext) -> tuple[CaseStageOutcome, str | None]
                 run,
                 resume=started_from == current,
                 config=ctx.config or get_agents_config(),
-                gateway=ctx.gateway,
                 store=ctx.store,
                 progress=progress,
                 pipeline_run_id=ctx.pass_id,
@@ -210,7 +212,7 @@ async def report_node(state: CaseState, runtime: Runtime[CaseContext]) -> dict[s
         await _tell(ctx, stage.value, PROGRESS[stage])
         outcome, reason = await _report_stage(ctx)
         if outcome is CaseStageOutcome.FAILED:
-            # A finished report records itself (``app.agents.lm``); a failure is recorded here.
+            # A finished report records itself (in ``run``); a failure is recorded here.
             async with ctx.deps.factory() as session:
                 await case_stages.append_record(
                     session,
@@ -273,7 +275,7 @@ async def run_case_graph(ctx: CaseContext) -> PassOutcome:
     config: RunnableConfig = {
         "configurable": {"thread_id": str(ctx.pass_id)},
         # For LangSmith (ignored while tracing is off): names and the case ID, never case text.
-        # Not ``metadata``: see the same note in app/agents/graph.py.
+        # Not ``metadata``: see the same note in app/agents/common/runner.py.
         "run_name": "agents.lm_case_pipeline",
         "tags": ["mortgage", f"case:{ctx.case_id}"],
     }

@@ -1,9 +1,9 @@
-"""The whole agentic underwriting copilot with a real model (plan step 5).
+"""The whole agentic underwriting copilot with a real model .
 
 Run with ``uv run pytest -m live tests/db/test_agent_research_live.py``; it needs the default
 provider's credentials (``config/llm.yaml``: Bedrock) and the test database. It runs Daniel's seeded
-case end to end: the Supervisor plans, the sub-agents use their tools, the Writer drafts and the
-Critic checks with tools. What it asserts is what must hold whatever the model says: every
+case end to end: the Supervisor calls its sub-agents, which use their tools, the Writer drafts and
+the Critic checks with tools. What it asserts is what must hold whatever the model says: every
 reference resolves, no decision wording reaches the report, every tool call is in the audit trail
 and the report completes.
 """
@@ -16,11 +16,9 @@ import re
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.underwriting import run_underwriting
+from app.agents.underwriting.run import run_underwriting
 from app.db.enums import AgentRunName
 from app.db.seed import seed
-from app.llm.config import load_llm_config
-from app.llm.gateway import Gateway, default_adapters
 from app.rag.store import get_rag_store
 from app.services import reports
 from tests.db.test_agents import DANIEL, stored_assets
@@ -38,9 +36,8 @@ async def test_the_agentic_copilot_writes_a_checked_report_with_a_real_model(
 ) -> None:
     await seed(session, "demo-pass")
     await stored_assets(session)
-    gateway = Gateway(default_adapters(), load_llm_config())
 
-    report = await run_underwriting(session, DANIEL, gateway=gateway)
+    report = await run_underwriting(session, DANIEL)  # the models come from config/llm.yaml
     view = await reports.load_report_view(session, report)
 
     print("\nagents:", [(a.agent.value, a.status.value) for a in view.agent_runs])

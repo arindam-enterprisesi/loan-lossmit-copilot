@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.agents.pl_case import BARBADOS_DIR, barbados_sources, policy_store
+from app.agents.personal_banking.case import BARBADOS_DIR, barbados_sources, policy_store
 from app.llm.checks import decision_words
 from app.rag.sources import load_all
 from app.rag.store import get_rag_store

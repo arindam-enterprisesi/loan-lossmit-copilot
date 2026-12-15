@@ -2,16 +2,19 @@
 
 Her documents are stored as the real reader leaves them, the letter included; nothing else has been
 run. The letter reader, the statement labeller and the report agents' model are all fakes, so every
-model call a test makes is one it can count.
+model call a test makes is one it can count. The report agents' models are put in place with
+``model_override`` while a pass runs (``Fakes.active``).
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -21,13 +24,17 @@ from app.db.enums import DocumentStatus, JobStatus, PipelineStage, Role
 from app.db.models import AnalysisRun, Case, Document, ExtractionRun, Job, Report, WaterfallResult
 from app.db.seed import case_id, seed
 from app.db.seed import user_id as seed_user_id
+from app.llm import gateway as gateway_module
+from app.llm.gateway import Gateway
+from app.llm.models import model_override
 from app.llm.tasks import DocumentLine
 from app.services import case_stages, hardship
 from app.services.security import CurrentUser
 from app.services.transaction_labels import FakeLabeller
+from tests.agents.lm_fakes import LmFake
 from tests.db.conftest import FakeQueue
-from tests.db.test_agents import RoutingModel, gateway
 from tests.db.test_hardship_budget_api import DATA, StubReader, seed_documents
+from tests.llm.fakes import fake_config
 
 ANGELA = case_id("Angela Whitfield — hardship")
 SPECIALIST_ID = seed_user_id("lm_specialist")
@@ -81,10 +88,11 @@ async def mark_read(session: AsyncSession, document_id: uuid.UUID) -> None:
 class Fakes:
     """The fakes one test uses, kept so it can count what was called."""
 
-    def __init__(self, reader: Any = None, model: RoutingModel | None = None) -> None:
+    def __init__(self, reader: Any = None, model: LmFake | None = None) -> None:
         self.reader = reader or StubReader()
         self.labeller = CountingLabeller()
-        self.model = model or RoutingModel([LM_DRAFT])
+        # By default the Supervisor calls no tool and the researchers look nothing up.
+        self.model = model or LmFake(drafts=[LM_DRAFT], supervise=False, search=False)
 
     @property
     def calls(self) -> tuple[int, int, int]:
@@ -92,7 +100,19 @@ class Fakes:
         return (getattr(self.reader, "calls", 0), self.labeller.calls, len(self.model.requests))
 
     def deps(self) -> dict[str, Any]:
-        return {"reader": self.reader, "labeller": self.labeller, "gateway": gateway(self.model)}
+        return {"reader": self.reader, "labeller": self.labeller}
+
+    @contextmanager
+    def active(self) -> Iterator[None]:
+        """The report agents' models, and the guideline assistant the classic Researcher asks."""
+        classic = Gateway({"fake": self.model.classic}, fake_config())
+        patch = pytest.MonkeyPatch()
+        patch.setattr(gateway_module, "_default_gateway", classic)
+        try:
+            with model_override(self.model.factory):
+                yield
+        finally:
+            patch.undo()
 
 
 class CountingLabeller(FakeLabeller):
@@ -121,7 +141,8 @@ async def start(session: AsyncSession, queue: FakeQueue | None = None) -> Job:
 
 async def work(factory: async_sessionmaker[AsyncSession], job_id: uuid.UUID, fakes: Fakes) -> None:
     """What the worker does with a queued pipeline job."""
-    await jobs.run_pipeline_job_lm(factory, job_id, SPECIALIST_ID, **fakes.deps())
+    with fakes.active():
+        await jobs.run_pipeline_job_lm(factory, job_id, SPECIALIST_ID, **fakes.deps())
 
 
 async def run_pass(

@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents import jobs, prerequisites
+from app.agents.common.dossier import UNDERWRITING_FEATURES, build_dossier
 from app.agents.config import InputsSettings, get_agents_config
-from app.agents.dossier import UNDERWRITING_FEATURES, build_dossier
 from app.agents.jobs import run_agents_job
 from app.agents.prerequisites import NO_DOCUMENTS, ensure_inputs
 from app.db.enums import AnalysisFeature, AnalysisStatus, JobStatus
@@ -567,7 +567,7 @@ async def test_a_new_report_runs_the_missing_analyses_first_and_records_what_it_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with_auto_run(monkeypatch)
-    import app.agents.underwriting as underwriting
+    import app.agents.underwriting.run as underwriting
 
     given: dict[str, Any] = {}
 
@@ -594,7 +594,7 @@ async def test_a_re_run_of_one_agent_does_not_run_the_analyses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with_auto_run(monkeypatch)
-    import app.agents.underwriting as underwriting
+    import app.agents.underwriting.run as underwriting
 
     given: dict[str, Any] = {}
 
@@ -637,9 +637,9 @@ async def test_the_job_starts_below_the_first_stage_of_the_graph(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The first progress the job shows is lower than the graph's first stage (0.1), so progress
+    """The first progress the job shows is lower than the graph's first stage (0.25), so progress
     only ever goes up."""
-    import app.agents.underwriting as underwriting
+    import app.agents.underwriting.run as underwriting
 
     job = await queued_job(session, DANIEL)
     seen: list[float] = []

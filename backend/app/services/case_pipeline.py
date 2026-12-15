@@ -12,7 +12,7 @@ across a model call (the letter reading and the labelling of statement lines).
 ``refresh_code_stages`` is what a person's change calls: it recalculates the code-only stages whose
 inputs changed, never calls a model, and leaves alone anything that rests on a reading, a labelling
 or a confirmation that is not current. Research and report are the agents' and live in
-``app.agents.case_graph``.
+``app.agents.loss_mitigation.pipeline``.
 """
 
 from __future__ import annotations

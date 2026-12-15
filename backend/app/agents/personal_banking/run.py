@@ -1,4 +1,4 @@
-"""The personal loan underwriting copilot, on the same graph as the mortgage one.
+"""The personal loan underwriting copilot, on the same report steps as the mortgage one.
 
     code: checks and findings -> Supervisor -> policy researcher and what-if analyst
           -> Writer -> Critic -> code checks -> a draft credit memo with suggested conditions
@@ -16,31 +16,25 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.common.dossier import Dossier
+from app.agents.common.draft import DraftSpec, render_guidance
+from app.agents.common.findings import CodedFinding, render_findings
+from app.agents.common.research import research_record
+from app.agents.common.runner import run_report
+from app.agents.common.state import ProgressFn, ReportContext, ReportState, initial_state
 from app.agents.config import AgentsConfig, get_agents_config
-from app.agents.dossier import Dossier
-from app.agents.findings import CodedFinding, render_findings
-from app.agents.graph import AgentContext, AgenticSetup, GraphState, ProgressFn, run_graph
-from app.agents.pl_case import (
-    PlCase,
+from app.agents.personal_banking.case import (
     build_case,
     build_dossier,
     build_findings,
     policy_store,
     prepare_policy_store,
 )
-from app.agents.research import (
-    GUIDELINE,
-    WHATIF,
-    find_gaps,
-    merge_research,
-    research_record,
-    working_notes,
-)
-from app.agents.subagents import pl_critic_work, pl_plan_work, pl_policy_work, pl_whatif_work
-from app.agents.workflow import DraftSpec, render_guidance
+from app.agents.personal_banking.critic import critic_work
+from app.agents.personal_banking.graph import build_graph
 from app.db.enums import AnalysisFeature, AnalysisStatus, ReviewPriority
 from app.db.models import Case, Report
-from app.llm.gateway import Gateway
+from app.llm.models import is_overridden
 from app.prompts.schemas.reports import PlDraft
 from app.services import pl_memo, pl_underwriting, report_writer
 from app.services.credit_policy import get_pack
@@ -95,51 +89,12 @@ def spec_for(
     )
 
 
-def default_tasks(findings: list[CodedFinding]) -> list[dict[str, Any]]:
-    """What runs if the Supervisor cannot plan: the policy behind each failed check."""
-    return [
-        {
-            "findings": [f.id],
-            "agent": GUIDELINE,
-            "ask": f"What does the policy say about this: {f.draft.title}?",
-        }
-        for f in findings
-        if f.code.startswith("R-")
-    ]
-
-
-def agentic_setup(case: PlCase, config: AgentsConfig) -> AgenticSetup:
-    return AgenticSetup(
-        dossier=case.dossier,
-        findings=case.findings,
-        store=policy_store(),
-        default_tasks=default_tasks(case.findings),
-        planner=pl_plan_work,
-        workers={
-            GUIDELINE: functools.partial(_with_case, work=pl_policy_work, case=case),
-            WHATIF: functools.partial(_with_case, work=pl_whatif_work, case=case),
-        },
-        gaps=find_gaps,
-        notes=working_notes,
-        merge=merge_research,
-        critic=pl_critic_work,
-    )
-
-
-async def _with_case(
-    ctx: AgentContext, task: dict[str, Any], *, work: Any, case: PlCase
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    result: tuple[dict[str, Any], dict[str, Any]] = await work(ctx, case, task)
-    return result
-
-
 async def run_pl_underwriting(
     session: AsyncSession,
     case_id: uuid.UUID,
     *,
     user_id: uuid.UUID | None = None,
     config: AgentsConfig | None = None,
-    gateway: Gateway | None = None,
     progress: ProgressFn | None = None,
 ) -> Report:
     """Run the copilot and write the next version of the credit memo. Flushes; the caller commits.
@@ -189,16 +144,16 @@ async def run_pl_underwriting(
         await report_writer.finish_run(session, run, AnalysisStatus.SUCCEEDED)
         return report.id
 
-    if gateway is None and get_settings().pipeline_llm == "fake":
+    if get_settings().pipeline_llm == "fake" and not is_overridden():
         report_id = await write(None, [], {}, {"narrative": "models are switched off"})
     else:
         borrower = ", ".join(case.borrower_names or []) or case.title
         dossier = build_dossier(case_id, case.case_ref, borrower, assessment)
         agent_case = build_case(dossier, findings, assessment.facts.inputs)
-        if gateway is None:  # a test's scripted gateway has no embeddings model
+        if not is_overridden():  # a test's scripted model has no embeddings model either
             await prepare_policy_store()
 
-        async def finalize(state: GraphState) -> uuid.UUID:
+        async def finalize(state: ReportState) -> uuid.UUID:
             draft = state["draft"]
             return await write(
                 _narrative(draft) if draft else None,
@@ -215,21 +170,23 @@ async def run_pl_underwriting(
                 },
             )
 
-        async def no_classic_researcher() -> tuple[dict[str, Any], dict[str, Any]]:
-            raise RuntimeError("the personal loan copilot always plans its research")
-
-        ctx = AgentContext(
+        ctx = ReportContext(
             session=session,
             run=run,
             config=config,
-            gateway=gateway,
-            research=no_classic_researcher,
+            store=policy_store(),
             make_spec=lambda research_output: spec_for(dossier, findings, research_output),
             finalize=finalize,
+            critic=critic_work,
+            dossier=dossier,
             progress=progress,
-            agentic=agentic_setup(agent_case, config),
         )
-        final = await run_graph(ctx)
+        final = await run_report(
+            functools.partial(build_graph, agent_case),
+            ctx,
+            initial_state(None, {}),
+            max_concurrency=config.graph.research_concurrency,
+        )
         report_id = uuid.UUID(str(final["report_id"]))
     report = await session.get(Report, report_id)
     assert report is not None  # written above

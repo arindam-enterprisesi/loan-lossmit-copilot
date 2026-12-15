@@ -11,8 +11,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.skills import get_skills, render_skills
-from app.agents.workflow import _call_info, _logged
+from app.agents.common.logged import call_info, logged
+from app.agents.common.skills import get_skills, render_skills
 from app.db.enums import AgentRunName, DraftSectionKind
 from app.db.models import AnalysisRun
 from app.llm.gateway import Gateway, get_gateway
@@ -65,8 +65,8 @@ async def write_sections(
         for item in call.output.sections:
             if item.id in wanted and item.text.strip():
                 written.setdefault(item.id, item.text.strip())
-        info = {**_call_info(call), "skills": [s.id for s in skills]}
+        info = {**call_info(call), "skills": [s.id for s in skills]}
         return {"sections": written}, info
 
-    output = await _logged(session, run, AgentRunName.COMMUNICATIONS_DRAFTER, work, {})
+    output = await logged(session, run, AgentRunName.COMMUNICATIONS_DRAFTER, work, {})
     return None if output is None else output["sections"]

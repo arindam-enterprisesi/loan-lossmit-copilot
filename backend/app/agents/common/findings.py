@@ -11,8 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from app.agents.common.dossier import Dossier
 from app.agents.config import AgentsConfig
-from app.agents.dossier import Dossier
 from app.db.enums import ReviewPriority
 from app.llm.tasks import clean_text
 from app.services.report_writer import FindingDraft

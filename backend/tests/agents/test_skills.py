@@ -12,9 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from app.agents.config import get_agents_config
-from app.agents.guardrails import blocked_words
-from app.agents.skills import (
+from app.agents.common.guardrails import blocked_words
+from app.agents.common.skills import (
     SKILLS_DIR,
     SkillsError,
     load_skills,
@@ -22,6 +21,7 @@ from app.agents.skills import (
     select,
     select_all,
 )
+from app.agents.config import get_agents_config
 from app.db.enums import CompletenessOverall, DraftType, WaterfallOption
 from app.llm.prompts import PromptError, load_prompt
 from app.services.rules_engine import evaluate

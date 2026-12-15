@@ -59,7 +59,6 @@ from tests.db.lm_pipeline_helpers import (
     to_the_end,
     waterfall,
 )
-from tests.db.test_agents import RoutingModel, gateway
 from tests.db.test_hardship_budget_api import StubReader, doc
 from tests.db.test_income_api import seed_document
 
@@ -410,24 +409,9 @@ async def test_a_change_made_during_a_pass_leaves_its_result_out_of_date(
     assert (await statuses(session))["hardship_reading"] == "out_of_date"
 
 
-class ChangedWhileWritten(RoutingModel):
-    def __init__(self, change: Callable[[], Awaitable[None]], draft: dict[str, Any]) -> None:
-        super().__init__([draft])
-        self.change: Callable[[], Awaitable[None]] | None = change
-
-    async def complete(self, request: Any) -> Any:
-        name = request.output_model.__name__ if request.output_model else ""
-        if name == "LmDraftV2" and self.change is not None:
-            change, self.change = self.change, None
-            await change()
-        return await super().complete(request)
-
-
 async def test_a_change_made_while_the_report_is_written_leaves_it_out_of_date(
     session: AsyncSession, session_factory: Factory
 ) -> None:
-    from tests.db.lm_pipeline_helpers import LM_DRAFT
-
     await angela_case(session)
     await run_pass(session, session_factory, Fakes())
     await confirm(session)
@@ -443,7 +427,8 @@ async def test_a_change_made_while_the_report_is_written_leaves_it_out_of_date(
                 reason="The employer confirmed it",
             )
 
-    fakes = Fakes(model=ChangedWhileWritten(change, LM_DRAFT))
+    fakes = Fakes()
+    fakes.model.on_writer = change  # a person overrides a condition as the Writer is asked
     job = await run_pass(session, session_factory, fakes)
 
     assert job.status == JobStatus.SUCCEEDED, job.error
@@ -477,9 +462,8 @@ async def test_writing_again_from_out_of_date_research_leaves_the_report_out_of_
     written = len(await reports(session))
     job = await jobs.start_agents(session, FakeQueue(), SPECIALIST, ANGELA, "lm", agent)
 
-    await jobs.run_agents_job(
-        session_factory, job.id, None, "lm", agent.value, gateway=gateway(finished.model)
-    )
+    with finished.active():
+        await jobs.run_agents_job(session_factory, job.id, None, "lm", agent.value)
 
     await session.refresh(job)
     assert job.status == JobStatus.SUCCEEDED, job.error

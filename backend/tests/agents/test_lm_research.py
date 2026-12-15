@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from app.agents.lm_research import (
+from app.agents.common.research import MAX_ASK_CHARS
+from app.agents.loss_mitigation.case import (
     GUIDELINE,
     REGULATION,
     WHATIF,
@@ -23,7 +24,6 @@ from app.agents.lm_research import (
     render_items,
     validate_lm_plan,
 )
-from app.agents.research import MAX_ASK_CHARS
 from app.prompts.schemas.research import LmResearchTask, LmSupervisorDecision
 from app.rag.store import get_rag_store
 from app.services.lm_pipeline_config import get_pipeline_config

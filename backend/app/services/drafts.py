@@ -21,9 +21,9 @@ from typing import Any, Literal
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.common.skills import get_skills
 from app.agents.communications import write_sections
 from app.agents.config import get_agents_config
-from app.agents.skills import get_skills
 from app.db.enums import (
     AnalysisFeature,
     AnalysisStatus,

@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
+from app.agents.common.draft import DraftSpec, code_checks
+from app.agents.common.guardrails import strip
 from app.agents.config import get_agents_config
-from app.agents.final_wording import CaseWording
-from app.agents.guardrails import strip
-from app.agents.lm_checks import LmCheck
-from app.agents.workflow import DraftSpec, code_checks
+from app.agents.loss_mitigation.checks import LmCheck
+from app.agents.loss_mitigation.final_wording import CaseWording
 from app.llm.checks import numbers_in
 from app.prompts.schemas.reports import LmDraftV2
 from app.rag.store import get_rag_store

@@ -1,11 +1,10 @@
 """The checks only a loss mitigation draft gets, in code (FR-027, research R10 and R11).
 
-They run beside the checks every report gets (``app.agents.guardrails``): a sentence may not say
-conditions are met for an option the rules did not mark met, nor that the rules did not reach an
-option they checked; nothing may break the case's wording rules (``CaseWording``); a figure that
-exists only in a
-what-if scenario must sit in a sentence that says hypothetical; and a passage, section, evidence
-ref or finding it names must be one read or stored in this run.
+They run beside the checks every report gets (``app.agents.common.guardrails``): a sentence may
+not say conditions are met for an option the rules did not mark met, nor that the rules did not
+reach an option they checked; nothing may break the case's wording rules (``CaseWording``); a
+figure that exists only in a what-if scenario must sit in a sentence that says hypothetical; and a
+passage, section, evidence ref or finding it names must be one read or stored in this run.
 """
 
 from __future__ import annotations
@@ -16,9 +15,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from app.agents.final_wording import CaseWording
-from app.agents.guardrails import Issue, iter_texts
-from app.agents.tools.claims import not_reached_claims, option_claims
+from app.agents.common.guardrails import Issue, iter_texts
+from app.agents.loss_mitigation.final_wording import CaseWording
+from app.agents.tools.lm import not_reached_claims, option_claims
 from app.llm.checks import numbers_in
 from app.services.lm_pipeline_config import OptionClaims
 

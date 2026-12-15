@@ -16,10 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.checkpoint import PgCheckpointSaver
 from app.agents.jobs import run_agents_job
-from app.agents.underwriting import latest_underwriting_run, run_underwriting
+from app.agents.underwriting.run import latest_underwriting_run, run_underwriting
 from app.db.enums import AgentName, AnalysisFeature, JobStatus
 from app.db.models import AgentRun, AnalysisRun, Job, ReviewCondition
 from app.db.seed import seed
+from app.llm.models import model_override
 from app.services import report_writer
 from tests.db.test_agents import (  # noqa: F401  (classic_researcher is an autouse fixture)
     BAD_DRAFT,
@@ -29,7 +30,13 @@ from tests.db.test_agents import (  # noqa: F401  (classic_researcher is an auto
     classic_researcher,
     gateway,
     stored_assets,
+    writing,
 )
+
+
+def classic() -> Any:
+    """The guideline assistant of the classic Researcher (the one call that is not an agent)."""
+    return gateway(RoutingModel([]))
 
 
 @pytest.fixture(autouse=True)
@@ -67,9 +74,8 @@ async def test_each_step_reports_its_stage_with_rising_progress(session: AsyncSe
     await stored_assets(session)
     stages = Stages()
 
-    await run_underwriting(
-        session, DANIEL, gateway=gateway(RoutingModel([BAD_DRAFT, GOOD_DRAFT])), progress=stages
-    )
+    with model_override(writing(BAD_DRAFT, GOOD_DRAFT).factory):
+        await run_underwriting(session, DANIEL, gateway=classic(), progress=stages)
 
     names = [s for s, _ in stages.seen]
     # The Critic sent the draft back once, so the Writer's second go has its own stage.
@@ -82,9 +88,8 @@ async def test_a_step_that_is_skipped_reports_no_stage(session: AsyncSession) ->
     await stored_assets(session)
     stages = Stages()
 
-    await run_underwriting(
-        session, DANIEL, gateway=gateway(RoutingModel([GOOD_DRAFT])), progress=stages
-    )
+    with model_override(writing(GOOD_DRAFT).factory):
+        await run_underwriting(session, DANIEL, gateway=classic(), progress=stages)
 
     assert "redrafting" not in [s for s, _ in stages.seen]  # the Critic passed the first draft
 
@@ -95,9 +100,8 @@ async def test_a_progress_report_that_fails_never_fails_the_run(session: AsyncSe
     async def broken(stage: str, progress: float) -> None:
         raise RuntimeError("the job row is locked")
 
-    report = await run_underwriting(
-        session, DANIEL, gateway=gateway(RoutingModel([GOOD_DRAFT])), progress=broken
-    )
+    with model_override(writing(GOOD_DRAFT).factory):
+        report = await run_underwriting(session, DANIEL, gateway=classic(), progress=broken)
 
     assert report.version == 1
 
@@ -110,9 +114,8 @@ async def test_a_run_leaves_a_checkpoint_per_step_ending_with_the_report(
 ) -> None:
     await stored_assets(session)
 
-    report = await run_underwriting(
-        session, DANIEL, gateway=gateway(RoutingModel([BAD_DRAFT, GOOD_DRAFT]))
-    )
+    with model_override(writing(BAD_DRAFT, GOOD_DRAFT).factory):
+        report = await run_underwriting(session, DANIEL, gateway=classic())
     run = await session.get(AnalysisRun, report.run_id)
     assert run is not None
     history = await _checkpoints(session, run)
@@ -128,7 +131,7 @@ async def test_a_run_stopped_before_its_report_carries_on_without_asking_the_mod
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await stored_assets(session)
-    model = RoutingModel([BAD_DRAFT, GOOD_DRAFT])
+    team = writing(BAD_DRAFT, GOOD_DRAFT)
     real = report_writer.write_report
     calls = {"n": 0}
 
@@ -140,16 +143,17 @@ async def test_a_run_stopped_before_its_report_carries_on_without_asking_the_mod
 
     monkeypatch.setattr(report_writer, "write_report", dies_once)
 
-    with pytest.raises(RuntimeError, match="stopped"):
-        await run_underwriting(session, DANIEL, gateway=gateway(model))
+    with model_override(team.factory), pytest.raises(RuntimeError, match="stopped"):
+        await run_underwriting(session, DANIEL, gateway=classic())
     run = await latest_underwriting_run(session, DANIEL)
     assert run is not None
-    requests_before, rows_before = len(model.requests), await _agent_rows(session, run.id)
+    asked_before, rows_before = dict(team.asked), await _agent_rows(session, run.id)
 
-    report = await run_underwriting(session, DANIEL, run=run, resume=True, gateway=gateway(model))
+    with model_override(team.factory):
+        report = await run_underwriting(session, DANIEL, run=run, resume=True, gateway=classic())
 
     assert report.run_id == run.id and report.version == 1
-    assert len(model.requests) == requests_before  # nothing was asked of the model again
+    assert team.asked == asked_before  # nothing was asked of the model again
     assert await _agent_rows(session, run.id) == rows_before  # and no agent attempt was repeated
     assert report.guardrail_results["critic_returned_draft"] is True  # the state came back whole
     assert [c.text for c in await _conditions(session, report.id)] == [
@@ -171,9 +175,7 @@ async def test_resuming_a_run_that_never_started_says_so(session: AsyncSession) 
     run = await report_writer.start_run(session, DANIEL, AnalysisFeature.UNDERWRITING)
 
     with pytest.raises(LookupError, match="checkpoint"):
-        await run_underwriting(
-            session, DANIEL, run=run, resume=True, gateway=gateway(RoutingModel([GOOD_DRAFT]))
-        )
+        await run_underwriting(session, DANIEL, run=run, resume=True, gateway=classic())
 
 
 # --- one run, several invocations ---------------------------------------------------------------
@@ -183,27 +185,19 @@ async def test_a_second_invocation_on_the_same_run_starts_clean(session: AsyncSe
     """A re-run is a new pass through the graph on the same thread: nothing the first pass left in
     the state may show up in the second."""
     await stored_assets(session)
-    first_model = RoutingModel([BAD_DRAFT])  # the removals and the critic's verdict of the first
-    first = await run_underwriting(session, DANIEL, gateway=gateway(first_model))
+    first_team = writing(BAD_DRAFT)  # the removals and the critic's verdict of the first
+    with model_override(first_team.factory):
+        first = await run_underwriting(session, DANIEL, gateway=classic())
     assert first.guardrail_results["removed"]  # the first pass had something to say
     run = await session.get(AnalysisRun, first.run_id)
 
-    class WriterDown(RoutingModel):
-        async def complete(self, request: Any) -> Any:
-            if request.output_model.__name__ == "UnderwritingDraft":
-                raise RuntimeError("down")
-            return await super().complete(request)
-
-    second = await run_underwriting(
-        session,
-        DANIEL,
-        run=run,
-        rerun=AgentName.WRITER,
-        gateway=gateway(WriterDown([GOOD_DRAFT])),
-    )
+    with model_override(writing(GOOD_DRAFT, fail={"writer"}).factory):
+        second = await run_underwriting(
+            session, DANIEL, run=run, rerun=AgentName.WRITER, gateway=classic()
+        )
 
     # No draft this time, so no checks ran: only what failed is recorded, nothing left over.
-    assert second.guardrail_results == {"agents_failed": {"writer": "RuntimeError"}}
+    assert second.guardrail_results == {"agents_failed": {"writer": "AgentModelError"}}
     assert second.sections["potential_risks"] == ["not available"]
 
 
@@ -217,7 +211,7 @@ async def test_the_job_shows_the_stage_each_step_reports(
 ) -> None:
     """The job row (what the frontend polls) follows the graph step by step, and the final state
     is still written by the job itself."""
-    import app.agents.underwriting as underwriting
+    import app.agents.underwriting.run as underwriting
 
     job = Job(kind="underwriting_agents", case_id=DANIEL, status=JobStatus.QUEUED)
     session.add(job)
@@ -237,14 +231,8 @@ async def test_the_job_shows_the_stage_each_step_reports(
     monkeypatch.setattr(underwriting, "run_underwriting", watching)
     await stored_assets(session)
 
-    await run_agents_job(
-        session_factory,
-        job.id,
-        None,
-        "underwriting",
-        None,
-        gateway=gateway(RoutingModel([GOOD_DRAFT])),
-    )
+    with model_override(writing(GOOD_DRAFT).factory):
+        await run_agents_job(session_factory, job.id, None, "underwriting", None, gateway=classic())
 
     assert seen == [("writing", 0.45)]
     await session.refresh(job)

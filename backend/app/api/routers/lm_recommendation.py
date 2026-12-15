@@ -3,8 +3,9 @@
 Reading needs a logged-in user and a case that user may see (otherwise 404). Starting the rules,
 overriding a condition and signing off are for the loss mitigation specialist only: the underwriter
 cannot see a Pillar 2 case (404) and the administrator, who maintains the rule set and makes no case
-decisions, gets 403. ``POST`` applies the rule set in code, then the agents (``app.agents.lm``)
-write the report on the same run; re-running one agent writes its next version.
+decisions, gets 403. ``POST`` applies the rule set in code, then the agents
+(``app.agents.loss_mitigation.run``) write the report on the same run; re-running one agent writes
+its next version.
 
 A person may leave notes on parts of the report; a note never changes the report's text.
 """

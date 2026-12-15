@@ -23,8 +23,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.common.guardrails import blocked_words
 from app.agents.config import get_agents_config
-from app.agents.guardrails import blocked_words
 from app.db.base import Base
 from app.db.models import (
     AgentRun,
@@ -61,8 +61,8 @@ from tests.db.test_drafts_api import (
     get,
     lm,
 )
-from tests.db.test_lm_agentic import LmModel
 from tests.db.test_lm_agentic import draft as writer_draft
+from tests.db.test_lm_agentic import lm_fake
 from tests.db.test_lm_pipeline_api import CONFIRMATIONS, EVENTS, LM, PIPELINE
 from tests.db.test_second_review_api import SIGN_OFF
 
@@ -105,7 +105,7 @@ async def full_run(
     await angela_case(session)
     await as_the_reader_leaves_them(session)
     await record(client, "application_received", "2026-10-14")
-    model = LmModel(drafts=[writer_draft(lender_view=LENDER_VIEW)])
+    model = lm_fake(drafts=[writer_draft(lender_view=LENDER_VIEW)])
     fakes = Fakes(model=model)
     await run_pass(session, factory, fakes)  # to the confirmation pause
     confirmed = await client.put(CONFIRMATIONS, json={i: {} for i in ALL_ITEMS}, headers=lm())

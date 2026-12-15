@@ -2,7 +2,7 @@
 
 The Writer writes narrative only: the figures, the findings and the waterfall are built in code.
 Everything it writes cites dossier refs, finding IDs or passage IDs, and code checks every number
-and word afterwards (``app.agents.guardrails``).
+and word afterwards (``app.agents.common.guardrails``).
 """
 
 from __future__ import annotations

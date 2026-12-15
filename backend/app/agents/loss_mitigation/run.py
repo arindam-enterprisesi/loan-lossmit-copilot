@@ -5,9 +5,10 @@
     report = await run_lm_agents(session, run, resume=True)            # a stopped run, carried on
 
 The rules (``services.recommendation_runs``) decide every condition's status and compute the lender
-view; the agents only explain them. With ``graph.agentic_lm`` a Supervisor plans over the items
-code lists, an investor guide researcher, a Regulation X researcher and a what-if analyst look
-into them with their own tools and skills, and the Writer and a Critic with tools follow. With it
+view; the agents only explain them. With ``graph.agentic_lm`` a Supervisor, whose tools are an
+investor guide researcher, a Regulation X researcher and a what-if analyst, looks into the items
+code lists (each sub-agent with its own tools and skills), and the Writer and a Critic with tools
+follow. With it
 off, the classic Researcher takes each reached option's rule passage and asks the guideline
 assistant the configured Regulation X questions. Either way code writes each option and its status,
 and the report is written on the waterfall's own run, so ``GET .../latest`` shows the waterfall and
@@ -29,40 +30,33 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.common.classic import Question, research
+from app.agents.common.dossier import LM_FEATURES, build_dossier
+from app.agents.common.draft import DraftSpec, render_guidance
+from app.agents.common.findings import build_findings
+from app.agents.common.logged import NOT_AVAILABLE
+from app.agents.common.research import research_record
+from app.agents.common.runner import run_report
+from app.agents.common.skills import get_skills
+from app.agents.common.state import AgentResult, ProgressFn, ReportState, initial_state
+from app.agents.common.writer import classic_critic_work
 from app.agents.config import AgentsConfig, get_agents_config
-from app.agents.dossier import LM_FEATURES, Dossier, build_dossier
-from app.agents.final_wording import CaseWording, tidy_lines, why_withheld, withhold
-from app.agents.findings import build_findings
-from app.agents.graph import AgentContext, AgenticSetup, GraphState, ProgressFn, run_graph
-from app.agents.lm_checks import LmCheck
-from app.agents.lm_research import (
-    GUIDELINE,
-    REGULATION,
-    WHATIF,
+from app.agents.loss_mitigation.case import (
     LmCase,
     build_items,
-    default_lm_plan,
-    find_lm_gaps,
-    lm_working_notes,
-    merge_lm_research,
+    with_rule_references,
 )
-from app.agents.research import research_record
-from app.agents.skills import get_skills
-from app.agents.subagents import (
-    lm_critic_work,
-    lm_guideline_work,
-    lm_plan_work,
-    lm_regulation_work,
-    lm_whatif_work,
+from app.agents.loss_mitigation.checks import LmCheck
+from app.agents.loss_mitigation.critic import critic_work
+from app.agents.loss_mitigation.final_wording import (
+    CaseWording,
+    tidy_lines,
+    why_withheld,
+    withhold,
 )
+from app.agents.loss_mitigation.graph import build_graph
+from app.agents.loss_mitigation.state import LmContext
 from app.agents.tools.lm import hardship_categories, hardship_lines
-from app.agents.workflow import (
-    NOT_AVAILABLE,
-    DraftSpec,
-    Question,
-    render_guidance,
-    research,
-)
 from app.db.enums import (
     AgentName,
     AgentRunStatus,
@@ -74,7 +68,6 @@ from app.db.enums import (
 )
 from app.db.models import AgentRun, AnalysisRun, LoanRecord, Report
 from app.llm.checks import numbers_in
-from app.llm.gateway import Gateway
 from app.llm.tasks import clean_text
 from app.prompts.schemas.reports import LmDraftV2
 from app.rag.case_facts import facts_for_case
@@ -132,38 +125,6 @@ def render_hardship(profile: Any) -> str:
     rows = hardship_lines(hardship_categories(profile))
     rows.append(f"- confirmed by a person: {'yes' if profile.confirmed_at else 'no'}")
     return "\n".join(rows)
-
-
-def rule_references(store: RagStore, passage_ids: list[str]) -> list[dict[str, Any]]:
-    out = []
-    for pid in passage_ids:
-        passage = store.passage(pid)
-        if passage is not None:
-            out.append(
-                {
-                    "passage_id": pid,
-                    "summary": f"{passage.heading}: {passage.text}",
-                    "for": ["waterfall"],
-                    "label": passage.label,
-                    "source": f"{passage.source_title}, {passage.heading}",
-                }
-            )
-    return out
-
-
-def with_rule_references(
-    found: dict[str, Any], store: RagStore, passage_ids: list[str]
-) -> dict[str, Any]:
-    """The research with the passages the reached options' conditions cite, which code reads from
-    the guideline index in this run, ahead of what the researchers found."""
-    references = {r["passage_id"]: r for r in rule_references(store, passage_ids)}
-    for ref in found["references"]:
-        held = references.get(ref["passage_id"])
-        if held is None:
-            references[ref["passage_id"]] = ref
-        else:
-            held["for"] = list(dict.fromkeys([*held["for"], *ref["for"]]))
-    return {**found, "references": list(references.values())}
 
 
 def option_entries(
@@ -246,37 +207,6 @@ async def _lm_case(
     return LmCase(tuple(items), completeness)
 
 
-def _setup(
-    dossier: Dossier,
-    case: LmCase,
-    store: RagStore,
-    config: AgentsConfig,
-    rule_passages: list[str],
-    stored_numbers: set[Decimal],
-) -> AgenticSetup:
-    """Loss mitigation's Supervisor and sub-agents, as the graph takes them."""
-    return AgenticSetup(
-        dossier=dossier,
-        store=store,
-        default_tasks=default_lm_plan(case.items),
-        planner=lambda ctx, n, notes, only: lm_plan_work(ctx, case, n, notes, only),
-        workers={
-            GUIDELINE: lambda ctx, task: lm_guideline_work(ctx, case, task),
-            REGULATION: lambda ctx, task: lm_regulation_work(ctx, case, task),
-            WHATIF: lambda ctx, task: lm_whatif_work(ctx, case, task),
-        },
-        gaps=find_lm_gaps,
-        notes=lm_working_notes,
-        merge=lambda results, found: {
-            **with_rule_references(merge_lm_research(results, found), found, rule_passages),
-            "unsupported": {i.id: i.question for i in case.items if i.id in find_lm_gaps(results)},
-        },
-        critic=lm_critic_work,
-        allowed_numbers=frozenset(stored_numbers),
-        task_limit=config.graph.max_lm_research_tasks,
-    )
-
-
 async def _fingerprints(
     session: AsyncSession, case_id: uuid.UUID, rerun: AgentName | None
 ) -> dict[str, str]:
@@ -303,7 +233,7 @@ async def _fingerprints(
 async def _record_stages(
     session: AsyncSession,
     run: AnalysisRun,
-    state: GraphState,
+    state: ReportState,
     report_id: uuid.UUID,
     pipeline_run_id: uuid.UUID | None,
 ) -> None:
@@ -344,7 +274,6 @@ async def run_lm_agents(
     rerun: AgentName | None = None,
     resume: bool = False,
     config: AgentsConfig | None = None,
-    gateway: Gateway | None = None,
     store: RagStore | None = None,
     progress: ProgressFn | None = None,
     pipeline_run_id: uuid.UUID | None = None,
@@ -369,9 +298,7 @@ async def run_lm_agents(
 
     pipeline = get_pipeline_config()
     skills = get_skills()
-    dossier: Dossier = await build_dossier(
-        session, run.case_id, LM_FEATURES, skip_codes=config.skip_codes
-    )
+    dossier = await build_dossier(session, run.case_id, LM_FEATURES, skip_codes=config.skip_codes)
     findings = build_findings(dossier, config)
     view = await load_waterfall_view(session, run)
     waterfall_text, rule_passages = render_waterfall(view.options)
@@ -389,25 +316,17 @@ async def run_lm_agents(
     case = f"{dossier.case_ref}: {dossier.borrower}"
     statuses = {o.option.value: o.status.value for o in view.options}
     topics = pipeline.config.regulation_topics
-    agentic = None
+    lm_case = LmCase((), "needs_review")  # the classic Researcher plans over nothing
     if config.graph.agentic_lm:
-        agentic = _setup(
-            dossier,
-            await _lm_case(session, run.case_id, view.options, pipeline),
-            store,
-            config,
-            rule_passages,
-            dossier.allowed_numbers(waterfall_text, hardship_text, *case_facts),
-        )
+        lm_case = await _lm_case(session, run.case_id, view.options, pipeline)
         await record_config_versions(session, [pipeline.use(), skills.use()])
         run.config_versions = {**run.config_versions, "skills": skills.use().as_json()}
 
-    async def researcher() -> tuple[dict[str, Any], dict[str, Any]]:
+    async def classic() -> AgentResult:
         found, info = await research(
             [Question("regulation_x", t.question, "regulation_x") for t in topics],
             case_facts=case_facts,
             store=store,
-            gateway=gateway,
             concurrency=config.researcher_concurrency,
         )
         return with_rule_references(found, store, rule_passages), info
@@ -466,7 +385,7 @@ async def run_lm_agents(
             ),
         )
 
-    async def finalize(state: GraphState) -> uuid.UUID:
+    async def finalize(state: ReportState) -> uuid.UUID:
         draft = state["draft"]
         found = state["research"] or {}
         references = found.get("references", [])
@@ -512,24 +431,31 @@ async def run_lm_agents(
         await _record_stages(session, run, state, report.id, pipeline_run_id)
         return report.id
 
-    ctx = AgentContext(
+    ctx = LmContext(
         session=session,
         run=run,
         config=config,
-        gateway=gateway,
-        research=researcher,
+        store=store,
         make_spec=make_spec,
         finalize=finalize,
+        critic=critic_work if config.graph.agentic_lm else classic_critic_work,
+        dossier=dossier,
         progress=progress,
-        agentic=agentic,
+        case=lm_case,
+        rule_passages=rule_passages,
+        stored_numbers=frozenset(
+            dossier.allowed_numbers(waterfall_text, hardship_text, *case_facts)
+        ),
+        classic=classic,
     )
-    final = await run_graph(
+    state = None if resume else initial_state(rerun, previous, fingerprints=fingerprints)
+    final = await run_report(
+        build_graph,
         ctx,
-        rerun=rerun,
-        previous=previous,
+        state,
         resume=resume,
         commit=True,
-        fingerprints=fingerprints,
+        max_concurrency=config.graph.research_concurrency,
     )
     report = await session.get(Report, uuid.UUID(str(final["report_id"])))
     assert report is not None  # finalize wrote it

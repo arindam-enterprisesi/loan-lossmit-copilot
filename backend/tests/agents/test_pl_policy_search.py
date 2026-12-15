@@ -6,8 +6,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from app.agents.findings import CodedFinding
-from app.agents.pl_case import policy_store, prepare_policy_store, with_checks_task
+from app.agents.common.findings import CodedFinding
+from app.agents.personal_banking.case import policy_store, prepare_policy_store, with_checks_task
 from app.db.enums import ReviewPriority
 from app.llm.checks import decision_words
 from app.rag.config import get_personal_loan_search, get_rag_config, personal_loan_rag_config

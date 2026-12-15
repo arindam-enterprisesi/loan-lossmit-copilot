@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.agents.guardrails import blocked_words
+from app.agents.common.guardrails import blocked_words
 
 DECISION_WORDING = "decision wording"
 CHANGE_SUGGESTION = "suggests changing a recorded value"

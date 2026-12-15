@@ -6,7 +6,8 @@
 * the policy library: the v0.9 lines, the Barbados addendum and the rate sheet, plus short
   summaries of the Barbados rules behind them (``config/credit_policy/barbados``), in a store of
   its own so none of it turns up in a mortgage search;
-* the what-if tool: the same calculator and policy checks as the file, run on other loan terms.
+* the what-if tool: the same calculator and policy checks as the file, run on other loan terms
+  (``loan_what_if``, a ``@tool`` built for the case's own inputs).
 """
 
 from __future__ import annotations
@@ -19,11 +20,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from langchain.tools import ToolRuntime, tool
+from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 
-from app.agents.dossier import Dossier, Fact
-from app.agents.findings import CodedFinding
-from app.agents.tools.base import Tool, ToolContext, ToolError, ToolOutput
+from app.agents.common.dossier import Dossier, Fact
+from app.agents.common.findings import CodedFinding
+from app.agents.tools.context import ToolContext
+from app.agents.tools.output import ToolError, ToolOutput
 from app.db.enums import ReviewPriority
 from app.llm.checks import numbers_in
 from app.llm.tasks import clean_text
@@ -324,14 +328,28 @@ class LoanWhatIfArgs(BaseModel):
     term_months: int | None = Field(default=None, gt=0, le=360, description="Term to try.")
 
 
-def what_if_tool(inputs: Inputs, pack: PolicyPack) -> Tool:
-    async def run(ctx: ToolContext, args: LoanWhatIfArgs) -> ToolOutput:
-        if args.amount is None and args.term_months is None:
+def what_if_tool(inputs: Inputs, pack: PolicyPack) -> BaseTool:
+    """``loan_what_if`` for this case: it reads the case's own inputs, so it is built per case."""
+
+    @tool("loan_what_if", args_schema=LoanWhatIfArgs, response_format="content_and_artifact")
+    async def loan_what_if(
+        runtime: ToolRuntime[ToolContext], amount: int | None = None, term_months: int | None = None
+    ) -> tuple[str, ToolOutput]:
+        """
+        Run the loan calculator and every policy check again with another amount, another term
+        or both.
+
+        It returns each figure with its working and a ref such as what_if.1.instalment. It changes
+        nothing on the file. Use it to show how the figures move, never to pick terms. At least
+        one of amount and term_months is required, and each call is one scenario.
+        """
+        ctx = runtime.context
+        if amount is None and term_months is None:
             raise ToolError("give an amount, a term_months or both")
         changed = replace(
             inputs,
-            amount=Decimal(args.amount) if args.amount is not None else inputs.amount,
-            term_months=args.term_months or inputs.term_months,
+            amount=Decimal(amount) if amount is not None else inputs.amount,
+            term_months=term_months or inputs.term_months,
         )
         result = evaluate(pack, changed)
         number = next(ctx.scenario_numbers)
@@ -361,22 +379,14 @@ def what_if_tool(inputs: Inputs, pack: PolicyPack) -> Tool:
         numbers = numbers_in(
             *(part for f in figures.values() for part in (f["value"], f["working"]))
         )
-        return ToolOutput(
-            text=text,
+        return text, ToolOutput(
             data={"scenario": number, "figures": figures},
-            summary=f"scenario {number}: {args.amount} over {args.term_months} months",
+            summary=f"scenario {number}: {amount} over {term_months} months",
             evidence_refs=tuple(refs.values()),
             numbers=frozenset(numbers),
         )
 
-    return Tool(
-        "loan_what_if",
-        "Run the loan calculator and every policy check again with another amount, another term "
-        "or both. It returns each figure with its working and a ref such as what_if.1.instalment. "
-        "It changes nothing on the file. Use it to show how the figures move, never to pick terms.",
-        LoanWhatIfArgs,
-        run,
-    )
+    return loan_what_if
 
 
 @dataclass(frozen=True)
@@ -385,7 +395,7 @@ class PlCase:
 
     findings: list[CodedFinding]
     dossier: Dossier
-    what_if: Tool
+    what_if: BaseTool
     sections: str  # the policy library's passage IDs and headings
 
     def slice(self, wanted: list[str]) -> str:

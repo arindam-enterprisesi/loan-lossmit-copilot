@@ -56,7 +56,7 @@ class ToolBudgets(BaseModel):
 
 
 class ContextBudgets(BaseModel):
-    """How much of each kind of text goes into a prompt (see ``app.agents.context``)."""
+    """How much of each kind of text goes into a prompt (see ``app.agents.common.context``)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -66,7 +66,7 @@ class ContextBudgets(BaseModel):
 
 
 class GraphSettings(BaseModel):
-    """How the agent graph runs (``app.agents.graph``)."""
+    """How the agent graph runs (the pillar's ``graph.py``)."""
 
     model_config = ConfigDict(extra="forbid")
 

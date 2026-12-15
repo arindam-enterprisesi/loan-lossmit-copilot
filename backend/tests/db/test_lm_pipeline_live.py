@@ -21,8 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import worker
 from app.agents import jobs
+from app.agents.common.guardrails import blocked_words, iter_texts
 from app.agents.config import get_agents_config
-from app.agents.guardrails import blocked_words, iter_texts
 from app.db.enums import AgentRunName, Role
 from app.db.models import AgentRun, AgentToolCall, Job
 from app.llm.checks import check_figures, numbers_in
@@ -34,6 +34,7 @@ from app.services.draft_templates import get_communications
 from app.services.hardship import LlmHardshipReader
 from app.services.queue import get_queue
 from app.services.transaction_labels import LlmLabeller
+from app.settings import get_settings
 from tests.db.conftest import FakeQueue, auth_headers
 from tests.db.lm_pipeline_helpers import (
     ALL_ITEMS,
@@ -69,7 +70,6 @@ async def one_pass(session: AsyncSession, factory: Factory, gateway: Gateway) ->
         SPECIALIST_ID,
         reader=LlmHardshipReader(gateway=gateway),
         labeller=LlmLabeller(gateway=gateway),
-        gateway=gateway,
     )
     took = time.monotonic() - began
     await session.refresh(job)
@@ -107,7 +107,10 @@ async def test_the_pipeline_runs_from_start_to_drafts_with_a_real_model(
     session: AsyncSession,
     session_factory: Factory,
     fake_queue: FakeQueue,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The report agents run on the models in ``config/llm.yaml``, not on a stand-in.
+    monkeypatch.setattr(get_settings(), "pipeline_llm", "auto")
     # Not the ``docs_client`` fixture: its in-memory S3 replaces the AWS keys the models need.
     app.dependency_overrides[get_queue] = lambda: fake_queue
     gateway = Gateway(default_adapters(), load_llm_config())

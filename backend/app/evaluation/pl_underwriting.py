@@ -31,8 +31,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from app.agents.personal_loan import without_counts
-from app.agents.pl_case import CHECK_NAMES, build_dossier, policy_store
+from app.agents.personal_banking.case import CHECK_NAMES, build_dossier, policy_store
+from app.agents.personal_banking.run import without_counts
 from app.llm.checks import check_figures, decision_words, numbers_in
 
 DATASET = "pb-underwriting-agent"
@@ -269,7 +269,7 @@ async def run_case(inputs: dict[str, Any]) -> dict[str, Any]:
     """Run the agent on one case in a transaction that is rolled back, and describe the memo."""
     import sqlalchemy as sa
 
-    from app.agents.personal_loan import run_pl_underwriting
+    from app.agents.personal_banking.run import run_pl_underwriting
     from app.db.models import Case
     from app.db.session import get_sessionmaker
     from app.services import pl_memo, pl_underwriting

@@ -8,7 +8,8 @@ import uuid
 
 import pytest
 
-from app.agents.final_wording import (
+from app.agents.common.guardrails import blocked_words, iter_texts
+from app.agents.loss_mitigation.final_wording import (
     CHANGE_SUGGESTION,
     DECISION_WORDING,
     EXPENSES_DOCUMENTED,
@@ -19,7 +20,6 @@ from app.agents.final_wording import (
     why_withheld,
     withhold,
 )
-from app.agents.guardrails import blocked_words, iter_texts
 from app.api.schemas.reports import agent_run_from_row
 from app.db.enums import AgentRunName, AgentRunStatus
 from app.db.models import AgentRun

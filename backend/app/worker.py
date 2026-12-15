@@ -148,7 +148,6 @@ async def run_lm_pipeline(ctx: dict[str, Any], job_id: str, user_id: str) -> Non
         uuid.UUID(user_id),
         reader=ctx.get("hardship_reader"),
         labeller=ctx.get("labeller"),
-        gateway=ctx.get("gateway"),
     )
 
 

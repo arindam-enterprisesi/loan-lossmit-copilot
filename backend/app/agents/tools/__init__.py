@@ -1,55 +1,54 @@
-"""The agents' tools. ``TOOLS`` is every tool by name; ``tools_for`` picks the ones an agent may use
-(Feature Design 6.5: each agent has its own tools, and the Writer has none)."""
+"""The agents' tools, as ``@tool`` functions (docs.langchain.com/oss/python/langchain/tools).
+
+One concern per file: guidelines (search_passages, get_passage), what_if (what_if, rules_what_if),
+evidence (lookup_evidence, check_wording) and lm (the loss mitigation reads and the option claims
+check). A pillar agent imports the tools it needs by name and passes them to ``create_agent``
+(Feature Design 6.5: each agent has its own tools, and the Writer has none). ``ALL_TOOLS`` lists
+every one, for tests and docs.
+"""
 
 from __future__ import annotations
 
-from app.agents.tools.base import (
-    Executed,
-    Tool,
-    ToolContext,
-    ToolError,
-    ToolOutput,
-    execute,
+from langchain_core.tools import BaseTool
+
+from app.agents.tools.context import ToolContext
+from app.agents.tools.evidence import check_wording, lookup_evidence
+from app.agents.tools.guidelines import get_passage, search_passages
+from app.agents.tools.lm import (
+    check_option_claims,
+    get_case_facts,
+    get_hardship_profile,
+    get_waterfall_option,
 )
-from app.agents.tools.calculations import WHAT_IF
-from app.agents.tools.claims import CHECK_OPTION_CLAIMS
-from app.agents.tools.evidence import CHECK_WORDING, LOOKUP_EVIDENCE
-from app.agents.tools.guidelines import GET_PASSAGE, SEARCH_PASSAGES
-from app.agents.tools.lm import GET_CASE_FACTS, GET_HARDSHIP_PROFILE, GET_WATERFALL_OPTION
-from app.agents.tools.what_if_rules import RULES_WHAT_IF
+from app.agents.tools.output import ToolError, ToolOutput
+from app.agents.tools.what_if import rules_what_if, what_if
 
-TOOLS: dict[str, Tool] = {
-    tool.name: tool
-    for tool in (
-        SEARCH_PASSAGES,
-        GET_PASSAGE,
-        WHAT_IF,
-        LOOKUP_EVIDENCE,
-        CHECK_WORDING,
-        GET_WATERFALL_OPTION,
-        GET_HARDSHIP_PROFILE,
-        GET_CASE_FACTS,
-        RULES_WHAT_IF,
-        CHECK_OPTION_CLAIMS,
-    )
-}
-
-
-def tools_for(*names: str) -> dict[str, Tool]:
-    """The named tools, in the order given. An agent is never handed a tool it was not named for."""
-    missing = [n for n in names if n not in TOOLS]
-    if missing:
-        raise KeyError(f"no tool named {', '.join(map(repr, missing))}")
-    return {name: TOOLS[name] for name in names}
-
+ALL_TOOLS: list[BaseTool] = [
+    search_passages,
+    get_passage,
+    what_if,
+    lookup_evidence,
+    check_wording,
+    get_waterfall_option,
+    get_hardship_profile,
+    get_case_facts,
+    rules_what_if,
+    check_option_claims,
+]
 
 __all__ = [
-    "TOOLS",
-    "Executed",
-    "Tool",
+    "ALL_TOOLS",
     "ToolContext",
     "ToolError",
     "ToolOutput",
-    "execute",
-    "tools_for",
+    "check_option_claims",
+    "check_wording",
+    "get_case_facts",
+    "get_hardship_profile",
+    "get_passage",
+    "get_waterfall_option",
+    "lookup_evidence",
+    "rules_what_if",
+    "search_passages",
+    "what_if",
 ]

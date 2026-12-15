@@ -14,9 +14,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.agents.common.guardrails import blocked_words
 from app.agents.config import get_agents_config
-from app.agents.final_wording import DECISION_WORDING, withhold
-from app.agents.guardrails import blocked_words
+from app.agents.loss_mitigation.final_wording import DECISION_WORDING, withhold
 from app.api.schemas.assets import CalcOut, calc_from_row
 from app.api.schemas.income import exact
 from app.api.schemas.jobs import JobOut

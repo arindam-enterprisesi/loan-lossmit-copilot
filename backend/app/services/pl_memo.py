@@ -2,7 +2,7 @@
 
 Figures, rule results and findings come from code; the narrative, the policy references, the
 what-if scenarios and the suggested conditions come from the underwriting copilot
-(``app.agents.personal_loan``), checked in code. A suggested condition keeps the agents' words
+(``app.agents.personal_banking``), checked in code. A suggested condition keeps the agents' words
 beside a person's edit (rule 6).
 """
 

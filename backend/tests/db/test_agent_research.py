@@ -1,176 +1,40 @@
-"""The agentic underwriting copilot (plan step 5): a Supervisor plans the research, sub-agents with
-tools do it, the Critic has tools, and code checks everything before it reaches the report.
+"""The agentic underwriting copilot: a Supervisor hands the research to sub-agents it calls as
+tools, the Critic has tools, and code checks everything before it reaches the report.
 
-The fake model answers every kind of call: the Supervisor's plan, a tool turn (it asks for a tool,
-then says it is ready), and each schema-checked answer. It reads the passage IDs and figures the
-tools returned out of the prompt it is given, so what it cites is what a tool really gave it, and
-it can be told to cite things it was not given, to fail, or to answer slowly.
+The fake team (``tests/agents/uw_fakes.py``) answers every agent of the run by the task it was built
+for. It reads the passage IDs and figures the tools returned out of the conversation, so what it
+cites is what a tool really gave it, and it can be told to cite things it was not given, to fail, or
+to answer slowly.
 """
 
 from __future__ import annotations
 
-import asyncio
-import json
-import re
-import uuid
 from typing import Any
 
 import pytest
+from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.config import AgentsConfig, get_agents_config
-from app.agents.underwriting import run_underwriting
+from app.agents.underwriting.run import run_underwriting
 from app.db.enums import AgentName, AgentRunName
 from app.db.seed import seed
 from app.llm.gateway import Gateway
-from app.llm.types import AdapterRequest, AdapterResponse, ToolCall
+from app.llm.models import model_override
 from app.rag import meaning
 from app.rag.store import build_store
 from app.rag.vectors import MemoryVectorRepository
 from app.services import asset_runs, reports
 from tests.agents.test_tools import stored_what_if
+from tests.agents.uw_fakes import (
+    F2_ASK,
+    NOTHING_ASK,
+    PLAN,
+    Team,
+)
 from tests.db.test_agents import BAD_DRAFT, DANIEL, GOOD_DRAFT, stored_assets
 from tests.llm.fakes import fake_config
 from tests.rag.fakes import FakeEmbeddings, meaning_gateway
-
-F1_ASK = "How are deposit accounts and gift funds verified for the funds to close?"
-F2_ASK = "What happens if a statement page is missing?"
-WHAT_IF_ASK = "What if the funds to close were lower?"
-NOTHING_ASK = "zzqx wvut plorp"
-PLAN = [
-    {"findings": ["F1"], "agent": "guideline_researcher", "ask": F1_ASK},
-    {"findings": ["F1"], "agent": "whatif_analyst", "ask": WHAT_IF_ASK},
-    {"findings": ["F2"], "agent": "guideline_researcher", "ask": F2_ASK},
-]
-
-
-class AgenticModel:
-    """Answers every call of the agentic copilot; records every request."""
-
-    name = "fake"
-
-    def __init__(
-        self,
-        *,
-        plans: dict[int, list[dict[str, Any]]] | None = None,
-        drafts: list[dict[str, Any]] | None = None,
-        critic: str = "pass",
-        fail: set[str] | None = None,
-        delay: float = 0.0,
-        cite: list[str] | None = None,
-        scenario_text: str = "The DTI would be 44.11%.",
-    ) -> None:
-        self.plans = {1: PLAN} if plans is None else plans
-        self.drafts = drafts or [GOOD_DRAFT]
-        self.critic = critic
-        self.fail = fail or set()
-        self.delay = delay
-        self.cite = cite  # passage IDs to cite instead of the one a tool returned
-        self.scenario_text = scenario_text
-        self.requests: list[AdapterRequest] = []
-        self.in_flight = 0
-        self.most_in_flight = 0
-
-    # --- bookkeeping -----------------------------------------------------------------------
-
-    def structured(self, name: str) -> int:
-        return sum(1 for r in self.requests if r.output_model and r.output_model.__name__ == name)
-
-    def tool_turns(self, tool: str) -> int:
-        return sum(1 for r in self.requests if r.output_model is None and tool in _names(r))
-
-    def broke(self, kind: str) -> None:
-        if kind in self.fail:
-            raise RuntimeError(f"{kind} is down")
-
-    # --- the model ---------------------------------------------------------------------------
-
-    async def complete(self, request: AdapterRequest) -> AdapterResponse:
-        self.requests.append(request)
-        self.in_flight += 1
-        self.most_in_flight = max(self.most_in_flight, self.in_flight)
-        try:
-            if self.delay:
-                await asyncio.sleep(self.delay)
-            if request.output_model is None:
-                return self.tool_turn(request)
-            return self.answer(request)
-        finally:
-            self.in_flight -= 1
-
-    def tool_turn(self, request: AdapterRequest) -> AdapterResponse:
-        names = _names(request)
-        asked_before = any(m.tool_results for m in request.messages)
-        if asked_before:
-            return AdapterResponse(text="I am ready.", input_tokens=7, output_tokens=2)
-        user = request.messages[0].content
-        if "search_passages" in names:
-            self.broke("guideline")
-            question = re.search(r"<question>\n(.*?)\n</question>", user, re.S)
-            assert question is not None
-            call = ToolCall(f"c{uuid.uuid4().hex[:6]}", "search_passages", {"query": question[1]})
-            return AdapterResponse(text="", tool_calls=(call,), input_tokens=7, output_tokens=2)
-        if "what_if" in names:
-            self.broke("whatif")
-            call = ToolCall(f"c{uuid.uuid4().hex[:6]}", "what_if", {"loan_amount": "320000.00"})
-            return AdapterResponse(text="", tool_calls=(call,), input_tokens=7, output_tokens=2)
-        self.broke("critic_tools")
-        calls = (
-            ToolCall("k1", "lookup_evidence", {"ref": "assets.dti"}),
-            ToolCall("k2", "check_wording", {"text": "Documented assets are short."}),
-        )
-        return AdapterResponse(text="", tool_calls=calls, input_tokens=7, output_tokens=2)
-
-    def answer(self, request: AdapterRequest) -> AdapterResponse:
-        assert request.output_model is not None
-        name = request.output_model.__name__
-        user = request.messages[0].content
-        if name == "SupervisorDecision":
-            self.broke("supervisor")
-            round_no = int(re.search(r"Round: (\d+)", user)[1])  # type: ignore[index]
-            body: dict[str, Any] = {"tasks": self.plans.get(round_no, [])}
-        elif name == "GuidelineResearchNote":
-            body = self.guideline_note(user)
-        elif name == "WhatIfNote":
-            refs = re.findall(r"(what_if\.\d+\.dti)", user)
-            body = {
-                "scenarios": [
-                    {
-                        "label": "with lower funds to close",
-                        "figure_refs": refs[:1],
-                        "explanation": self.scenario_text,
-                    }
-                ]
-            }
-        elif name == "CriticVerdict":
-            body = {"verdict": self.critic, "fixes": []}
-        elif name == "UnderwritingDraft":
-            body = self.drafts.pop(0) if len(self.drafts) > 1 else self.drafts[0]
-        else:
-            raise AssertionError(name)
-        return AdapterResponse(text=json.dumps(body), input_tokens=11, output_tokens=5)
-
-    def guideline_note(self, user: str) -> dict[str, Any]:
-        block = re.search(r"<tool_results>\n(.*?)\n</tool_results>", user, re.S)
-        found = re.findall(r"\[([\w\-]+\.[\w.\-]+)\]", block[1] if block else "")
-        ids = self.cite if self.cite is not None else found[:1]
-        refs = [
-            {"passage_id": i, "summary": "The passage covers this point.", "quote": None}
-            for i in ids
-        ]
-        return {
-            "references": refs,
-            "facts_to_check": ["The date the statement was received"] if refs else [],
-            "gaps": [] if refs else ["Nothing in the guidelines searched covers this"],
-        }
-
-
-def _names(request: AdapterRequest) -> set[str]:
-    return {t.name for t in request.tools}
-
-
-def gateway(model: AgenticModel) -> Gateway:
-    return Gateway({"fake": model}, fake_config())
 
 
 def agentic_config(**graph: Any) -> AgentsConfig:
@@ -196,7 +60,7 @@ def the_what_if_service(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def config(monkeypatch: pytest.MonkeyPatch) -> Any:
     """Set the graph settings for a test (the shipped ones, underwriting agentic)."""
-    import app.agents.underwriting as underwriting
+    import app.agents.underwriting.run as underwriting
 
     def set_graph(**graph: Any) -> AgentsConfig:
         chosen = agentic_config(**graph)
@@ -207,9 +71,14 @@ def config(monkeypatch: pytest.MonkeyPatch) -> Any:
     return set_graph
 
 
-async def run(session: AsyncSession, model: AgenticModel, **kwargs: Any) -> Any:
+def team(**kwargs: Any) -> Team:
+    return Team(good_draft=GOOD_DRAFT, **kwargs)
+
+
+async def run(session: AsyncSession, model: Team, **kwargs: Any) -> Any:
     await stored_assets(session)
-    report = await run_underwriting(session, DANIEL, gateway=gateway(model), **kwargs)
+    with model_override(model.factory):
+        report = await run_underwriting(session, DANIEL, **kwargs)
     return report, await reports.load_report_view(session, report)
 
 
@@ -220,12 +89,10 @@ def names(view: Any) -> list[str]:
 # --- the whole run -----------------------------------------------------------------------------
 
 
-async def test_the_supervisor_plans_the_sub_agents_research_and_the_critic_uses_tools(
+async def test_the_supervisor_calls_the_sub_agents_and_the_critic_uses_tools(
     session: AsyncSession,
 ) -> None:
-    model = AgenticModel()
-
-    report, view = await run(session, model)
+    report, view = await run(session, team())
 
     count = {n: names(view).count(n) for n in set(names(view))}
     assert count == {
@@ -244,14 +111,40 @@ async def test_the_supervisor_plans_the_sub_agents_research_and_the_critic_uses_
     assert (AgentRunName.WHATIF_ANALYST, "what_if", "F1") in trail
     assert (AgentRunName.CRITIC, "lookup_evidence", None) in trail
     assert (AgentRunName.CRITIC, "check_wording", None) in trail
-    assert all(t.error is None for t in view.agent_tool_calls)
+    # The Supervisor's own calls (the sub-agents as tools, then the coverage check) are there too,
+    # with the finding IDs and no more of what it asked.
+    assert (AgentRunName.SUPERVISOR, "ask_guideline_researcher", None) in trail
+    assert (AgentRunName.SUPERVISOR, "ask_whatif_analyst", None) in trail
+    assert (AgentRunName.SUPERVISOR, "coverage", None) in trail
+    asked = [t for t in view.agent_tool_calls if t.tool == "ask_guideline_researcher"]
+    assert all(set(t.arguments) == {"findings"} for t in asked)
+    errors = [(t.agent.value, t.tool, t.error) for t in view.agent_tool_calls if t.error]
+    assert errors == []
     assert report.guardrail_results["agents_failed"] == {}
+
+
+async def test_the_supervisor_hands_out_all_its_tasks_in_one_turn(session: AsyncSession) -> None:
+    model = team()
+
+    await run(session, model)
+
+    [supervisor] = [m for m in model.models if m.task == "supervisor"]
+    first_turn = next(m for m in supervisor.calls_seen[1] if isinstance(m, AIMessage))
+    assert [c["name"] for c in first_turn.tool_calls] == [
+        "ask_guideline_researcher",
+        "ask_whatif_analyst",
+        "ask_guideline_researcher",
+    ]
+    answers = [m for m in supervisor.calls_seen[1] if isinstance(m, ToolMessage)]
+    assert len(answers) == 3 and all(a.status == "success" for a in answers)
+    # What goes back is a short account: IDs and counts, not the sub-agent's whole answer.
+    assert all(len(a.text) < 300 for a in answers)
 
 
 async def test_the_report_has_checked_references_and_a_what_if_scenario_with_its_working(
     session: AsyncSession,
 ) -> None:
-    report, _ = await run(session, AgenticModel())
+    report, _ = await run(session, team())
 
     refs = report.sections["guideline_references"]
     assert refs and all(r["passage_id"].count(".") >= 1 for r in refs)
@@ -272,14 +165,55 @@ async def test_the_report_has_checked_references_and_a_what_if_scenario_with_its
 async def test_the_run_log_records_who_answered_and_what_each_agent_used(
     session: AsyncSession,
 ) -> None:
-    _, view = await run(session, AgenticModel())
+    _, view = await run(session, team())
 
     guideline = next(a for a in view.agent_runs if a.agent == AgentRunName.GUIDELINE_RESEARCHER)
-    assert guideline.prompt_id == "guideline-researcher@1" and guideline.provider == "fake"
-    assert (guideline.input_tokens, guideline.output_tokens) == (7 + 7 + 11, 2 + 2 + 5)
+    assert guideline.prompt_id == "guideline-researcher@2"
+    assert (guideline.input_tokens, guideline.output_tokens) == (7 + 11, 2 + 5)
     assert guideline.output is not None and guideline.output["tool_calls"] == 1
     critic = next(a for a in view.agent_runs if a.agent == AgentRunName.CRITIC)
-    assert critic.prompt_id == "critic@2" and critic.output["tool_calls"] == 2  # type: ignore[index]
+    assert critic.prompt_id == "critic@3" and critic.output["tool_calls"] == 2  # type: ignore[index]
+    supervisor = next(a for a in view.agent_runs if a.agent == AgentRunName.SUPERVISOR)
+    assert supervisor.prompt_id == "supervisor@2"
+    assert supervisor.output is not None and supervisor.output["tasks"] == 3
+
+
+# --- what a sub-agent tool refuses ---------------------------------------------------------------
+
+
+async def test_a_finding_that_does_not_exist_is_refused_by_the_tool(session: AsyncSession) -> None:
+    bad = [{"findings": ["F99"], "agent": "guideline_researcher", "ask": "Invented finding"}]
+    good = PLAN[2:]
+
+    report, view = await run(session, team(plans={1: [*bad, *good]}))
+
+    refused = [t for t in view.agent_tool_calls if t.error]
+    assert len(refused) == 1 and refused[0].tool == "ask_guideline_researcher"
+    assert "F99" not in refused[0].error  # the reason is given, the argument is not echoed
+    assert [t["findings"] for t in report.guardrail_results["research"]["plan"]["tasks"]] == [
+        ["F2"]
+    ]
+    assert report.guardrail_results["research"]["plan"]["source"] == "supervisor"
+
+
+async def test_a_plan_over_the_task_limit_is_cut_to_the_limit(
+    session: AsyncSession, config: Any
+) -> None:
+    config(max_research_tasks=1)
+
+    report, view = await run(session, team())
+
+    assert len(report.guardrail_results["research"]["plan"]["tasks"]) == 1
+    assert names(view).count("guideline_researcher") + names(view).count("whatif_analyst") == 1
+    assert any(t.error for t in view.agent_tool_calls if t.agent == AgentRunName.SUPERVISOR)
+
+
+async def test_a_task_that_repeats_an_earlier_one_is_not_run_again(session: AsyncSession) -> None:
+    first = [{"findings": ["F2"], "agent": "guideline_researcher", "ask": NOTHING_ASK}]
+    # "try again" with exactly the same words
+    report, _ = await run(session, team(plans={1: first, 2: first}))
+
+    assert len(report.guardrail_results["research"]["plan"]["tasks"]) == 1
 
 
 # --- when the Supervisor cannot plan -----------------------------------------------------------
@@ -288,13 +222,11 @@ async def test_the_run_log_records_who_answered_and_what_each_agent_used(
 async def test_a_supervisor_that_fails_falls_back_to_the_fixed_questions(
     session: AsyncSession,
 ) -> None:
-    model = AgenticModel(fail={"supervisor"})
-
-    report, view = await run(session, model)
+    report, view = await run(session, team(fail={"supervisor"}))
 
     supervisor = next(a for a in view.agent_runs if a.agent == AgentRunName.SUPERVISOR)
     assert supervisor.status.value == "failed"
-    assert report.guardrail_results["agents_failed"] == {"supervisor": "RuntimeError"}
+    assert report.guardrail_results["agents_failed"] == {"supervisor": "AgentModelError"}
     research = report.guardrail_results["research"]
     assert research["plan"]["source"] == "default"
     asked = [t["ask"] for t in research["plan"]["tasks"]]
@@ -305,26 +237,15 @@ async def test_a_supervisor_that_fails_falls_back_to_the_fixed_questions(
 async def test_a_plan_with_nothing_usable_in_it_also_falls_back(session: AsyncSession) -> None:
     bad = [{"findings": ["F99"], "agent": "guideline_researcher", "ask": "Invented finding"}]
 
-    report, _ = await run(session, AgenticModel(plans={1: bad}))
+    report, _ = await run(session, team(plans={1: bad}))
 
     assert report.guardrail_results["research"]["plan"]["source"] == "default"
 
 
 async def test_an_empty_plan_also_falls_back(session: AsyncSession) -> None:
-    report, _ = await run(session, AgenticModel(plans={1: []}))
+    report, _ = await run(session, team(plans={1: []}))
 
     assert report.guardrail_results["research"]["plan"]["source"] == "default"
-
-
-async def test_a_plan_over_the_task_limit_is_cut_to_the_limit(
-    session: AsyncSession, config: Any
-) -> None:
-    config(max_research_tasks=1)
-
-    report, view = await run(session, AgenticModel())
-
-    assert len(report.guardrail_results["research"]["plan"]["tasks"]) == 1
-    assert names(view).count("guideline_researcher") + names(view).count("whatif_analyst") == 1
 
 
 # --- when a sub-agent fails --------------------------------------------------------------------
@@ -333,9 +254,9 @@ async def test_a_plan_over_the_task_limit_is_cut_to_the_limit(
 async def test_a_failed_what_if_leaves_the_guideline_research_and_the_report_complete(
     session: AsyncSession,
 ) -> None:
-    report, view = await run(session, AgenticModel(fail={"whatif"}))
+    report, view = await run(session, team(fail={"whatif"}))
 
-    assert report.guardrail_results["agents_failed"] == {"whatif_analyst:F1": "RuntimeError"}
+    assert report.guardrail_results["agents_failed"] == {"whatif_analyst:F1": "AgentModelError"}
     assert report.guardrail_results["research"]["failed"] == ["whatif_analyst:F1"]
     assert report.sections["guideline_references"] and report.sections["what_if_scenarios"] == []
     failed = [a for a in view.agent_runs if a.status.value == "failed"]
@@ -345,7 +266,7 @@ async def test_a_failed_what_if_leaves_the_guideline_research_and_the_report_com
 async def test_when_every_sub_agent_fails_the_research_is_not_available(
     session: AsyncSession,
 ) -> None:
-    report, _ = await run(session, AgenticModel(fail={"guideline", "whatif"}))
+    report, _ = await run(session, team(fail={"guideline", "whatif"}))
 
     assert report.sections["guideline_references"] == "not available"
     assert report.guardrail_results["agents_failed"]["researcher"] == "ResearchFailed"
@@ -357,9 +278,7 @@ async def test_when_every_sub_agent_fails_the_research_is_not_available(
 
 
 async def test_a_passage_no_tool_returned_never_reaches_the_report(session: AsyncSession) -> None:
-    model = AgenticModel(cite=["made.up.passage"])
-
-    report, _ = await run(session, model)
+    report, _ = await run(session, team(cite=["made.up.passage"]))
 
     assert report.sections["guideline_references"] == []
     removed = report.guardrail_results["research"]["removed"]
@@ -369,9 +288,7 @@ async def test_a_passage_no_tool_returned_never_reaches_the_report(session: Asyn
 async def test_a_what_if_figure_the_tool_did_not_return_never_reaches_the_report(
     session: AsyncSession,
 ) -> None:
-    model = AgenticModel(scenario_text="The DTI would be about 43%.")
-
-    report, _ = await run(session, model)
+    report, _ = await run(session, team(scenario_text="The DTI would be about 43%."))
 
     assert report.sections["what_if_scenarios"] == []
     assert report.guardrail_results["research"]["removed"] == [
@@ -382,30 +299,31 @@ async def test_a_what_if_figure_the_tool_did_not_return_never_reaches_the_report
 async def test_the_critic_cannot_pass_a_draft_the_code_checks_found_wrong(
     session: AsyncSession,
 ) -> None:
-    model = AgenticModel(drafts=[BAD_DRAFT, GOOD_DRAFT], critic="pass")
+    model = team(drafts=[BAD_DRAFT, GOOD_DRAFT], critic="pass")
 
     report, view = await run(session, model)
 
     critic = next(a for a in view.agent_runs if a.agent == AgentRunName.CRITIC)
     assert critic.output is not None and critic.output["verdict"] == "fix"  # overruled by code
     assert critic.output["code_checks"]
-    assert model.structured("UnderwritingDraft") == 2  # the Writer went round once
+    assert model.count("underwriting_writer") == 2  # the Writer went round once
     assert report.guardrail_results["critic_returned_draft"] is True
 
 
-# --- the second round --------------------------------------------------------------------------
+# --- a follow-up --------------------------------------------------------------------------------
 
 
-async def test_a_finding_with_no_supporting_passage_gets_one_follow_up_round(
+async def test_a_finding_with_no_supporting_passage_gets_a_follow_up_in_the_same_run(
     session: AsyncSession,
 ) -> None:
     first = [{"findings": ["F2"], "agent": "guideline_researcher", "ask": NOTHING_ASK}]
     second = [{"findings": ["F2"], "agent": "guideline_researcher", "ask": F2_ASK}]
-    model = AgenticModel(plans={1: first, 2: second})
 
-    report, view = await run(session, model)
+    report, view = await run(session, team(plans={1: first, 2: second}))
 
-    assert names(view).count("supervisor") == 2  # the plan, then the follow-up
+    assert (
+        names(view).count("supervisor") == 1
+    )  # one Supervisor run: it saw the gap and asked again
     research = report.guardrail_results["research"]
     assert research["plan"]["rounds"] == 2 and len(research["plan"]["tasks"]) == 2
     assert report.sections["guideline_references"]  # the follow-up found a passage
@@ -417,30 +335,17 @@ async def test_a_finding_with_no_supporting_passage_gets_one_follow_up_round(
 async def test_there_is_never_a_third_round(session: AsyncSession) -> None:
     first = [{"findings": ["F2"], "agent": "guideline_researcher", "ask": NOTHING_ASK}]
     second = [{"findings": ["F2"], "agent": "guideline_researcher", "ask": "qqzz vvbb nnmm"}]
-    model = AgenticModel(plans={1: first, 2: second, 3: second})
 
-    report, view = await run(session, model)
+    report, _ = await run(session, team(plans={1: first, 2: second, 3: second}))
 
-    assert names(view).count("supervisor") == 2
     assert report.guardrail_results["research"]["plan"]["rounds"] == 2
     assert report.sections["guideline_references"] == []
 
 
-async def test_the_supervisor_is_not_asked_again_when_there_is_no_gap(
-    session: AsyncSession,
-) -> None:
-    _, view = await run(session, AgenticModel())
+async def test_without_a_gap_there_is_one_round(session: AsyncSession) -> None:
+    report, _ = await run(session, team())
 
-    assert names(view).count("supervisor") == 1
-
-
-async def test_a_follow_up_that_repeats_an_earlier_ask_is_not_run(session: AsyncSession) -> None:
-    first = [{"findings": ["F2"], "agent": "guideline_researcher", "ask": NOTHING_ASK}]
-    model = AgenticModel(plans={1: first, 2: first})  # "try again" with exactly the same words
-
-    report, _ = await run(session, model)
-
-    assert len(report.guardrail_results["research"]["plan"]["tasks"]) == 1
+    assert report.guardrail_results["research"]["plan"]["rounds"] == 1
 
 
 # --- re-running one agent ----------------------------------------------------------------------
@@ -449,39 +354,36 @@ async def test_a_follow_up_that_repeats_an_earlier_ask_is_not_run(session: Async
 async def test_rerunning_the_writer_or_the_critic_reuses_the_research(
     session: AsyncSession,
 ) -> None:
-    model = AgenticModel(drafts=[GOOD_DRAFT])
+    model = team(drafts=[GOOD_DRAFT])
     first, _ = await run(session, model)
     run_row = await session.get(reports.AnalysisRun, first.run_id)
-    sub_agent_calls = lambda: model.structured("SupervisorDecision") + model.tool_turns("what_if")  # noqa: E731
-    before = sub_agent_calls()
+    research_calls = lambda: model.count("supervisor") + model.count("whatif_analyst")  # noqa: E731
+    before = research_calls()
 
-    second = await run_underwriting(
-        session, DANIEL, run=run_row, rerun=AgentName.CRITIC, gateway=gateway(model)
-    )
-    third = await run_underwriting(
-        session, DANIEL, run=run_row, rerun=AgentName.WRITER, gateway=gateway(model)
-    )
+    with model_override(model.factory):
+        second = await run_underwriting(session, DANIEL, run=run_row, rerun=AgentName.CRITIC)
+        third = await run_underwriting(session, DANIEL, run=run_row, rerun=AgentName.WRITER)
 
     assert (second.version, third.version) == (2, 3)
-    assert sub_agent_calls() == before  # no Supervisor, no sub-agent was asked again
+    assert research_calls() == before  # no Supervisor, no sub-agent was asked again
     assert second.sections["guideline_references"] == first.sections["guideline_references"]
     assert third.sections["what_if_scenarios"] == first.sections["what_if_scenarios"]
 
 
 async def test_rerunning_the_researcher_plans_and_researches_again(session: AsyncSession) -> None:
-    model = AgenticModel()
+    model = team()
     first, _ = await run(session, model)
     run_row = await session.get(reports.AnalysisRun, first.run_id)
-    plans_before = model.structured("SupervisorDecision")
+    supervisor_before = model.count("supervisor")
 
-    second = await run_underwriting(
-        session, DANIEL, run=run_row, rerun=AgentName.RESEARCHER, gateway=gateway(model)
-    )
+    with model_override(model.factory):
+        second = await run_underwriting(session, DANIEL, run=run_row, rerun=AgentName.RESEARCHER)
 
-    assert model.structured("SupervisorDecision") == plans_before + 1
+    assert model.count("supervisor") > supervisor_before
     assert second.version == 2 and second.sections["guideline_references"]
     # Nothing the first pass left in the state leaks into the second.
     assert second.guardrail_results["research"]["plan"]["rounds"] == 1
+    assert len(second.guardrail_results["research"]["plan"]["tasks"]) == 3
 
 
 # --- progress and concurrency ------------------------------------------------------------------
@@ -493,55 +395,32 @@ async def test_the_stages_follow_the_graph_and_never_go_back(session: AsyncSessi
     async def progress(stage: str, value: float) -> None:
         seen.append((stage, value))
 
-    await run(session, AgenticModel(), progress=progress)
+    await run(session, team(), progress=progress)
 
     stages = list(dict.fromkeys(s for s, _ in seen))
-    assert stages == [
-        "planning",
-        "researching",
-        "reviewing",
-        "merging",
-        "writing",
-        "checking",
-        "guardrails",
-        "report",
-    ]
+    assert stages == ["researching", "writing", "checking", "guardrails", "report"]
     values = [v for _, v in seen]
     assert values == sorted(values) and values[-1] < 1
 
 
-async def test_the_follow_up_round_does_not_move_the_progress_back(session: AsyncSession) -> None:
-    seen: list[float] = []
-
-    async def progress(stage: str, value: float) -> None:
-        seen.append(value)
-
-    first = [{"findings": ["F2"], "agent": "guideline_researcher", "ask": NOTHING_ASK}]
-    second = [{"findings": ["F2"], "agent": "guideline_researcher", "ask": F2_ASK}]
-    await run(session, AgenticModel(plans={1: first, 2: second}), progress=progress)
-
-    assert seen == sorted(seen)
-
-
-async def test_sub_agents_run_side_by_side_up_to_the_configured_limit(
-    session: AsyncSession, config: Any
-) -> None:
-    config(research_concurrency=3)
-    wide = AgenticModel(delay=0.03)
+async def test_sub_agents_run_side_by_side(session: AsyncSession) -> None:
+    wide = team(delay=0.03)
 
     await run(session, wide)
 
     assert 2 <= wide.most_in_flight <= 3
 
 
-async def test_a_limit_of_one_runs_them_one_at_a_time(session: AsyncSession, config: Any) -> None:
+async def test_the_fixed_tasks_run_up_to_the_configured_limit(
+    session: AsyncSession, config: Any
+) -> None:
     config(research_concurrency=1)
-    narrow = AgenticModel(delay=0.01)
+    narrow = team(delay=0.01, fail={"supervisor"})
 
     report, _ = await run(session, narrow)
 
     assert narrow.most_in_flight == 1
-    assert report.guardrail_results["agents_failed"] == {}  # and the run is just as complete
+    assert report.guardrail_results["research"]["plan"]["source"] == "default"
 
 
 # --- the fixed questions stay available --------------------------------------------------------
@@ -555,12 +434,15 @@ async def test_with_agentic_research_off_the_copilot_asks_the_fixed_questions(
     config(agentic_underwriting=False)
     await stored_assets(session)
     classic = RoutingModel([GOOD_DRAFT])
+    writing = team(critic_tools=False)
 
-    report = await run_underwriting(
-        session, DANIEL, gateway=Gateway({"fake": classic}, fake_config())
-    )
+    with model_override(writing.factory):
+        report = await run_underwriting(
+            session, DANIEL, gateway=Gateway({"fake": classic}, fake_config())
+        )
 
     assert classic.count("GuidelineAnswerResult") >= 1  # the guideline assistant, as before
+    assert writing.count("supervisor") == 0 and writing.count("guideline_researcher") == 0
     assert "research" not in report.guardrail_results
     assert "what_if_scenarios" not in report.sections
 
@@ -575,13 +457,14 @@ async def test_the_fixed_questions_record_how_every_passage_was_found(
     everything = FakeEmbeddings({"": 0.9})  # every passage matches by meaning
     await meaning.prepare(store, meaning_gateway(everything), MemoryVectorRepository())
 
-    report = await run_underwriting(
-        session,
-        DANIEL,
-        config=classic_config(),
-        store=store,
-        gateway=Gateway({"fake": RoutingModel([GOOD_DRAFT])}, fake_config()),
-    )
+    with model_override(team(critic_tools=False).factory):
+        report = await run_underwriting(
+            session,
+            DANIEL,
+            config=classic_config(),
+            store=store,
+            gateway=Gateway({"fake": RoutingModel([GOOD_DRAFT])}, fake_config()),
+        )
     view = await reports.load_report_view(session, report)
 
     [researcher] = [a for a in view.agent_runs if a.agent.value == "researcher"]

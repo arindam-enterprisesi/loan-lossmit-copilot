@@ -9,7 +9,8 @@ from typing import Any, cast
 
 import pytest
 
-from app.agents import communications, workflow
+from app.agents import communications
+from app.agents.common import logged as logged_module
 from app.db.enums import AgentRunName, AgentRunStatus, DraftType
 from app.llm.gateway import Gateway
 from app.llm.types import AdapterRequest, AdapterResponse
@@ -51,7 +52,7 @@ def logged(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     async def record(session: Any, run: Any, agent: Any, **kwargs: Any) -> None:
         rows.append({"agent": agent, **kwargs})
 
-    monkeypatch.setattr(workflow, "record_agent_run", record)
+    monkeypatch.setattr(logged_module, "record_agent_run", record)
     return rows
 
 

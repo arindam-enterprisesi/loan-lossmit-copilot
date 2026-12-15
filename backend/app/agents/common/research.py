@@ -19,12 +19,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from app.agents.context import Note
-from app.agents.tools.base import Executed
-from app.agents.workflow import Question
+from langchain_core.messages import AnyMessage, ToolMessage
+
+from app.agents.common.classic import Question
+from app.agents.common.context import Note
+from app.agents.tools.output import ToolOutput
 from app.llm.checks import check_figures, decision_words, normalise, numbers_in
 from app.llm.tasks import clean_text
 from app.prompts.schemas.research import GuidelineResearchNote, SupervisorDecision, WhatIfNote
@@ -39,6 +42,29 @@ MAX_ASK_CHARS = 300
 
 Task = dict[str, Any]  # {"findings": ["F1"], "agent": GUIDELINE | WHATIF, "ask": "..."}
 Removed = dict[str, str]  # {"where": "references[p.1]", "reason": "..."}
+
+
+@dataclass(frozen=True)
+class Executed:
+    """One tool call of an agent run, read back from its conversation: the tool's name and what it
+    returned (None when the call failed or was refused). The checks below read these, never the
+    model's own account of what a tool said."""
+
+    name: str
+    output: ToolOutput | None
+
+
+def executed_calls(messages: Sequence[AnyMessage]) -> list[Executed]:
+    """The tool calls of a run, in order, from ``AgentResult.messages``. The middleware puts the
+    tool's ``ToolOutput`` on the ``ToolMessage`` as its artifact."""
+    return [
+        Executed(
+            m.name or "",
+            m.artifact if m.status != "error" and isinstance(m.artifact, ToolOutput) else None,
+        )
+        for m in messages
+        if isinstance(m, ToolMessage)
+    ]
 
 
 # --- the plan ----------------------------------------------------------------------------------
@@ -220,7 +246,7 @@ def validate_whatif_note(
     others: set[str] = set()  # refs the other tools returned: real, but not a scenario's result
     could_not_try = False
     for done in executed:
-        if done.call.name not in WHATIF_TOOLS:
+        if done.name not in WHATIF_TOOLS:
             others.update(done.output.evidence_refs if done.output else ())
             continue
         if done.output is None:

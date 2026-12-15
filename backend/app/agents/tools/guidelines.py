@@ -5,15 +5,21 @@ Both read the guideline index only. Every passage ID they return is remembered i
 what stops a made-up passage ID from reaching a report. The audit trail of a search says how it ran
 (keywords only, or with search by meaning) and how each passage was found: IDs and scores, never
 the query or passage text.
+
+Each tool is a ``@tool`` function (docs.langchain.com/oss/python/langchain/tools): its docstring is
+the description the model reads, ``args_schema`` is what the model fills in, and ``runtime`` is
+hidden from the model and gives the tool the run's ``ToolContext``.
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
+from langchain.tools import ToolRuntime, tool
 from pydantic import BaseModel, Field
 
-from app.agents.tools.base import Tool, ToolContext, ToolError, ToolOutput
+from app.agents.tools.context import ToolContext
+from app.agents.tools.output import ToolError, ToolOutput
 from app.llm.tasks import clean_text
 from app.rag.links import PHRASES
 from app.rag.store import Hit, SearchRecord
@@ -66,13 +72,29 @@ def _may_open(ctx: ToolContext, passage_id: str) -> None:
         raise ToolError("this agent may not open that passage; use an ID from a search result")
 
 
-async def search_passages(ctx: ToolContext, args: SearchPassagesArgs) -> ToolOutput:
-    _may_search(ctx, args.source_set)
-    searched = await ctx.store.retrieve(args.query, args.source_set, args.top_k)
+@tool("search_passages", args_schema=SearchPassagesArgs, response_format="content_and_artifact")
+async def search_passages(
+    query: str,
+    runtime: ToolRuntime[ToolContext],
+    source_set: Literal["guidelines", "regulation_x"] = "guidelines",
+    top_k: int = 5,
+) -> tuple[str, ToolOutput]:
+    """
+    Search the guideline index and return the best-matching passages.
+
+    Each passage comes with its ID, source, section and an excerpt (long passages are cut).
+    Use it first, to find what a guideline or rule says about the topic of a finding; search by
+    topic, such as 'large deposit sourcing', never by the case's figures or names. You may
+    search again with a different query if the passages do not cover the topic. Do not use it to
+    read a passage you already have an ID for (use get_passage). It returns 'no supporting
+    passage found' when nothing matches: say so, and do not state a rule from memory.
+    """
+    ctx = runtime.context
+    _may_search(ctx, source_set)
+    searched = await ctx.store.retrieve(query, source_set, top_k)
     hits = searched.hits
     if not hits:
-        return ToolOutput(
-            text="no supporting passage found",
+        return "no supporting passage found", ToolOutput(
             data={"passages": []},
             summary=f"no passages [{_mode(searched.record)}]",
         )
@@ -114,8 +136,7 @@ async def search_passages(ctx: ToolContext, args: SearchPassagesArgs) -> ToolOut
         ctx.retrieved.add(passage.id)
     ids = tuple(p["id"] for p in passages)
     found = ", ".join(f"{hit.passage.id} ({_how(hit)})" for hit in hits)
-    return ToolOutput(
-        text="\n\n".join(blocks),
+    return "\n\n".join(blocks), ToolOutput(
         data={"passages": passages},
         summary=f"{len(ids)} passage{'' if len(ids) == 1 else 's'} "
         f"[{_mode(searched.record)}]: {found}",
@@ -129,15 +150,24 @@ class GetPassageArgs(BaseModel):
     )
 
 
-async def get_passage(ctx: ToolContext, args: GetPassageArgs) -> ToolOutput:
-    found = ctx.store.passage(args.passage_id)
+@tool("get_passage", args_schema=GetPassageArgs, response_format="content_and_artifact")
+async def get_passage(passage_id: str, runtime: ToolRuntime[ToolContext]) -> tuple[str, ToolOutput]:
+    """
+    Read one guideline passage in full by its ID.
+
+    Use it only after search_passages, when a result's excerpt was cut or is not enough to say
+    what the passage requires. The ID must be one a search returned; an unknown ID returns an
+    error. It returns the passage's source, heading and complete text. Do not use it to look for
+    a topic (use search_passages).
+    """
+    ctx = runtime.context
+    found = ctx.store.passage(passage_id)
     if found is None:
         raise ToolError("no passage with that ID; use an ID from a search result")
     _may_open(ctx, found.id)
     ctx.retrieved.add(found.id)
     header = clean_text(f"[{found.id}] {found.source_title}: {found.heading} | {found.label}")
-    return ToolOutput(
-        text=f"{header}\n{clean_text(found.text)}",
+    return f"{header}\n{clean_text(found.text)}", ToolOutput(
         data={
             "id": found.id,
             "source": found.source_title,
@@ -147,26 +177,3 @@ async def get_passage(ctx: ToolContext, args: GetPassageArgs) -> ToolOutput:
         summary=f"passage {found.id}",
         evidence_refs=(found.id,),
     )
-
-
-SEARCH_PASSAGES = Tool(
-    "search_passages",
-    "Search the guideline index and return the best-matching passages, each with its ID, source, "
-    "section and an excerpt (long passages are cut). Use it first, to find what a guideline or "
-    "rule says about the topic of a finding; search by topic, such as 'large deposit sourcing', "
-    "never by the case's figures or names. You may search again with a different query if the "
-    "passages do not cover the topic. Do not use it to read a passage you already have an ID "
-    "for (use get_passage). It returns 'no supporting passage found' when nothing matches: say "
-    "so, and do not state a rule from memory.",
-    SearchPassagesArgs,
-    search_passages,
-)
-GET_PASSAGE = Tool(
-    "get_passage",
-    "Read one guideline passage in full by its ID. Use it only after search_passages, when a "
-    "result's excerpt was cut or is not enough to say what the passage requires. The ID must be "
-    "one a search returned; an unknown ID returns an error. It returns the passage's source, "
-    "heading and complete text. Do not use it to look for a topic (use search_passages).",
-    GetPassageArgs,
-    get_passage,
-)

@@ -1,15 +1,13 @@
 """The agentic loss mitigation research and report (spec 002, user story 2) against a real database.
 
-The fake model answers every kind of call: the Supervisor's plan over the items code listed, a tool
-turn (it asks for a tool, then says it is ready) and each schema-checked answer. What it cites is
-read out of the prompt it is given, so it cites what a tool really returned, and it can be told to
-find nothing for an item, to fail one agent, or to draft wording the checks must remove.
+The fake model (``tests/agents/lm_fakes.py``) answers every agent: the Supervisor calls the three
+sub-agent tools over the items code listed and then ``coverage``, each sub-agent asks for a tool and
+then answers, and what it cites is read out of what the tools returned. It can be told to find
+nothing for an item, to fail one agent, or to draft wording the checks must remove.
 """
 
 from __future__ import annotations
 
-import json
-import re
 import uuid
 from typing import Any
 
@@ -17,20 +15,25 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.common.dossier import LM_FEATURES, build_dossier
+from app.agents.common.guardrails import blocked_words, iter_texts
 from app.agents.config import AgentsConfig, get_agents_config
-from app.agents.dossier import LM_FEATURES, build_dossier
-from app.agents.final_wording import suggests_change
-from app.agents.guardrails import blocked_words, iter_texts
-from app.agents.lm import NOT_FOUND, NOT_REACHED_REASON, run_lm_agents
-from app.agents.tools import ToolContext, execute, tools_for
-from app.db.enums import AgentName, AgentRunName, AgentRunStatus
+from app.agents.loss_mitigation.final_wording import suggests_change
+from app.agents.loss_mitigation.run import NOT_FOUND, NOT_REACHED_REASON, run_lm_agents
+from app.agents.tools import ToolContext
+from app.db.demo.loan_record import seed_loan_record
+from app.db.enums import AgentName, AgentRunName, AgentRunStatus, ReportKind
 from app.db.models import AnalysisRun, HardshipProfile, Line, Report
-from app.llm.types import AdapterRequest, AdapterResponse, ToolCall
+from app.db.seed import seed
 from app.rag.store import get_rag_store
 from app.services import reports as report_views
 from app.services.lm_pipeline_config import get_pipeline_config
+from app.services.recommendation_runs import run_recommendation_rules
+from tests.agents.lm_fakes import ASK, LmFake
+from tests.agents.test_lm_tools import run_tool
 from tests.db.lm_pipeline_helpers import (
     ANGELA,
+    LM_DRAFT,
     Fakes,
     angela_case,
     reports,
@@ -38,11 +41,11 @@ from tests.db.lm_pipeline_helpers import (
     to_the_end,
     waterfall,
 )
-from tests.db.test_agents import RoutingModel, gateway
+from tests.db.test_hardship_budget_api import DATA
+from tests.samples.hardship import seed_hardship_profile
 
 REACHED = ["repayment_plan", "forbearance", "payment_deferral", "loan_modification"]
 NOT_REACHED = ["short_sale", "deed_in_lieu"]
-SCENARIO_TEXT = "Hypothetical: with another documented income the target payment differs."
 GOOD: dict[str, Any] = {
     "lender_view": "Foreclosure is a loss of 16,310.00 under illustrative settings.",
     "borrower_situation": "Hours were cut and the duration is unknown.",
@@ -60,160 +63,14 @@ def draft(**changes: Any) -> dict[str, Any]:
     return {**GOOD, **changes}
 
 
-def _block(tag: str, text: str) -> str:
-    found = re.search(rf"<{tag}>\n(.*?)\n</{tag}>", text, re.S)
-    return found[1] if found else ""
-
-
-class LmModel(RoutingModel):
-    """Answers every call of the agentic loss mitigation run; records every request."""
-
-    def __init__(
-        self,
-        *,
-        drafts: list[dict[str, Any]] | None = None,
-        fail: set[str] | None = None,
-        nothing_for: set[str] | None = None,
-        scenario_text: str = SCENARIO_TEXT,
-    ) -> None:
-        super().__init__(drafts or [GOOD])
-        self.fail = fail or set()
-        self.nothing_for = nothing_for or set()  # items whose researcher cites no passage
-        self.scenario_text = scenario_text
-
-    def broke(self, kind: str) -> None:
-        if kind in self.fail:
-            raise RuntimeError(f"{kind} is down")
-
-    async def complete(self, request: AdapterRequest) -> AdapterResponse:
-        self.requests.append(request)
-        if request.output_model is None:
-            return self.tool_turn(request)
-        return self.answer(request)
-
-    def tool_turn(self, request: AdapterRequest) -> AdapterResponse:
-        names = {t.name for t in request.tools}
-        if any(m.tool_results for m in request.messages):
-            return AdapterResponse(text="I am ready.", input_tokens=7, output_tokens=2)
-        user = request.messages[0].content
-        if "rules_what_if" in names:
-            calls = [("rules_what_if", {"gross_monthly_income": "5000.00"})]
-        elif "check_option_claims" in names:
-            calls = [
-                ("check_option_claims", {"text": "All conditions are met."}),
-                ("get_hardship_profile", {}),
-            ]
-        else:
-            regulation = "get_case_facts" in names
-            self.broke("regulation" if regulation else "guideline")
-            source = "regulation_x" if regulation else "guidelines"
-            query = _block("question", user)
-            calls = [("search_passages", {"query": query, "source_set": source})]
-            if regulation:
-                calls.append(("get_case_facts", {}))
-        return AdapterResponse(
-            text="",
-            tool_calls=tuple(ToolCall(f"c{uuid.uuid4().hex[:6]}", n, a) for n, a in calls),
-            input_tokens=7,
-            output_tokens=2,
-        )
-
-    def answer(self, request: AdapterRequest) -> AdapterResponse:
-        assert request.output_model is not None
-        name = request.output_model.__name__
-        user = request.messages[0].content
-        body: dict[str, Any]
-        if name == "LmSupervisorDecision":
-            body = {"tasks": self.plan(user)}
-        elif name == "GuidelineResearchNote":
-            body = self.note(user)
-        elif name == "WhatIfNote":
-            results = _block("tool_results", user)
-            refs = re.findall(r"(what_if\.\d+\.target_payment)\b", results)
-            body = {
-                "scenarios": [
-                    {
-                        "label": "another documented income",
-                        "figure_refs": refs[:1],
-                        "explanation": self.scenario_text,
-                    }
-                ]
-            }
-        elif name == "GuidelineAnswerResult":  # the classic Researcher's question
-            body = {
-                "status": "answered",
-                "sentences": [
-                    {"text": "The passage covers this point.", "citations": [1], "quote": None}
-                ],
-                "comparison": None,
-                "facts_to_check": [],
-            }
-        elif name == "LmDraftV2":
-            body = (
-                self.writer_drafts.pop(0) if len(self.writer_drafts) > 1 else self.writer_drafts[0]
-            )
-        elif name == "CriticVerdict":
-            body = {"verdict": "pass", "fixes": []}
-        else:
-            raise AssertionError(name)
-        return AdapterResponse(text=json.dumps(body), input_tokens=11, output_tokens=5)
-
-    def plan(self, user: str) -> list[dict[str, Any]]:
-        items = re.findall(r"^- ((?:option|topic):\w+) \|", _block("items", user), re.M)
-        round_two = "Round: 2" in user
-        tasks = [
-            {
-                "items": [i],
-                "agent": "guideline_researcher"
-                if i.startswith("option:")
-                else "regulation_researcher",
-                "ask": ("Asked another way: " if round_two else "") + _ASK[i],
-                "change": None,
-            }
-            for i in items
-        ]
-        if not round_two:
-            tasks.append(
-                {
-                    "items": ["option:loan_modification"],
-                    "agent": "whatif_analyst",
-                    "ask": "Try a documented income of 5000.00",
-                    "change": "budget",
-                }
-            )
-        return tasks
-
-    def note(self, user: str) -> dict[str, Any]:
-        items = set(re.findall(r"(?:option|topic):\w+", _block("items", user)))
-        found = re.findall(r"\[([\w\-]+\.[\w.\-]+)\]", _block("tool_results", user))
-        ids = [] if items & self.nothing_for else found[:1]
-        return {
-            "references": [
-                {"passage_id": i, "summary": "The passage covers this point.", "quote": None}
-                for i in ids
-            ],
-            "facts_to_check": [],
-            "gaps": [] if ids else ["Nothing in the passages searched covers this"],
-        }
-
-    def asked(self, name: str) -> list[AdapterRequest]:
-        return [r for r in self.requests if r.output_model and r.output_model.__name__ == name]
-
-
-_ASK = {
-    "option:repayment_plan": "What are the conditions of a repayment plan?",
-    "option:forbearance": "When is forbearance considered?",
-    "option:payment_deferral": "What are the conditions of a payment deferral?",
-    "option:loan_modification": "What are the conditions of a loan modification?",
-    "topic:missing_document": "The application is missing a document. What must the servicer do?",
-    "topic:evaluation_time": "How long does a servicer have to evaluate a complete application?",
-}
+def lm_fake(*, drafts: list[dict[str, Any]] | None = None, **kwargs: Any) -> LmFake:
+    return LmFake(drafts=drafts or [GOOD], **kwargs)
 
 
 async def finished(
     session: AsyncSession,
     factory: async_sessionmaker[AsyncSession],
-    model: LmModel,
+    model: LmFake,
 ) -> tuple[Report, Any]:
     await angela_case(session)
     job = await to_the_end(session, factory, Fakes(model=model))
@@ -241,7 +98,7 @@ def removed(report: Report) -> list[tuple[str, str]]:
 async def test_every_reached_option_has_its_guide_passage_and_regulation_x_is_listed(
     session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    report, view = await finished(session, session_factory, LmModel())
+    report, view = await finished(session, session_factory, lm_fake())
 
     options = options_of(report)
     assert list(options) == REACHED + NOT_REACHED  # the investor's order, never ranked
@@ -270,7 +127,7 @@ async def test_every_reached_option_has_its_guide_passage_and_regulation_x_is_li
 async def test_each_agent_run_records_the_skills_it_was_given(
     session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    report, view = await finished(session, session_factory, LmModel())
+    report, view = await finished(session, session_factory, lm_fake())
 
     guide = {s for a in rows(view, AgentRunName.GUIDELINE_RESEARCHER) for s in a.skills}
     assert "lm-investor-forbearance@1" in guide
@@ -284,7 +141,7 @@ async def test_each_agent_run_records_the_skills_it_was_given(
 async def test_a_what_if_stores_nothing_and_changes_no_status(
     session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    model = LmModel()
+    model = lm_fake()
     await finished(session, session_factory, model)
 
     assert len(await runs(session, "lm_recommendation")) == 1
@@ -298,22 +155,119 @@ async def test_a_what_if_stores_nothing_and_changes_no_status(
     }
 
 
-# --- scenario 2: one follow-up round ------------------------------------------------------------
+# --- the Supervisor's tools --------------------------------------------------------------------
 
 
-async def test_a_gap_gets_one_follow_up_round_and_is_then_said_so(
+def graph_settings(monkeypatch: pytest.MonkeyPatch, **graph: Any) -> None:
+    """The shipped agent settings with some graph settings changed, for the whole pipeline."""
+    import app.agents.jobs as jobs
+    import app.agents.loss_mitigation.pipeline as pipeline
+    import app.agents.loss_mitigation.run as run
+
+    shipped = get_agents_config()
+
+    def changed() -> AgentsConfig:
+        return shipped.model_copy(update={"graph": shipped.graph.model_copy(update=graph)})
+
+    for module in (jobs, run, pipeline):
+        monkeypatch.setattr(module, "get_agents_config", changed)
+
+
+def plan_of(report: Report) -> dict[str, Any]:
+    plan: dict[str, Any] = report.guardrail_results["research"]["plan"]
+    return plan
+
+
+def supervisor_calls(view: Any) -> list[Any]:
+    return [c for c in view.agent_tool_calls if c.agent == AgentRunName.SUPERVISOR]
+
+
+async def test_the_supervisor_asks_every_sub_agent_in_one_turn_and_then_checks_coverage(
     session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    model = LmModel(nothing_for={"option:forbearance"})
+    model = lm_fake()
 
     report, view = await finished(session, session_factory, model)
 
-    assert len(rows(view, AgentRunName.SUPERVISOR)) == 2
-    assert len(model.asked("LmSupervisorDecision")) == 2
-    not_found = NOT_FOUND + _ASK["option:forbearance"]
-    assert any(f.startswith(NOT_FOUND) for f in report.sections["facts_to_check"]), not_found
-    writer = model.asked("LmDraftV2")[0].messages[0].content
-    assert NOT_FOUND in writer
+    plan = plan_of(report)
+    assert plan["source"] == "supervisor"
+    assert len(plan["tasks"]) == 7  # four options, two topics, one what-if
+    assert len(model.asked("supervisor")) == 3  # the calls, coverage, then done
+    calls = supervisor_calls(view)
+    assert sorted(c.tool for c in calls) == sorted(
+        ["ask_guide_researcher"] * 4
+        + ["ask_regulation_researcher"] * 2
+        + ["ask_whatif_analyst", "coverage"]
+    )
+    assert all(c.error is None for c in calls)
+    assert all(a.status == AgentRunStatus.SUCCEEDED for a in rows(view, AgentRunName.SUPERVISOR))
+    assert len(rows(view, AgentRunName.GUIDELINE_RESEARCHER)) == 4
+
+
+async def test_a_tool_refuses_an_item_code_did_not_list_and_the_run_goes_on(
+    session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    class Wandering(LmFake):
+        def plan(self, items: list[str], gaps: list[str]) -> list[tuple[str, dict[str, Any]]]:
+            made_up = ("ask_guide_researcher", {"items": ["option:made_up"], "ask": "What now?"})
+            topic = ("ask_guide_researcher", {"items": ["topic:evaluation_time"], "ask": "Why?"})
+            return [made_up, topic, *super().plan(items, gaps)]
+
+    report, view = await finished(session, session_factory, Wandering(drafts=[GOOD]))
+
+    assert len(plan_of(report)["tasks"]) == 7  # neither refused task was run
+    refused = [c.error for c in supervisor_calls(view) if c.error]
+    assert len(refused) >= 1 and all("cannot be used" in e or "too many" in e for e in refused)
+    assert report.sections["lender_view"] == GOOD["lender_view"]
+
+
+async def test_the_task_limit_holds(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph_settings(monkeypatch, max_lm_research_tasks=3)
+
+    report, view = await finished(session, session_factory, lm_fake())
+
+    assert len(plan_of(report)["tasks"]) == 3
+    assert len(rows(view, AgentRunName.GUIDELINE_RESEARCHER)) <= 3
+
+
+async def test_with_no_usable_sub_agent_result_the_fixed_tasks_run(
+    session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    model = lm_fake(supervise=False)  # the Supervisor calls no tool
+
+    report, view = await finished(session, session_factory, model)
+
+    plan = plan_of(report)
+    assert plan["source"] == "default"
+    assert len(plan["tasks"]) == 6  # one per item; the default tasks have no what-if
+    assert len(rows(view, AgentRunName.SUPERVISOR)) == 1
+    assert report.sections["scenarios"] == []
+    assert any(
+        p.startswith("reg-x-")
+        for p in (r["passage_id"] for r in report.sections["guideline_references"])
+    )
+
+
+# --- scenario 2: one follow-up round ------------------------------------------------------------
+
+
+async def test_a_gap_gets_one_follow_up_and_is_then_said_so(
+    session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    model = lm_fake(nothing_for={"option:forbearance"})
+
+    report, view = await finished(session, session_factory, model)
+
+    assert len(rows(view, AgentRunName.SUPERVISOR)) == 1  # one agent run, with its tool calls
+    asked = [r for r in model.asked("guideline_researcher") if ASK["option:forbearance"] in r.sent]
+    follow_up = [r for r in asked if "Asked another way" in r.sent]
+    assert len(asked) == 4 and len(follow_up) == 2  # two model calls each: the search, the answer
+    assert any(f.startswith(NOT_FOUND) for f in report.sections["facts_to_check"])
+    assert NOT_FOUND in model.asked("lm_writer")[0].sent
 
 
 # --- scenario 3: what the checks remove ---------------------------------------------------------
@@ -328,11 +282,11 @@ async def test_a_claim_about_an_unmet_option_is_returned_once_then_removed(
             {"option": "loan_modification", "reason": "All conditions are met."},
         ]
     )
-    model = LmModel(drafts=[claiming])
+    model = lm_fake(drafts=[claiming])
 
     report, _ = await finished(session, session_factory, model)
 
-    assert len(model.asked("LmDraftV2")) == 2  # returned once, and only once
+    assert len(model.asked("lm_writer")) == 2  # returned once, and only once
     assert report.guardrail_results["critic_returned_draft"] is True
     assert ("option_reasons[0]", "unsupported option claim") in removed(report)
     options = options_of(report)
@@ -347,7 +301,7 @@ async def test_a_what_if_figure_without_the_word_hypothetical_is_removed(
     unlabelled = draft(
         lender_view="Foreclosure is a loss of 16,310.00. The target payment would be 1,750.00."
     )
-    model = LmModel(drafts=[unlabelled])
+    model = lm_fake(drafts=[unlabelled])
 
     report, _ = await finished(session, session_factory, model)
 
@@ -365,7 +319,7 @@ async def test_an_unknown_ref_or_an_unread_citation_is_removed(
             "Confirm the hardship duration.",
         ]
     )
-    model = LmModel(drafts=[unread])
+    model = lm_fake(drafts=[unread])
 
     report, _ = await finished(session, session_factory, model)
 
@@ -377,20 +331,20 @@ async def test_an_unknown_ref_or_an_unread_citation_is_removed(
 async def test_no_field_of_a_saved_report_holds_decision_wording_or_a_suggested_override(
     session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    class Leaking(LmModel):
-        def plan(self, user: str) -> list[dict[str, Any]]:
-            tasks = super().plan(user)
-            tasks[0]["ask"] = "Is the borrower eligible for a repayment plan?"
-            return tasks
+    class Leaking(LmFake):
+        def plan(self, items: list[str], gaps: list[str]) -> list[tuple[str, dict[str, Any]]]:
+            calls = super().plan(items, gaps)
+            calls[0][1]["ask"] = "Is the borrower eligible for a repayment plan?"
+            return calls
 
-        def note(self, user: str) -> dict[str, Any]:
+        def note(self, user: str, tool_text: str) -> dict[str, Any]:
             facts = [
                 "Whether the duration should be overridden to resolved",
                 "the date received",
                 "The date received.",
                 "Whether the hardship override is in the file",
             ]
-            return {**super().note(user), "facts_to_check": facts}
+            return {**super().note(user, tool_text), "facts_to_check": facts}
 
     suggesting = draft(
         items_for_human_review=[
@@ -420,7 +374,7 @@ async def test_no_field_of_a_saved_report_holds_decision_wording_or_a_suggested_
 async def test_a_failed_researcher_leaves_only_its_part_and_the_researcher_can_be_rerun(
     session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    report, view = await finished(session, session_factory, LmModel(fail={"regulation"}))
+    report, view = await finished(session, session_factory, lm_fake(fail={"regulation"}))
 
     failed = [a for a in view.agent_runs if a.status == AgentRunStatus.FAILED]
     assert failed and {a.agent.value for a in failed} == {"regulation_researcher"}
@@ -430,12 +384,13 @@ async def test_a_failed_researcher_leaves_only_its_part_and_the_researcher_can_b
     run = await session.get(AnalysisRun, report.run_id)
     assert run is not None
 
-    model = LmModel()
-    again = await run_lm_agents(session, run, rerun=AgentName.RESEARCHER, gateway=gateway(model))
+    model = lm_fake()
+    with Fakes(model=model).active():
+        again = await run_lm_agents(session, run, rerun=AgentName.RESEARCHER)
     await session.commit()
 
     assert again.version == report.version + 1
-    assert model.asked("LmSupervisorDecision") and model.asked("GuidelineResearchNote")
+    assert model.asked("supervisor") and model.asked("guideline_researcher")
     assert "regulation_researcher" not in str(again.guardrail_results["agents_failed"])
     cited = [r["passage_id"] for r in again.sections["guideline_references"]]
     assert any(p.startswith("reg-x-") for p in cited)
@@ -449,18 +404,10 @@ async def letter_lines(session: AsyncSession, document_id: uuid.UUID) -> list[st
     return [" ".join(t.split()) for t in found if len(t.split()) >= 5]
 
 
-def everything_sent(request: AdapterRequest) -> str:
-    parts = [request.system or ""]
-    for message in request.messages:
-        parts.append(message.content or "")
-        parts += [r.content for r in message.tool_results or ()]
-    return " ".join(" ".join(parts).split())
-
-
 async def test_no_wording_of_the_hardship_letter_reaches_any_agent(
     session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    model = LmModel()
+    model = lm_fake()
     letter = await angela_case(session)
     assert letter is not None
     job = await to_the_end(session, session_factory, Fakes(model=model))
@@ -468,9 +415,9 @@ async def test_no_wording_of_the_hardship_letter_reaches_any_agent(
     lines = await letter_lines(session, letter)
 
     assert lines and model.requests
+    assert {r.task for r in model.requests} >= {"supervisor", "guideline_researcher", "critic"}
     for request in model.requests:
-        sent = everything_sent(request)
-        assert not [ln for ln in lines if ln in sent]
+        assert not [ln for ln in lines if ln in request.sent]
 
 
 async def test_looking_up_evidence_returns_no_letter_line_when_a_reason_is_sensitive(
@@ -478,7 +425,7 @@ async def test_looking_up_evidence_returns_no_letter_line_when_a_reason_is_sensi
 ) -> None:
     letter = await angela_case(session)
     assert letter is not None
-    job = await to_the_end(session, session_factory, Fakes(model=LmModel()))
+    job = await to_the_end(session, session_factory, Fakes(model=lm_fake()))
     assert job.error is None, job.error
     profile = await session.scalar(
         sa.select(HardshipProfile)
@@ -495,12 +442,11 @@ async def test_looking_up_evidence_returns_no_letter_line_when_a_reason_is_sensi
     ctx = ToolContext(
         session=session, case_id=ANGELA, config=config, store=get_rag_store(), dossier=dossier
     )
-    tools = tools_for("lookup_evidence")
 
     assert dossier.refs()
     for ref in sorted(dossier.refs()):
-        done = await execute(tools, ctx, ToolCall("l1", "lookup_evidence", {"ref": ref}))
-        text = " ".join(done.result.content.split())
+        done = await run_tool(ctx, "lookup_evidence", ref=ref)
+        text = " ".join(done.text.split())
         assert not [ln for ln in lines if ln in text], ref
 
 
@@ -512,9 +458,9 @@ async def test_with_agentic_research_off_the_classic_researcher_runs(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import app.agents.case_graph as case_graph
     import app.agents.jobs as jobs
-    import app.agents.lm as lm
+    import app.agents.loss_mitigation.pipeline as pipeline
+    import app.agents.loss_mitigation.run as run
 
     shipped = get_agents_config()
 
@@ -524,15 +470,44 @@ async def test_with_agentic_research_off_the_classic_researcher_runs(
         )
 
     monkeypatch.setattr(jobs, "get_agents_config", classic)
-    monkeypatch.setattr(lm, "get_agents_config", classic)
-    monkeypatch.setattr(case_graph, "get_agents_config", classic)
-    model = LmModel()
+    monkeypatch.setattr(run, "get_agents_config", classic)
+    monkeypatch.setattr(pipeline, "get_agents_config", classic)
+    model = lm_fake()
 
     report, view = await finished(session, session_factory, model)
 
-    assert not model.asked("LmSupervisorDecision")
-    assert not [r for r in model.requests if r.output_model is None]  # no tool turns
-    assert model.asked("GuidelineAnswerResult")
+    assert not model.asked("supervisor")
+    assert not model.asked("guideline_researcher") and not model.asked("regulation_researcher")
+    assert [r for r in model.asked("gateway") if r.output_model == "GuidelineAnswerResult"]
     assert not rows(view, AgentRunName.SUPERVISOR)
     assert list(options_of(report)) == REACHED + NOT_REACHED
     assert report.sections["scenarios"] == []
+
+
+async def test_the_classic_researcher_cites_the_rules_passages_and_regulation_x(
+    session: AsyncSession,
+) -> None:
+    """The fixed questions put to the guideline assistant, on a waterfall run of the rules."""
+    await seed(session, "demo-pass")
+    await seed_hardship_profile(session, ANGELA)
+    await seed_loan_record(session, ANGELA, DATA["loan_record"])
+    run = await run_recommendation_rules(session, ANGELA)
+    config = get_agents_config()
+    classic = config.model_copy(
+        update={"graph": config.graph.model_copy(update={"agentic_lm": False})}
+    )
+    fakes = Fakes(model=lm_fake(drafts=[LM_DRAFT], supervise=False, search=False))
+
+    with fakes.active():
+        report = await run_lm_agents(session, run, config=classic)
+
+    assert report.kind == ReportKind.LM_RECOMMENDATION and report.run_id == run.id
+    refs = [r["passage_id"] for r in report.sections["guideline_references"]]
+    assert any(r.startswith("sample-investor-a-v1.") for r in refs)  # the rules' passages
+    assert any(r.startswith("reg-x-1024-41.") for r in refs)  # the Researcher's
+    assert report.sections["facts_to_check"] == ["The date the application was received"]
+    asked = fakes.model.asked("gateway")
+    assert any(
+        "Case " in r.sent for r in asked
+    )  # the case facts went with the Regulation X questions
+    assert not fakes.model.asked("supervisor")

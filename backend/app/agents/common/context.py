@@ -9,7 +9,6 @@ stored results (Feature Design 6.3: agents read stored results only):
   figures it points at, not the whole dossier.
 * ``render_working_notes`` carries what earlier steps found to later ones as code-rendered lines,
   newest kept, so no model has to remember anything and nothing is invented in between.
-* ``render_tool_results`` shows the final structured call what the tools returned.
 
 Everything that came from a document, a guideline or a tool goes through ``clean_text``, so it is
 one flat line that cannot close the tag it sits in (CLAUDE.md rule 5). The budgets are settings
@@ -18,17 +17,12 @@ one flat line that cannot close the tag it sits in (CLAUDE.md rule 5). The budge
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-from app.agents.dossier import Dossier, Fact
-from app.agents.findings import CodedFinding
+from app.agents.common.dossier import Dossier, Fact
+from app.agents.common.findings import CodedFinding
 from app.llm.tasks import clean_text
-
-if TYPE_CHECKING:
-    from app.agents.tools.base import Executed
 
 CUT = "[cut]"
 
@@ -125,23 +119,3 @@ def render_working_notes(notes: Sequence[Note], limit: int) -> str:
 
 def _earlier(count: int) -> str:
     return f"[{count} earlier notes omitted]"
-
-
-# --- tool results ------------------------------------------------------------------------------
-
-
-def render_tool_results(executed: Sequence[Executed], limit: int) -> str:
-    """What the tools returned, one call per entry, for the final structured call to read."""
-    if not executed:
-        return "(no tool calls)"
-    blocks = []
-    for done in executed:
-        args = ", ".join(f"{k}={json.dumps(v)}" for k, v in done.arguments.items())
-        head = clean_text(f"- {done.call.name}({args})")
-        if done.error is not None:
-            blocks.append(clean_text(f"{head} (failed): {done.error}"))
-            continue
-        body = [clean_text(line) for line in done.result.content.splitlines() if line.strip()]
-        first, rest = (body[0], body[1:]) if body else ("(empty)", [])
-        blocks.append("\n".join([f"{head} -> {first}", *(f"  {line}" for line in rest)]))
-    return fit("\n".join(blocks), limit)

@@ -17,22 +17,30 @@ from typing import Any
 import pytest
 import yaml
 
+from app.agents.common.guardrails import blocked_words
+from app.agents.common.skills import SKILLS_DIR
 from app.agents.config import get_agents_config
-from app.agents.guardrails import blocked_words
-from app.agents.skills import SKILLS_DIR
 
 BACKEND = Path(__file__).resolve().parents[2]
 TEMPLATES = sorted((BACKEND / "config/templates/lm").glob("*.yaml"))
 SKILLS = sorted(SKILLS_DIR.glob("*.md"))
 MODULES = [
-    "agents/case_graph.py",
     "agents/communications.py",
     "agents/jobs.py",
-    "agents/lm.py",
-    "agents/lm_research.py",
-    "agents/tools/claims.py",
+    "agents/loss_mitigation/case.py",
+    "agents/loss_mitigation/checks.py",
+    "agents/loss_mitigation/critic.py",
+    "agents/loss_mitigation/final_wording.py",
+    "agents/loss_mitigation/graph.py",
+    "agents/loss_mitigation/guide_researcher.py",
+    "agents/loss_mitigation/pipeline.py",
+    "agents/loss_mitigation/regulation_researcher.py",
+    "agents/loss_mitigation/run.py",
+    "agents/loss_mitigation/subagent.py",
+    "agents/loss_mitigation/supervisor.py",
+    "agents/loss_mitigation/whatif_analyst.py",
     "agents/tools/lm.py",
-    "agents/tools/what_if_rules.py",
+    "agents/tools/what_if.py",
     "api/routers/compliance_clock.py",
     "api/routers/drafts.py",
     "api/routers/hardship.py",

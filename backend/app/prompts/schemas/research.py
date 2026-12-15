@@ -4,7 +4,8 @@ The Supervisor plans which findings need research and which sub-agent does it. T
 researcher reports what the passages it read say; the what-if analyst describes the scenarios it
 tried. None of them calculates: figures come from the what-if tool, with its working, and every
 passage ID, quotation and figure they write is checked in code afterwards
-(``app.agents.research``). A reference that fails a check is removed and the removal is shown.
+(``app.agents.common.research``). A reference that fails a check is removed and the removal is
+shown.
 """
 
 from __future__ import annotations

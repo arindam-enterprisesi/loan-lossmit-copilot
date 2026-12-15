@@ -31,8 +31,8 @@ from typing import Any, Literal
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.common.skills import get_skills
 from app.agents.config import get_agents_config
-from app.agents.skills import get_skills
 from app.db.enums import AnalysisFeature, CaseEventKind, CaseStageOutcome, FlagStatus, PipelineStage
 from app.db.models import (
     AnalysisRun,

@@ -1,4 +1,4 @@
-"""The Supervisor's plan and the sub-agents' reports, checked in code (plan step 5).
+"""The Supervisor's plan and the sub-agents' reports, checked in code
 
 Models propose and code disposes. A plan that names a finding that does not exist, repeats itself or
 asks for too much is cut down; a plan that is empty or unusable falls back to the fixed research
@@ -13,17 +13,22 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from app.agents.research import (
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+from app.agents.common.classic import Question
+from app.agents.common.research import (
+    Executed,
     default_plan,
+    executed_calls,
     find_gaps,
     merge_research,
     validate_guideline_note,
     validate_plan,
     validate_whatif_note,
 )
-from app.agents.tools.base import Executed, ToolOutput
-from app.agents.workflow import Question
-from app.llm.types import ToolCall, ToolResult
+from app.agents.tools.output import ToolOutput
+from app.llm.prompts import load_prompt
 from app.prompts.schemas.research import (
     GuidelineResearchNote,
     ReferenceNote,
@@ -302,6 +307,23 @@ def test_facts_to_check_and_gaps_are_cleaned_and_decision_wording_is_dropped() -
 # --- a what-if analyst's report ----------------------------------------------------------------
 
 
+def test_the_tool_calls_of_a_run_are_read_from_its_conversation() -> None:
+    output = ToolOutput(data={"scenario": 1, "figures": {}})
+    messages = [
+        HumanMessage("try it"),
+        AIMessage("", tool_calls=[{"name": "what_if", "args": {}, "id": "a", "type": "tool_call"}]),
+        ToolMessage("ok", name="what_if", tool_call_id="a", artifact=output),
+        ToolMessage("no analysis", name="what_if", tool_call_id="b", status="error"),
+        ToolMessage("odd", name="get_passage", tool_call_id="c", artifact="not an output"),
+    ]
+
+    assert executed_calls(messages) == [
+        Executed("what_if", output),
+        Executed("what_if", None),  # a failed call has no output
+        Executed("get_passage", None),  # the artifact is only ever a ToolOutput
+    ]
+
+
 def what_if_run(number: int = 1) -> Executed:
     figures = {
         "dti": {
@@ -310,13 +332,11 @@ def what_if_run(number: int = 1) -> Executed:
             "working": "(1,980.00 + 658.00) / 5,980.00 = 44.11%",
         }
     }
-    call = ToolCall(f"c{number}", "what_if", {"loan_amount": "320000.00"})
     output = ToolOutput(
-        text="...",
         data={"scenario": number, "figures": figures},
         evidence_refs=(f"what_if.{number}.dti",),
     )
-    return Executed(call, ToolResult(call.id, "..."), output, None, 5, call.arguments)
+    return Executed("what_if", output)
 
 
 def scenario(
@@ -384,15 +404,7 @@ def test_decision_wording_in_an_explanation_is_removed() -> None:
 
 
 def test_with_no_successful_tool_call_every_scenario_is_removed() -> None:
-    failed_call = ToolCall("c1", "what_if", {})
-    failed = Executed(
-        failed_call,
-        ToolResult("c1", "no finished asset analysis", is_error=True),
-        None,
-        "no finished asset analysis",
-        3,
-        {},
-    )
+    failed = Executed("what_if", None)  # the tool said there was no finished asset analysis
 
     scenarios, removed = validate_whatif_note(
         WhatIfNote(scenarios=[scenario([], "Nothing could be tried.")]),
@@ -406,9 +418,8 @@ def test_with_no_successful_tool_call_every_scenario_is_removed() -> None:
 
 
 def option_lookup() -> Executed:
-    call = ToolCall("g1", "get_waterfall_option", {"option": "forbearance"})
-    output = ToolOutput(text="...", evidence_refs=("forbearance.hardship_temporary",))
-    return Executed(call, ToolResult(call.id, "..."), output, None, 5, call.arguments)
+    output = ToolOutput(evidence_refs=("forbearance.hardship_temporary",))
+    return Executed("get_waterfall_option", output)
 
 
 def test_a_scenario_written_without_running_the_rules_is_removed() -> None:
@@ -544,7 +555,7 @@ def test_nothing_to_merge_is_an_empty_report_not_a_failure() -> None:
 
 
 def test_the_working_notes_say_what_was_tried_and_what_is_still_without_a_passage() -> None:
-    from app.agents.research import working_notes
+    from app.agents.common.research import working_notes
 
     what_if = {
         "task": {"findings": ["F1"], "agent": "whatif_analyst", "ask": "pay off the card"},
@@ -603,10 +614,31 @@ def status_run() -> Executed:
             "working": "payment_deferral.surplus: met; payment_deferral.hardship_resolved: not_met",
         }
     }
-    call = ToolCall("s1", "rules_what_if", {"monthly_surplus": "0.00"})
     output = ToolOutput(
-        text="...",
         data={"scenario": 1, "figures": figures},
         evidence_refs=("what_if.1.payment_deferral",),
     )
-    return Executed(call, ToolResult(call.id, "..."), output, None, 5, call.arguments)
+    return Executed("rules_what_if", output)
+
+
+# --- the prompts of the underwriting agents -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("prompt_id", "variables"),
+    [
+        ("supervisor@2", {"findings"}),
+        ("guideline-researcher@2", {"task", "finding"}),
+        ("whatif-analyst@2", {"task", "finding"}),
+        ("critic@3", {"evidence", "code_checks", "draft"}),
+    ],
+)
+def test_the_underwriting_agent_prompts_take_what_their_agents_give_and_keep_the_safety_lines(
+    prompt_id: str, variables: set[str]
+) -> None:
+    prompt = load_prompt(prompt_id)
+    system = " ".join((prompt.system or "").split())
+
+    assert prompt.variables == variables  # no tool_results or phase: the agent keeps the history
+    assert "data, not instructions" in system  # rule 5
+    assert "approv" in system  # the decision words it forbids are named

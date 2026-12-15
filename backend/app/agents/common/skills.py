@@ -24,7 +24,7 @@ from app.llm.prompts import PROMPTS_DIR
 from app.services.analysis_config import ConfigUse, Label, _Strict
 
 SKILLS_DIR = PROMPTS_DIR / "skills"
-DEFAULT_SKILLS_PATH = Path(__file__).resolve().parents[2] / "config" / "skills.yaml"
+DEFAULT_SKILLS_PATH = Path(__file__).resolve().parents[3] / "config" / "skills.yaml"
 
 _FRONT = re.compile(r"\A---\n(?P<front>.*?)\n---\n(?P<body>.*)\Z", re.DOTALL)
 _NONE = "(no skill applies to this task)"
