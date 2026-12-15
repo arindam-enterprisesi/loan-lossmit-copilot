@@ -247,3 +247,32 @@ async def test_the_four_way_report_shows_what_each_step_changes() -> None:
     )
     assert totals["graph_only"]["override_missed"] <= totals["baseline"]["override_missed"]
     assert report["variants"]["graph_only"]["sets"]["linked"]["all_expected_found"] == "2/2"
+
+
+# ---------- the multi-hop demo question ----------
+
+MULTI_HOP = "How does Freddie Mac treat a borrower who defaults on a repayment plan?"
+CHAIN = [
+    "fhlmc-svc.9203.2.b.failed",  # 1 hop from the plan requirements the words find
+    "fhlmc-svc.9203.2.b.failed-payment-deferral",  # 2 hops
+    "fhlmc-svc.9203.2.b.failed-flex-modification",  # 3 hops
+]
+
+
+def shipped(**changes: object) -> RagStore:
+    """The store with the settings in rag.yaml (meaning search off, so no network is needed)."""
+    config = get_rag_config().model_copy(update={"retrieval": "lexical", **changes})
+    return build_store(config=config)
+
+
+async def test_the_shipped_settings_follow_a_failed_repayment_plan_to_its_next_steps() -> None:
+    found = await shipped().retrieve(MULTI_HOP, "guidelines")
+    assert set(CHAIN) <= set(ids(found))
+    # None of the chain is found by the words of the question: it all comes through links.
+    assert not set(CHAIN) & {h.passage.id for h in found.hits if h.found_by != ("graph",)}
+
+
+async def test_one_hop_stops_at_the_failed_plan_and_never_reaches_the_flex_modification() -> None:
+    found = await shipped(max_hops=1, expand_limit=3).retrieve(MULTI_HOP, "guidelines")
+    assert CHAIN[0] in ids(found)
+    assert not set(CHAIN[1:]) & set(ids(found))

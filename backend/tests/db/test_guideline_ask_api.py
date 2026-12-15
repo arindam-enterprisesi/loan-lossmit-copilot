@@ -109,6 +109,38 @@ async def test_no_supporting_passage_calls_no_model(
     assert model.requests == []
 
 
+async def test_a_borrower_name_in_the_question_does_not_hide_the_passages(
+    client: httpx.AsyncClient, model: FakeAdapter
+) -> None:
+    model.responses.append(
+        answer_body(
+            {
+                "text": "Overtime may be used with a history of receipt.",
+                "citations": [1],
+                "quote": None,
+            }
+        )
+    )
+    typed = "How is overtime income evaluated for Angela Whitefield?"  # the case says Whitfield
+    response = await client.post(
+        "/api/v1/guidelines/ask",
+        json={"question": typed, "source_set": "all", "case_id": str(ANGELA)},
+        headers=auth_headers(Role.LOSS_MITIGATION),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "answered"
+    # The name was left out of the search only: the model still gets the question as typed.
+    assert typed in model.requests[0].messages[0].content
+
+    # Without the case attached the name is just two words no guide uses, as before.
+    plain = await client.post(
+        "/api/v1/guidelines/ask",
+        json={"question": typed, "source_set": "all"},
+        headers=auth_headers(Role.LOSS_MITIGATION),
+    )
+    assert plain.json()["status"] == "no_support"
+
+
 async def test_case_aware_question_sends_the_case_facts(
     client: httpx.AsyncClient, model: FakeAdapter
 ) -> None:
@@ -133,7 +165,9 @@ async def test_case_aware_question_sends_the_case_facts(
     )
     assert response.status_code == 200, response.text
     answer = response.json()
-    assert answer["citations"][0]["passage_id"] == "reg-x-1024-41.b"
+    # Both passages are about an application that lacks information: (b) the receipt and review,
+    # (c)(2)(iv) when an application counts as facially complete.
+    assert answer["citations"][0]["passage_id"] in {"reg-x-1024-41.b", "reg-x-1024-41.c.2.iv"}
     assert answer["notice"] == "Not legal advice; confirm with your compliance team."
     assert answer["facts_to_check"] == ["The date the application was received"]
     assert "<case_facts>\n- Case " in model.requests[0].messages[0].content
@@ -210,6 +244,9 @@ async def test_the_audit_record_says_how_each_passage_was_found(
         "reason": None,
         "model": "fake:fake-embed",
         "settings_version": store.config.version,
+        # Set when the alias and graph steps run; the tests leave them off (tests/conftest.py).
+        "concepts": [],
+        "links": None,
     }
     for passage in event.after["retrieved"]:
         assert {"passage_id", "found_by", "score", "similarity", "fused"} <= set(passage)

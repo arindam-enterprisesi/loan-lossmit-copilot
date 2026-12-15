@@ -20,7 +20,14 @@ from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.dossier import Dossier
 from app.agents.findings import CodedFinding, render_findings
 from app.agents.graph import AgentContext, AgenticSetup, GraphState, ProgressFn, run_graph
-from app.agents.pl_case import PlCase, build_case, build_dossier, build_findings, policy_store
+from app.agents.pl_case import (
+    PlCase,
+    build_case,
+    build_dossier,
+    build_findings,
+    policy_store,
+    prepare_policy_store,
+)
 from app.agents.research import (
     GUIDELINE,
     WHATIF,
@@ -188,6 +195,8 @@ async def run_pl_underwriting(
         borrower = ", ".join(case.borrower_names or []) or case.title
         dossier = build_dossier(case_id, case.case_ref, borrower, assessment)
         agent_case = build_case(dossier, findings, assessment.facts.inputs)
+        if gateway is None:  # a test's scripted gateway has no embeddings model
+            await prepare_policy_store()
 
         async def finalize(state: GraphState) -> uuid.UUID:
             draft = state["draft"]

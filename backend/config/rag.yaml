@@ -1,6 +1,6 @@
 # Guideline assistant settings (Feature Design 5.3 and 5.5). Read by app/rag/config.py.
 # Every setting carries a label and a source (CLAUDE.md rule 4). Bump `version` when a value changes.
-version: "2026-12-10.1"
+version: "2026-12-11.1"
 label: illustrative
 source: >-
   Feature Design 5.3 and 5.5, illustrative settings chosen for the demo; the search-by-meaning
@@ -65,10 +65,16 @@ alias_expand: true
 # and the passages of a matched concept), from the same files, held in memory or read from Neo4j.
 graph_expand: true
 # At most this many linked passages are added beyond top_k. A linked passage is only added if it is in the
-# question's source set, and never when search found nothing.
-expand_limit: 3
-# How far to follow links from a hit. 1 is a hit's direct neighbours.
-max_hops: 1
+# question's source set, and never when search found nothing. Closer links come first (see max_hops), so
+# a long chain needs room: the demo chain below adds six.
+expand_limit: 6
+# How far to follow links from a hit. 1 is a hit's direct neighbours, 2 their neighbours, 3 one step more.
+# Set to 3 on 2026-12-11 for the multi-hop demo: "How does Freddie Mac treat a borrower who defaults on a
+# repayment plan?" finds the generic repayment plan passages by words; failed plan (1 hop) -> payment
+# deferral solicitation (2) -> Flex Modification solicitation (3) are reached only through links.
+# Illustrative and untuned: each extra hop can bring in less related passages and makes answers longer
+# (the allowed range is 1 to 3). Put it back to 1 and 3 if answers on other questions get noisy.
+max_hops: 3
 # Longest wait for Neo4j before the same links are read from memory.
 graph_query_timeout_seconds: "2"
 

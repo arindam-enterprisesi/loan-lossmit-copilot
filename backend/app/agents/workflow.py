@@ -35,7 +35,7 @@ from app.db.models import AnalysisRun
 from app.llm.gateway import Gateway, get_gateway
 from app.llm.tasks import clean_text
 from app.prompts.schemas.reports import CriticVerdict
-from app.rag.answer import ask
+from app.rag.answer import PROMPT_ID, ask
 from app.rag.store import RagStore, get_rag_store
 from app.services.report_writer import record_agent_run
 
@@ -160,7 +160,7 @@ async def research(
         "facts_to_check": facts_to_check,
         "searches": [{"key": q.key, **(answer.search or {})} for q, answer in results],
     }
-    return output, {**model, "prompt_id": "answer@2"}
+    return output, {**model, "prompt_id": PROMPT_ID}
 
 
 def render_guidance(research_output: dict[str, Any] | None) -> str:

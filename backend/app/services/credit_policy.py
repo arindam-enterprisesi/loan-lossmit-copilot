@@ -207,6 +207,14 @@ def _shown_value(p: Parameter) -> str:
     return f"{value} {p.unit}"
 
 
+def parameter_meaning(p: Parameter) -> str | None:
+    """What a confirmed value means, as a sentence ("An applicant must be at least 18 years old.").
+    None when the value is not set or no sentence is written for it."""
+    shown = _shown_value(p)
+    meaning = MEANINGS.get(p.key) if shown != "not set" else None
+    return meaning.format(v=shown) if meaning else None
+
+
 def library(on: date) -> dict[str, dict[str, Any]]:
     """The whole personal loan policy by ID: each value in force or still to come, then the
     v0.9 quotes. It is small enough to be read in full, so nothing has to be searched for."""

@@ -8,7 +8,7 @@ import pytest
 
 from app.llm.gateway import Gateway
 from app.llm.types import AdapterResponse
-from app.rag.answer import ask
+from app.rag.answer import ask, search_text, without_decision_asks, without_names
 from app.rag.sources import SourceError, load_all, parse_source
 from app.rag.store import build_store
 from tests.llm.fakes import FakeAdapter, fake_config
@@ -183,6 +183,132 @@ async def test_failing_sentences_are_removed_and_counted() -> None:
         "decision wording",
     ]
     assert len(answer.sentences) == 1 and answer.status == "answered"
+
+
+def test_without_names_removes_name_words_and_near_misses_only() -> None:
+    names = ["Angela Whitfield", "Mo"]
+    assert (
+        without_names("Is Angela Whitefield eligible for a repayment plan?", names)
+        == "Is eligible for a repayment plan?"
+    )
+    assert without_names("What does the guide say about overtime?", names) == (
+        "What does the guide say about overtime?"
+    )  # nothing like a name: unchanged
+    assert without_names("How is overtime income evaluated?", []) == (
+        "How is overtime income evaluated?"
+    )
+    assert "whitfield" not in without_names("Whitfield's file", ["Whitfield"]).lower()
+
+
+async def test_case_names_are_left_out_of_the_search_but_not_out_of_the_prompt() -> None:
+    typed = "How is overtime income evaluated for Zorblat Quenby?"
+    hidden, _ = await run(typed, {"status": "answered", "sentences": [], "comparison": None})
+    assert hidden.status == "no_support"  # two words no guide uses hide every passage
+
+    answer, adapter = await run(
+        typed,
+        {
+            "status": "answered",
+            "sentences": [s("Overtime may be used with a history of receipt.", 1)],
+            "comparison": None,
+            "facts_to_check": [],
+        },
+        case_names=["Zorblat Quenby"],
+    )
+    assert answer.status == "answered"
+    assert typed in adapter.requests[0].messages[0].content
+
+
+def test_decision_asking_words_are_left_out_of_the_search() -> None:
+    assert without_decision_asks("Is the borrower eligible for a repayment plan?") == (
+        "Is the borrower for a repayment plan?"
+    )
+    assert without_decision_asks("Who qualifies? Eligibility rules for forbearance") == (
+        "Who ? rules for forbearance"
+    )
+    # A real Regulation X term is kept, and so is a question with none of these words.
+    assert without_decision_asks("What is a qualified written request?") == (
+        "What is a qualified written request?"
+    )
+    assert search_text(
+        "is angela whitefield eligible for repayment plan?", ["Angela Whitfield"]
+    ) == ("is for repayment plan?")
+
+
+async def test_asking_who_is_eligible_still_finds_the_repayment_plan_passages() -> None:
+    typed = "is angela whitefield eligible for repayment plan?"
+    answer, adapter = await run(
+        typed,
+        {
+            "status": "answered",
+            "sentences": [
+                s("A servicer considers a repayment plan when the hardship has passed.", 1)
+            ],
+            "comparison": None,
+            "facts_to_check": [],
+        },
+        case_names=["Angela Whitfield"],
+    )
+    assert answer.status == "answered"
+    assert any(
+        "repayment-plan" in r["passage_id"]
+        or "9203.2" in r["passage_id"]
+        or "D2-3.2-02" in r["passage_id"]
+        for r in answer.retrieved
+    )
+    assert typed in adapter.requests[0].messages[0].content  # the model gets it as typed
+
+
+async def test_the_prompt_answers_a_question_about_a_borrower_instead_of_refusing_it() -> None:
+    """answer@3: "is X eligible" gets what the passages require plus facts to check, no verdict."""
+    _, adapter = await run(
+        "is the borrower eligible for a repayment plan?",
+        {"status": "no_support", "sentences": [], "comparison": None, "facts_to_check": []},
+        case_facts=["Case LM-0001 (loss_mitigation)"],
+    )
+    system = adapter.requests[0].system or ""
+    assert "whether a borrower or a case meets a condition" in system
+    assert "you do not refuse it either" in system
+    assert "Never state or suggest that a borrower meets or fails a requirement" in system
+    assert "Never use the words approve, deny, offer, eligible or qualifies" in system
+
+
+async def test_a_quotation_that_is_too_long_is_dropped_and_the_sentence_stays() -> None:
+    limit = STORE.config.max_quote_chars
+    passage = STORE.search(OVERTIME)[0].passage.text
+    assert len(passage) > limit + 5  # a passage long enough to quote too much of
+    answer, _ = await run(
+        OVERTIME,
+        {
+            "status": "answered",
+            "sentences": [
+                s("Overtime may be used with a history of receipt.", 1, quote=passage[: limit + 5]),
+            ],
+            "comparison": None,
+            "facts_to_check": [],
+        },
+    )
+    assert answer.status == "answered" and answer.removed_sentences == 0
+    assert [x["text"] for x in answer.sentences] == [
+        "Overtime may be used with a history of receipt."
+    ]
+    assert "quote" not in answer.sentences[0]
+
+
+async def test_a_too_long_quotation_does_not_excuse_a_figure_that_is_not_in_the_passage() -> None:
+    limit = STORE.config.max_quote_chars
+    passage = STORE.search(OVERTIME)[0].passage.text
+    answer, _ = await run(
+        OVERTIME,
+        {
+            "status": "answered",
+            "sentences": [s("Overtime needs 36 months of history.", 1, quote=passage[: limit + 5])],
+            "comparison": None,
+            "facts_to_check": [],
+        },
+    )
+    assert answer.status == "no_support"
+    assert [r["reason"] for r in answer.removed] == ["a figure is not in the cited passages: 36"]
 
 
 # Regulation X (b) is the first hit: its five-day acknowledgement is the figure these tests cite.

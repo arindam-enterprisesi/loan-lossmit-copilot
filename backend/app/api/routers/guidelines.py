@@ -145,12 +145,14 @@ async def ask_guideline(body: AskIn, user: User, session: Session) -> GuidelineA
     """A cited answer from the loaded sources, or "no supporting passage found"."""
     from app.llm.gateway import GatewayError
     from app.rag.answer import ask
-    from app.rag.case_facts import CaseNotVisibleError, facts_for_case
+    from app.rag.case_facts import CaseNotVisibleError, facts_for_case, names_for_case
 
     facts: list[str] = []
+    names: list[str] = []
     if body.case_id is not None:
         try:
             facts = await facts_for_case(session, user.role, body.case_id)
+            names = await names_for_case(session, user.role, body.case_id)
         except CaseNotVisibleError:
             raise case_not_found() from None
     try:
@@ -159,6 +161,7 @@ async def ask_guideline(body: AskIn, user: User, session: Session) -> GuidelineA
             body.source_set,
             case_id=str(body.case_id) if body.case_id else None,
             case_facts=facts,
+            case_names=names,
         )
     except GatewayError:
         raise ApiError(

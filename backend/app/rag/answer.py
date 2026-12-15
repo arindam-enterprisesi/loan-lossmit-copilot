@@ -1,4 +1,4 @@
-"""The cited answer (Feature Design 5.4 steps 4 to 8): retrieve, call answer@2, check in code.
+"""The cited answer (Feature Design 5.4 steps 4 to 8): retrieve, call answer@3, check in code.
 
     answer = await ask("How is overtime income evaluated?", "all")
 
@@ -18,6 +18,7 @@ sentence is removed, the answer becomes "no supporting passage found".
 
 from __future__ import annotations
 
+import difflib
 import re
 import uuid
 from collections.abc import Iterable, Sequence
@@ -34,7 +35,49 @@ from app.rag.store import Hit, RagStore, get_rag_store
 
 NO_SUPPORT = "no supporting passage found"
 TASK = "guideline_answer"
-PROMPT_ID = "answer@2"
+PROMPT_ID = "answer@3"
+
+_WORD = re.compile(r"[A-Za-z][A-Za-z'\u2019-]*")
+_NAME_MATCH = 0.85  # how alike a word and a name word must be (a typo such as "whitefield")
+
+
+# Words that ask the system to decide. No guide answers them and the system never states one
+# (rule 3), so they cannot help search: in a question they only pull in passages that happen to use
+# the word. "qualified" is not here: "qualified written request" is a Regulation X term.
+_DECISION_ASKS = re.compile(r"\b(?:eligib(?:le|ility)|qualif(?:y|ies|ying))\b", re.IGNORECASE)
+
+
+def without_decision_asks(question: str) -> str:
+    """``question`` for searching, without "eligible", "qualify" and their forms."""
+    return re.sub(r"\s+", " ", _DECISION_ASKS.sub("", question)).strip()
+
+
+def search_text(question: str, names: Iterable[str] = ()) -> str:
+    """What is searched for: the question without borrower names and decision-asking words.
+
+    The model still gets the question as typed."""
+    return without_decision_asks(without_names(question, names))
+
+
+def without_names(question: str, names: Iterable[str]) -> str:
+    """``question`` for searching, without the words of the attached case's borrower names.
+
+    A name is in no guide, and search counts a word that no source uses against every passage, so a
+    borrower's name in the question would hide every passage. A word is taken out when it is a name
+    word or nearly one ("whitefield" for "Whitfield"). The model still gets the question as typed.
+    """
+    wanted = {n.lower() for name in names for n in _WORD.findall(name) if len(n) >= 3}
+    if not wanted:
+        return question
+
+    def is_name(word: str) -> bool:
+        w = word.lower()
+        return len(w) >= 3 and any(
+            w == n or difflib.SequenceMatcher(None, w, n).ratio() >= _NAME_MATCH for n in wanted
+        )
+
+    kept = _WORD.sub(lambda m: "" if is_name(m.group()) else m.group(), question)
+    return re.sub(r"\s+", " ", kept).strip()
 
 
 @dataclass
@@ -139,11 +182,12 @@ def _check_sentence(
     if any(m < 1 or m > len(hits) for m in markers):
         return [], "cites a passage that was not retrieved"
     cited = [hits[m - 1].passage for m in markers]
+    # A quotation longer than the limit is dropped and the sentence is kept: the sentence still has
+    # its citation and its figures are still checked, and the quotation is not shown. A quotation
+    # that is not in the cited passage still removes the sentence.
     if sentence.quote is not None and sentence.quote.strip():
-        quote = normalise(sentence.quote)
-        if len(sentence.quote) > max_quote_chars:
-            return [], "quotation too long"
-        if not any(quote in normalise(p.text) for p in cited):
+        too_long = len(sentence.quote) > max_quote_chars
+        if not too_long and not any(normalise(sentence.quote) in normalise(p.text) for p in cited):
             return [], "quotation is not in the cited passage"
     figures = _without_regulation_names(sentence.text, [hits[m - 1].source.title for m in markers])
     unverified = check_figures(figures, numbers_in(*(f"{p.section} {p.text}" for p in cited)))
@@ -160,13 +204,15 @@ async def ask(
     *,
     case_id: str | None = None,
     case_facts: Sequence[str] = (),
+    case_names: Sequence[str] = (),
     store: RagStore | None = None,
     gateway: Gateway | None = None,
     provider: str | None = None,
 ) -> CheckedAnswer:
     store = store or get_rag_store()
     cfg = store.config
-    retrieval = await store.retrieve(question, source_set)
+    # Borrower names and decision-asking words are left out of the search only, never the prompt.
+    retrieval = await store.retrieve(search_text(question, case_names), source_set)
     hits = retrieval.hits
     answer = CheckedAnswer(
         id=str(uuid.uuid4()),

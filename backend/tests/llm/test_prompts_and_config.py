@@ -95,3 +95,35 @@ def test_the_loss_mitigation_prompts_load_with_their_variables(
     assert prompt.variables == variables
     if "skills" in variables:
         assert "{{skills}}" in (prompt.system or "")
+
+
+def test_the_personal_loan_critic_accepts_the_conditions_the_writer_is_told_to_write() -> None:
+    """The Writer words a condition about the officer's own checks "Record the ... check". The
+    Critic once flagged exactly those (pl-critic@2), and the redraft dropped them."""
+    writer = " ".join((load_prompt("pl-writer@1").system or "").split())
+    critic = " ".join((load_prompt("pl-critic@3").system or "").split())
+    assert 'written "Record the ... check"' in writer
+    assert 'A condition worded "Record the ... check" is addressed to the officer' in critic
+    assert "never flag it" in critic
+
+
+def test_the_personal_loan_agents_are_told_about_the_barbados_summaries() -> None:
+    """The Supervisor sends an unrecorded check to the researcher once, and the researcher says a
+    Barbados passage is a summary of an outside rule (pl-supervisor@1 skipped these checks)."""
+    supervisor = " ".join((load_prompt("pl-supervisor@2").system or "").split())
+    researcher = " ".join((load_prompt("pl-researcher@2").system or "").split())
+    assert "summaries of Barbados rules" in supervisor
+    assert "ask the guideline_researcher once for the Barbados rule behind it" in supervisor
+    assert "needs no research" not in supervisor
+    assert "It is a short paraphrase for the demo, not the rule itself" in researcher
+    assert "are the lender's own and are not summaries of outside rules" in researcher
+    assert "read from a Bill" in researcher
+    for name in ("pl-supervisor@2", "pl-researcher@2"):
+        assert "approve" in (load_prompt(name).system or "")  # the words it forbids are named
+
+
+def test_the_personal_loan_researcher_is_told_a_long_quotation_loses_the_citation() -> None:
+    """Long quotations from the Barbados summaries made the whole citation be dropped."""
+    researcher = " ".join((load_prompt("pl-researcher@2").system or "").split())
+    assert "never a whole sentence" in researcher
+    assert "When unsure, use null" in researcher

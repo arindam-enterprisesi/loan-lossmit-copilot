@@ -3,17 +3,20 @@
 * the dossier: the figures with their working, the rule results, declared against documented and
   the checks a person recorded (the agents never open a borrower's document);
 * the findings: every rule not within policy, every difference and every check still to record;
-* the policy library: the v0.9 lines, the Barbados addendum and the rate sheet, in a store of its
-  own so none of it turns up in a mortgage search;
+* the policy library: the v0.9 lines, the Barbados addendum and the rate sheet, plus short
+  summaries of the Barbados rules behind them (``config/credit_policy/barbados``), in a store of
+  its own so none of it turns up in a mortgage search;
 * the what-if tool: the same calculator and policy checks as the file, run on other loan terms.
 """
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -24,15 +27,26 @@ from app.agents.tools.base import Tool, ToolContext, ToolError, ToolOutput
 from app.db.enums import ReviewPriority
 from app.llm.checks import numbers_in
 from app.llm.tasks import clean_text
-from app.rag.config import get_rag_config
-from app.rag.sources import Passage, Source
+from app.rag import meaning
+from app.rag.config import personal_loan_rag_config
+from app.rag.meaning import EmbeddingGateway, MeaningIndex
+from app.rag.sources import Passage, Source, SourceError, parse_source, resolve_links
 from app.rag.store import RagStore
-from app.services.credit_policy import PolicyPack, get_pack, load_clauses, parameter_line
+from app.rag.vectors import MemoryVectorRepository, VectorRepository
+from app.services.credit_policy import (
+    DEFAULT_PACK_DIR,
+    PolicyPack,
+    get_pack,
+    load_clauses,
+    parameter_line,
+    parameter_meaning,
+)
 from app.services.personal_loan import WITHIN, Figure, Inputs, evaluate, money
 from app.services.pl_memo import PRIORITY, STATUS_WORDS
 from app.services.pl_underwriting import Assessment
 from app.services.report_writer import FindingDraft
 
+log = logging.getLogger(__name__)
 _ORDER = {ReviewPriority.SIGNIFICANT: 0, ReviewPriority.ATTENTION: 1, ReviewPriority.INFORMATION: 2}
 WHAT_IF_FIGURES = (
     "annual_rate",
@@ -43,6 +57,7 @@ WHAT_IF_FIGURES = (
     "unsecured_exposure",
     "debt_payments_counted",
 )
+BARBADOS_DIR = DEFAULT_PACK_DIR / "barbados"
 CHECK_NAMES = {
     "employer": "employer",
     "sanctions_aml": "sanctions and AML",
@@ -158,6 +173,43 @@ def build_findings(assessment: Assessment) -> list[CodedFinding]:
     return [CodedFinding(f"F{n}", code, draft, code) for n, (_, code, draft) in enumerate(items, 1)]
 
 
+# --- research for the checks a person has not recorded -----------------------------------------
+
+_CHECK_TOPICS = {
+    "check.employer": "employer verification",
+    "check.sanctions_aml": (
+        "sanctions and AML checks (customer due diligence, politically exposed persons and "
+        "record keeping)"
+    ),
+    "check.existing_exposure": "existing exposure",
+}
+
+
+def with_checks_task(
+    tasks: list[dict[str, Any]], findings: list[CodedFinding]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Make sure every check not recorded yet has a policy lookup in round 1.
+
+    The Supervisor is asked to cover them, but it has a few tasks to spend and sometimes splits or
+    skips them. Code adds one lookup, beyond the usual limit, for the unrecorded checks no policy
+    task covers, so the memo can cite the rule behind each check. Returns the tasks and the IDs of
+    the findings the added task covers (empty when nothing was needed)."""
+    covered = {f for t in tasks if t["agent"] == "guideline_researcher" for f in t["findings"]}
+    missing = [f for f in findings if f.code.startswith("check.") and f.id not in covered]
+    if not missing:
+        return tasks, []
+    topics = [
+        _CHECK_TOPICS.get(f.code, f.code.removeprefix("check.").replace("_", " ")) for f in missing
+    ]
+    ask = (
+        "What do the Barbados guidelines and the credit policy require for "
+        + ", ".join(topics)
+        + "?"
+    )
+    task = {"findings": [f.id for f in missing], "agent": "guideline_researcher", "ask": ask}
+    return [*tasks, task], [f.id for f in missing]
+
+
 # --- the policy library ------------------------------------------------------------------------
 
 
@@ -176,6 +228,13 @@ def _source(source_id: str, title: str) -> Source:
 
 def _passage(source_id: str, section: str, heading: str, text: str) -> Passage:
     return Passage(f"{source_id}.{section}", source_id, section, heading, text)
+
+
+def _described(p: Any) -> str:
+    """A value with what it means in words, so a question worded differently still finds it."""
+    line = parameter_line(p)
+    meaning = parameter_meaning(p)
+    return f"{meaning} ({line})" if meaning else line
 
 
 @lru_cache
@@ -197,19 +256,62 @@ def policy_store() -> RagStore:
         )
         for clause in load_clauses().clauses
     ]
-    addendum: dict[str, list[str]] = {}
+    addendum: dict[str, list[Any]] = {}
     rates: list[str] = []
     for p in get_pack().parameters:
         if p.id.startswith("BB-"):
-            addendum.setdefault("-".join(p.id.split("-")[:2]), []).append(parameter_line(p))
+            addendum.setdefault("-".join(p.id.split("-")[:2]), []).append(p)
         elif p.id.startswith("RS-"):
-            rates.append(parameter_line(p))
+            rates.append(_described(p))
     passages += [
-        _passage("bb-addendum", ref, lines[0].split(":")[0], "; ".join(lines))
-        for ref, lines in addendum.items()
+        _passage(
+            "bb-addendum",
+            ref,
+            found[0].key.replace("_", " "),
+            "; ".join(_described(p) for p in found),
+        )
+        for ref, found in addendum.items()
     ]
     passages.append(_passage("bb-rates", "rate-sheet", "Interest rates", "; ".join(rates)))
-    return RagStore(sources, {p.id: p for p in passages}, get_rag_config())
+    by_id = {p.id: p for p in passages}
+    for source, found in barbados_sources():
+        if source.id in sources:
+            raise SourceError(f"barbados source id {source.id!r} is already in the policy library")
+        sources[source.id] = source
+        by_id.update({p.id: p for p in found})
+    return RagStore(sources, resolve_links(by_id), personal_loan_rag_config())
+
+
+async def prepare_policy_store(
+    gateway: EmbeddingGateway | None = None, repository: VectorRepository | None = None
+) -> str:
+    """Switch on search by meaning for the policy library, held in this process.
+
+    The vectors live in memory (``MemoryVectorRepository``), never in ``rag_chunks``, so none of
+    this library reaches the mortgage search. Returns the state ("ready", "failed", ...) or
+    "disabled" when ``rag.yaml`` says keyword search. Never raises: a failure leaves the keyword
+    search, and the search record says why."""
+    store = policy_store()
+    if store.config.retrieval != "hybrid":
+        return "disabled"
+    index = store.meaning
+    if isinstance(index, MeaningIndex) and index.state == "ready":
+        return "ready"
+    try:
+        return await meaning.prepare(store, gateway, repository or MemoryVectorRepository())
+    except Exception as exc:  # no embeddings section, no credentials: keywords will do
+        log.warning("policy library: search by meaning not prepared: %s", type(exc).__name__)
+        return "failed"
+
+
+def barbados_sources(directory: Path = BARBADOS_DIR) -> list[tuple[Source, list[Passage]]]:
+    """The Barbados regulatory summaries beside the credit policy pack.
+
+    They sit in their own folder, not in ``data/sources``, so a mortgage or loss mitigation search
+    never reads them. Each is a short paraphrase labelled illustrative (see its notice).
+    """
+    files = sorted(directory.glob("*.md")) if directory.is_dir() else []
+    return [parse_source(f.read_text(encoding="utf-8"), name=f.name) for f in files]
 
 
 # --- the what-if tool --------------------------------------------------------------------------
