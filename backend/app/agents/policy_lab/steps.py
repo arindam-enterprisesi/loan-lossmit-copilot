@@ -115,10 +115,11 @@ def candidate_text(candidate: dict[str, Any], today: dict[str, Any]) -> str:
     if broken:
         parts.append(f"guards not passed: {', '.join(broken)}")
     if later:
+        # The later period's rates arrive already printed (engine.period_view).
         parts.append(
             f"passes every guard on the later period: {'yes' if later['passes'] else 'no'}"
-            f", with {shown(later['within_rate'], 'ratio')} within limits and an estimated bad "
-            f"rate of {shown(later['estimated_bad_rate'], 'ratio')}"
+            f", with {later['within_rate']} within limits and an estimated bad "
+            f"rate of {later['estimated_bad_rate']}"
         )
     if candidate["not_accepted_before"]:
         parts.append("a reviewer did not accept these values before")
