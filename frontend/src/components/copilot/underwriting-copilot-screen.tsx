@@ -5,7 +5,7 @@ import { loadCases } from "@/lib/server-api";
 import { UnderwritingCopilotWorkspace } from "./underwriting-copilot-workspace";
 import { NoCases } from "@/components/shared/no-cases";
 
-/** Server shell for the "Underwriting copilot" menu item. Only the Loan Processing pillar has it. */
+/** Server shell for the "Underwriting agent" menu item. Only the Loan Processing pillar has it. */
 export async function UnderwritingCopilotScreen({ params }: { params: Promise<{ pillar: string }> }) {
   const { pillar: pillarSlug } = await params;
   const pillar = pillarFromSlug(pillarSlug);

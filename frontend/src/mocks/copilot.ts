@@ -1,4 +1,4 @@
-// Stand-in for the backend's two agent features while NEXT_PUBLIC_USE_MOCKS=true: the Underwriting copilot
+// Stand-in for the backend's two agent features while NEXT_PUBLIC_USE_MOCKS=true: the Underwriting agent
 // (Daniel Reyes, Feature Design 6) and the Loss Mitigation recommendation (Angela Whitfield, Feature
 // Design 8). It does what the backend does, and the screens never do: runs the three agents one after the
 // other, applies the sample investor's rules to the case and works out the lender's comparison in whole

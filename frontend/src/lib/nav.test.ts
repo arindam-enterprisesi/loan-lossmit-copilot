@@ -36,7 +36,7 @@ describe("nav config", () => {
   it("follows the PRD menus for each pillar", () => {
     const labels = (p: Pillar) => PILLARS[p].nav.map((n) => n.label);
     expect(labels("underwriting")).toContain("Income analysis");
-    expect(labels("underwriting")).toContain("Underwriting copilot");
+    expect(labels("underwriting")).toContain("Underwriting agent");
     expect(labels("loss_mitigation")).toContain("Hardship and budget");
     expect(labels("loss_mitigation")).toContain("Recommendation");
     expect(labels("loss_mitigation")).toContain("Pipeline");
@@ -44,6 +44,31 @@ describe("nav config", () => {
     // screens that belong to the other pillar must not leak across
     expect(labels("underwriting")).not.toContain("Recommendation");
     expect(labels("loss_mitigation")).not.toContain("Income analysis");
+  });
+
+  it("keeps the Loan Processing menu to its working screens", () => {
+    expect(PILLARS.underwriting.nav.map((n) => n.label)).toEqual([
+      "Dashboard",
+      "Cases",
+      "Document intelligence",
+      "Income analysis",
+      "Assets and liabilities",
+      "Guideline assistant",
+      "Underwriting agent",
+    ]);
+  });
+
+  it("keeps the Loss Mitigation menu to its working screens", () => {
+    expect(PILLARS.loss_mitigation.nav.map((n) => n.label)).toEqual([
+      "Dashboard",
+      "Cases",
+      "Pipeline",
+      "Document intake",
+      "Hardship and budget",
+      "Guideline assistant",
+      "Recommendation",
+      "Communications",
+    ]);
   });
 
   it("finds items by slug within their own pillar only", () => {

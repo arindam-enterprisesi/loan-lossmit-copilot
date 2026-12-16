@@ -543,7 +543,7 @@ export async function sendGuidelineFeedback(answerId: string, rating: FeedbackRa
   await request<unknown>(`/guidelines/answers/${encodeURIComponent(answerId)}/feedback`, { method: "POST", body: JSON.stringify(body) });
 }
 
-// ---- Underwriting copilot and Loss Mitigation recommendation (Feature Design 6 and 8) ---------------------
+// ---- Underwriting agent and Loss Mitigation recommendation (Feature Design 6 and 8) ---------------------
 //
 // On `main` (backend/app/api/routers/underwriting.py and lm_recommendation.py), not yet in the contract:
 // reading the latest, deciding or adding a condition, overriding a waterfall condition, and signing off.
@@ -573,7 +573,7 @@ export async function runUnderwritingReport(caseId: string): Promise<string | nu
   try {
     return jobIdOf(await request<unknown>(`/cases/${caseId}/underwriting-report`, { method: "POST" }));
   } catch (e) {
-    return agentsNotReady(e, "Starting the underwriting copilot");
+    return agentsNotReady(e, "Starting the underwriting agent");
   }
 }
 

@@ -23,6 +23,12 @@ describe("AppSidebar with the demo data (nobody signed in)", () => {
     render(<AppSidebar pillar="underwriting" />);
     expect(within(switcher()!).getAllByRole("link")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Home" })).not.toBeInTheDocument();
+  });
+
+  it("stays in view while a long page scrolls", () => {
+    render(<AppSidebar pillar="underwriting" />);
+    expect(screen.getByRole("navigation")).toHaveClass("sticky", "top-0", "h-screen", "overflow-y-auto");
   });
 });
 
@@ -33,22 +39,12 @@ describe("AppSidebar with someone signed in", () => {
     expect(screen.getByText("Underwriter")).toBeInTheDocument();
   });
 
-  it("an underwriter has nothing to switch to, so the switcher is not shown", () => {
-    render(<AppSidebar pillar="underwriting" user={user("underwriter")} />);
+  it.each(["underwriter", "admin"] as const)("an %s gets a plain menu: one way back, no switcher or other links", (role) => {
+    render(<AppSidebar pillar="underwriting" user={user(role)} />);
     expect(switcher()).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    for (const name of ["Personal Banking", "Assistant", "Loss Mitigation"]) expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Document intelligence/ })).toBeInTheDocument(); // the menu is still there
-  });
-
-  it("a loss mitigation specialist has nothing to switch to either", () => {
-    render(<AppSidebar pillar="loss_mitigation" user={user("loss_mitigation", "Lee Specialist")} />);
-    expect(switcher()).not.toBeInTheDocument();
-    expect(screen.getByText("Loss mitigation specialist")).toBeInTheDocument();
-  });
-
-  it("an administrator can switch between both", () => {
-    render(<AppSidebar pillar="underwriting" user={user("admin", "Ann Admin")} />);
-    expect(within(switcher()!).getAllByRole("link")).toHaveLength(2);
-    expect(screen.getByText("Administrator")).toBeInTheDocument();
   });
 });
 

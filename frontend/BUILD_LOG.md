@@ -636,6 +636,35 @@ Open:
 - `backend/config/llm.yaml` (one new task), `app/settings.py` (one setting), `app/db` (the column and migration) and `app/api/routers/chat.py` are Abhay's: tell him, and send the migration as its own small PR first (CLAUDE.md).
 - Not done on purpose: no cards in the Policy lab chat; the policy card stays code-laid-out, because it quotes rules and nothing may be paraphrased; `updateComponents` is not handled; the filter is a question, not a screen filter.
 
+## Cases page: search box (Thu 10 Dec 2026)
+In one line: the Personal Banking Cases page has a search box at the top. Typing a borrower's name (or a case reference) narrows the list, and the group counts narrow with it.
+- **How it works.** `components/lending/queue-screen.tsx` filters the rows it already has, in the browser, before grouping them by what the policy checks found. It ignores capitals and spaces at the ends, matches the name the table shows (the borrower's names, or the case title when a case has none) or the case reference, and also searches finished cases. No new backend call.
+- **Empty states.** No applications at all: the old message and no search box. Applications but no match: "No cases match “…”." and the box stays so it can be cleared.
+- **Tests.** New `queue-screen.test.tsx` (8 tests): the matching rule, narrowing and restoring the list and counts, no match, finished cases, and no applications. Type check and lint pass. I ran only this file, not the whole suite.
+- **Not done on purpose.** No search on the dashboard's "Recent applications" list, and no filter by status or group, because the groups already do that.
+
+## Sticky menus, pin and delete conversations (Wed 16 Dec 2026)
+
+- Both left menus and the Assistant's "Earlier" list now stay in view while the page scrolls.
+- Each earlier conversation has a three-dot menu: Pin or Unpin, and Delete. Delete asks first and is permanent: the messages and look-ups go with it. Pinned ones are listed first.
+- Outside `frontend/` (tell Abhay): migration `0047_chat_pins` (`chat_conversations.pinned_at`, its own small PR first), `PATCH` and `DELETE /chat/conversations/{id}`, the contract, and their tests.
+- The database needs `docker compose exec api alembic upgrade head`; until then the Assistant's list does not load.
+
+## Assistant: how the processes work (Wed 16 Dec 2026)
+
+- The Assistant now explains how Personal Banking, mortgage underwriting and loss mitigation work, from a short written guide (`backend/app/agents/process_guide.yaml`, label illustrative). Each section it uses shows as a chip that opens to its text.
+- General banking questions may be answered from the model's own knowledge, in a paragraph starting "In general:", with a note that it is not checked. Code still removes any figure that was not looked up.
+- Also: one new look-up in `app/agents/chat.py` and prompt `portfolio-chat@4`. No migration, no contract change.
+- Guide codes no longer show in the sentences: each paragraph ends with a chip named after its section.
+- A process answer keeps only statements that name a guide section. If none survives, the guide's own text is shown. Markdown asterisks are removed, follow-ups such as "and the mortgage one now" are looked up again, and the log records the kind of sentence removed, never its words.
+- To do: someone who knows the processes should read the guide's wording, because it is what staff are told. Change it when a process changes.
+
+## Simpler menus (Wed 16 Dec 2026)
+
+- Loan Processing and Loss Mitigation: "Home" at the top instead of the copilot switcher and links (the switcher stays with sample data). Only working screens remain: no chat, credit report, governance, performance, settings, HITL actions or profile.
+- "Underwriting copilot" is now "Underwriting agent". Personal Banking has no Messages entry; the block is still on the case page.
+- The HITL actions and settings screens are still in the code but nothing opens them.
+
 ## Going live checklist (real backend instead of mocks)
 Everything runs on mocks today. Flipping `NEXT_PUBLIC_USE_MOCKS=false` needs the items below. I update this list after every group or day, and tick items when the other side delivers them.
 

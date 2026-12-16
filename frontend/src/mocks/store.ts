@@ -1005,7 +1005,7 @@ export function pageImageUrlMock(documentId: string, page: number): string | und
   return doc?.doc_type === "pay_stub" && page === 1 ? MOCK_PAGE_IMAGES[PAYSTUB_DOC_ID][1] : undefined;
 }
 
-// ---- The agent screens: Underwriting copilot and Loss Mitigation recommendation ---------------------
+// ---- The agent screens: Underwriting agent and Loss Mitigation recommendation ---------------------
 
 const copilotKey = (kind: CopilotKind, caseId: string): string => `${kind}:${caseId}`;
 

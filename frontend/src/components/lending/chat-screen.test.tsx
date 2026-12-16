@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SAMPLES } from "@/components/a2ui/samples";
 
@@ -6,6 +6,8 @@ const api = vi.hoisted(() => ({
   conversations: vi.fn().mockResolvedValue({ items: [] }),
   conversation: vi.fn(),
   ask: vi.fn(),
+  pin: vi.fn(),
+  remove: vi.fn(),
 }));
 vi.mock("@/lib/lending", () => ({ chatApi: api }));
 
@@ -33,6 +35,44 @@ describe("ChatScreen", () => {
     expect(screen.getByText("RS-02")).toBeInTheDocument();
     expect(screen.getByText("rate standard: 8.75%")).toBeInTheDocument();
     expect(screen.getByText("Barbados rate sheet, illustrative")).toBeInTheDocument();
+  });
+});
+
+describe("ChatScreen earlier conversations", () => {
+  const chat = (id: string, title: string, pinned = false) => ({ id, title, at: "2026-12-16T10:00:00Z", pinned });
+
+  const openMenu = async (title: string) => fireEvent.click(await screen.findByRole("button", { name: `Options for ${title}` }));
+
+  it("pins a conversation from its menu, then offers to unpin it", async () => {
+    api.conversations
+      .mockResolvedValueOnce({ items: [chat("c1", "PL-0001 status")] })
+      .mockResolvedValueOnce({ items: [chat("c1", "PL-0001 status", true)] });
+    api.pin.mockResolvedValue({});
+    render(<ChatScreen />);
+    await openMenu("PL-0001 status");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pin" }));
+
+    expect(api.pin).toHaveBeenCalledWith("c1", true);
+    expect(await screen.findByRole("img", { name: "Pinned" })).toBeInTheDocument();
+    await openMenu("PL-0001 status");
+    expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeInTheDocument();
+  });
+
+  it("deletes only after the person confirms", async () => {
+    api.conversations.mockResolvedValueOnce({ items: [chat("c1", "Old question")] }).mockResolvedValueOnce({ items: [] });
+    api.remove.mockResolvedValue({ id: "c1" });
+    render(<ChatScreen />);
+
+    await openMenu("Old question");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(api.remove).not.toHaveBeenCalled();
+
+    await openMenu("Old question");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(api.remove).toHaveBeenCalledWith("c1");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Old question" })).not.toBeInTheDocument());
   });
 });
 
@@ -106,6 +146,45 @@ describe("ChatScreen answer cards", () => {
 
     expect(await screen.findByTestId("a2ui-surface")).toHaveAttribute("data-kind", "policy");
     expect(screen.getAllByText("BB-07")).toHaveLength(1); // on the card only
+  });
+
+  it("puts a section chip under its paragraph instead of the codes in the sentences", async () => {
+    const section = (id: string, title: string) => ({ type: "guide", id, title, source: "Process guide, illustrative", lines: [`${title}.`] });
+    api.ask.mockReset();
+    api.ask.mockResolvedValueOnce(
+      answer({
+        content: "Borrowers apply [GUIDE-BANKING-APPLY]. They upload payslips [GUIDE-BANKING-APPLY].\n\nStaff review it [GUIDE-BANKING-REVIEW].",
+        citations: [section("GUIDE-BANKING-APPLY", "How a borrower applies"), section("GUIDE-BANKING-REVIEW", "How staff review")],
+      }),
+    );
+    render(<ChatScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "How does loss mitigation work?" }));
+
+    const first = await screen.findByText("Borrowers apply. They upload payslips.");
+    // One chip for the paragraph, though two sentences cite the section, and it sits right under it.
+    expect(screen.getAllByText("How a borrower applies")).toHaveLength(1);
+    expect(first.parentElement).toHaveTextContent("How a borrower applies");
+    expect(screen.getByText("Staff review it.").parentElement).toHaveTextContent("How staff review");
+    expect(document.body.textContent).not.toContain("[GUIDE-");
+  });
+
+  it("shows a process guide section as its own text, also beside a policy card", async () => {
+    const policy = SAMPLES.find((s) => s.title === "A policy rule")!;
+    api.ask.mockReset();
+    api.ask.mockResolvedValueOnce(
+      answer({
+        content: "Staff review every file [GUIDE-BANKING-REVIEW].",
+        surfaces: policy.messages,
+        citations: [{ type: "guide", id: "GUIDE-BANKING-REVIEW", title: "How staff review", source: "Process guide, illustrative", lines: ["A person still reviews every file."] }],
+      }),
+    );
+    render(<ChatScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "How does loss mitigation work?" }));
+
+    expect(await screen.findByText("Staff review every file.")).toBeInTheDocument();
+    expect(screen.getByText("How staff review")).toBeInTheDocument();
+    expect(screen.getByText("A person still reviews every file.")).toBeInTheDocument();
+    expect(screen.getByText("Process guide, illustrative")).toBeInTheDocument();
   });
 
   it("offers the sample cards, which need no model", () => {

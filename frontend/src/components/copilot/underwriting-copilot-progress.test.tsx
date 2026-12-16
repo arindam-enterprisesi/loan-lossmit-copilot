@@ -45,10 +45,10 @@ const renderScreen = () =>
   );
 
 const press = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: /Run again|Run copilot/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Run again|Run agent/ }));
 };
 
-describe("the Underwriting copilot while a run is going", () => {
+describe("the Underwriting agent while a run is going", () => {
   it("shows no progress before a run is started", async () => {
     latest.mockResolvedValue(finished());
     renderScreen();

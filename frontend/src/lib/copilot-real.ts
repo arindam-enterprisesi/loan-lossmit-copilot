@@ -1,4 +1,4 @@
-// Turns what the real backend sends for the Underwriting copilot and the Loss Mitigation recommendation
+// Turns what the real backend sends for the Underwriting agent and the Loss Mitigation recommendation
 // (backend/app/api/schemas/reports.py, on `main`) into the shapes the screens use (copilot-types.ts). It
 // renames and reshapes; it calculates nothing (CLAUDE.md rule 1). Not tried against a running backend.
 //
