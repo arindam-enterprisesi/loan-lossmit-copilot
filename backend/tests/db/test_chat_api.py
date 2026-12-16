@@ -92,6 +92,47 @@ async def test_conversations_are_kept_and_belong_to_their_owner(
     assert borrower.status_code == 403
 
 
+async def test_the_owner_can_pin_and_delete_a_conversation(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    await seed(session, "a-long-password")
+    await session.commit()
+    mine, theirs = _headers("admin"), _headers("admin2")
+
+    async def start(question: str) -> str:
+        reply = await client.post(f"{URL}/messages", headers=mine, json={"question": question})
+        return str(reply.json()["conversation_id"])
+
+    async def listed() -> list[tuple[str, bool]]:
+        reply = await client.get(f"{URL}/conversations", headers=mine)
+        return [(c["title"], c["pinned"]) for c in reply.json()["items"]]
+
+    older = await start("Older")
+    await start("Newer")
+    url = f"{URL}/conversations/{older}"
+
+    # Someone else's conversation is not there, for either change.
+    assert (await client.patch(url, headers=theirs, json={"pinned": True})).status_code == 404
+    assert (await client.delete(url, headers=theirs)).status_code == 404
+
+    pinned = await client.patch(url, headers=mine, json={"pinned": True})
+    assert pinned.status_code == 200, pinned.text
+    assert pinned.json()["pinned"] is True
+    assert await listed() == [("Older", True), ("Newer", False)]
+    await client.patch(url, headers=mine, json={"pinned": False})
+    assert [pinned for _, pinned in await listed()] == [False, False]
+
+    assert (await client.delete(url, headers=mine)).status_code == 200
+    assert [title for title, _ in await listed()] == ["Newer"]
+    assert (await client.get(url, headers=mine)).status_code == 404
+    left = await session.scalar(
+        sa.select(sa.func.count())
+        .select_from(ChatMessage)
+        .where(ChatMessage.conversation_id == uuid.UUID(older))
+    )
+    assert left == 0
+
+
 async def test_a_filter_never_turns_into_a_silent_zero(session: AsyncSession) -> None:
     await seed(session, "a-long-password")
 
@@ -176,6 +217,85 @@ async def test_a_policy_answer_cites_the_rules_it_used(session: AsyncSession) ->
         "The highest debt service ratio is 45%. Above 45% it is prohibited."
     ]
     assert "illustrative" in answer.citations[0]["source"]
+
+
+class GuideReader(Scripted):
+    """Reads one topic of the process guide, then answers with whatever it was told to say."""
+
+    async def step(
+        self,
+        task: str,
+        prompt_id: str,
+        variables: dict[str, Any],
+        tools: Sequence[Any],
+        *,
+        history: Sequence[Message] = (),
+    ) -> StepResult:
+        if not history:
+            call = ToolCall("1", "process_guide", {"topic": "loss_mitigation"})
+            return StepResult("", (call,), task, prompt_id, "fake", "fake", 0, 0, 0)
+        return await super().step(task, prompt_id, variables, tools, history=history)
+
+
+class Unaided(Scripted):
+    """Answers straight away, with no look-up."""
+
+    async def step(
+        self,
+        task: str,
+        prompt_id: str,
+        variables: dict[str, Any],
+        tools: Sequence[Any],
+        *,
+        history: Sequence[Message] = (),
+    ) -> StepResult:
+        return StepResult(self.answers.pop(0), (), task, prompt_id, "fake", "fake", 0, 0, 0)
+
+
+async def test_a_process_answer_cites_real_guide_sections(session: AsyncSession) -> None:
+    await seed(session, "a-long-password")
+    said = (
+        "A specialist confirms the hardship reason [GUIDE-LOSSMIT-STEPS].\n"
+        "A made-up section says so [GUIDE-LOSSMIT-SECRET]."
+    )
+    model = GuideReader(said, said)
+    answer = await chat.ask(session, "How does it work?", "", gateway=model)  # type: ignore[arg-type]
+
+    assert answer.text == "A specialist confirms the hardship reason [GUIDE-LOSSMIT-STEPS]."
+    [citation] = answer.citations
+    assert (citation["type"], citation["id"]) == ("guide", "GUIDE-LOSSMIT-STEPS")
+    assert citation["lines"] == chat.guide()["GUIDE-LOSSMIT-STEPS"]["lines"]
+    assert "illustrative" in citation["source"]
+
+
+async def test_a_process_answer_never_ends_empty_handed(session: AsyncSession) -> None:
+    await seed(session, "a-long-password")
+    unusable = "Staff may wait 90 days."
+    model = GuideReader(unusable, unusable)
+    answer = await chat.ask(session, "And mortgages?", "", gateway=model)  # type: ignore[arg-type]
+
+    assert "90" not in answer.text
+    assert "[GUIDE-LOSSMIT-STEPS]." in answer.text
+    assert [c["id"] for c in answer.citations] == ["GUIDE-LOSSMIT-PURPOSE", "GUIDE-LOSSMIT-STEPS"]
+
+
+async def test_general_background_is_marked_and_keeps_no_remembered_figure(
+    session: AsyncSession,
+) -> None:
+    await seed(session, "a-long-password")
+    said = "In general: forbearance pauses payments. It usually lasts 6 months."
+    model = Unaided(said, said)
+    answer = await chat.ask(session, "What is forbearance?", "", gateway=model)  # type: ignore[arg-type]
+    assert answer.text == f"In general: forbearance pauses payments.\n\n{chat.UNCHECKED}"
+
+    # Beside a look-up, the marker alone brings the note.
+    mixed = "In general: forbearance is a pause in payments."
+    answer = await chat.ask(session, "And?", "", gateway=GuideReader(mixed))  # type: ignore[arg-type]
+    assert answer.text.endswith(chat.UNCHECKED)
+    # An answer from the records carries none.
+    counted = Scripted("There are cases to look at.")
+    answer = await chat.ask(session, "How many?", "", gateway=counted)  # type: ignore[arg-type]
+    assert chat.UNCHECKED not in answer.text
 
 
 async def test_cards_come_with_the_answer_and_come_back_with_the_conversation(

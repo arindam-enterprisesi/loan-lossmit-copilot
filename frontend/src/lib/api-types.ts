@@ -1873,10 +1873,15 @@ export interface paths {
         get: operations["getChatConversation"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete one of the caller's conversations
+         * @description Permanent. Its messages and look-ups are removed with it.
+         */
+        delete: operations["deleteChatConversation"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Pin or unpin one of the caller's conversations */
+        patch: operations["pinChatConversation"];
         trace?: never;
     };
     "/lending/policy-lab/policy": {
@@ -9142,6 +9147,60 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteChatConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    pinChatConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pinned: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

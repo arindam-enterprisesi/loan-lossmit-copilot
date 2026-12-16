@@ -22,6 +22,7 @@ class ChatConversation(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"), index=True)
     title: Mapped[str] = mapped_column(sa.String(200))
     created_at: Mapped[datetime] = created_at_column()
+    pinned_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
 
 
 class ChatMessage(Base):

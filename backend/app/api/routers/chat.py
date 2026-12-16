@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import sqlalchemy as sa
@@ -32,6 +33,10 @@ REMEMBERED = 6
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     conversation_id: uuid.UUID | None = None
+
+
+class Pin(BaseModel):
+    pinned: bool
 
 
 async def _mine(
@@ -136,12 +141,41 @@ async def conversations(user: User, session: Session) -> dict[str, Any]:
     rows = await session.scalars(
         sa.select(ChatConversation)
         .where(ChatConversation.user_id == uuid.UUID(user.id))
-        .order_by(ChatConversation.created_at.desc())
+        # Pinned ones first, so an old pinned conversation is never cut off by the limit.
+        .order_by(
+            ChatConversation.pinned_at.desc().nulls_last(), ChatConversation.created_at.desc()
+        )
         .limit(30)
     )
+    return {"items": [_summary(c) for c in rows]}
+
+
+def _summary(row: ChatConversation) -> dict[str, Any]:
     return {
-        "items": [{"id": str(c.id), "title": c.title, "at": c.created_at.isoformat()} for c in rows]
+        "id": str(row.id),
+        "title": row.title,
+        "at": row.created_at.isoformat(),
+        "pinned": row.pinned_at is not None,
     }
+
+
+@router.patch("/conversations/{conversation_id}", operation_id="pinChatConversation")
+async def pin(
+    conversation_id: uuid.UUID, body: Pin, user: User, session: Session
+) -> dict[str, Any]:
+    row = await _mine(session, user, conversation_id)
+    row.pinned_at = datetime.now(UTC) if body.pinned else None
+    await session.commit()
+    return _summary(row)
+
+
+@router.delete("/conversations/{conversation_id}", operation_id="deleteChatConversation")
+async def delete(conversation_id: uuid.UUID, user: User, session: Session) -> dict[str, Any]:
+    """Removes the conversation for good; its messages and look-ups go with it (cascade)."""
+    row = await _mine(session, user, conversation_id)
+    await session.delete(row)
+    await session.commit()
+    return {"id": str(conversation_id)}
 
 
 @router.get("/conversations/{conversation_id}", operation_id="getChatConversation")

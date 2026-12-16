@@ -1,7 +1,8 @@
-"""The staff chat across all cases and the personal loan policy. The model chooses look-ups and
-words the answer; code runs them, does any counting, and then checks the words: every figure, case
-reference and rule ID must come from a look-up, and decision wording is removed. Nothing here
-writes to a case.
+"""The staff chat across all cases, the personal loan policy and the process guide. The model
+chooses look-ups and words the answer; code runs them, does any counting, and then checks the
+words: every figure, case reference, rule ID and guide section ID must come from a look-up, and
+decision wording is removed. General background from the model carries a note saying it was not
+checked. Nothing here writes to a case.
 """
 
 from __future__ import annotations
@@ -15,9 +16,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal
 
 import sqlalchemy as sa
+import yaml
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +52,7 @@ from app.settings import get_settings
 logger = logging.getLogger(__name__)
 
 TASK = "portfolio_chat"
-PROMPT = "portfolio-chat@3"
+PROMPT = "portfolio-chat@4"
 MAX_STEPS = 6
 MAX_CALLS_PER_STEP = 5
 LIST_LIMIT = 25
@@ -56,7 +60,10 @@ HISTORY_LIMIT = 20
 
 OFF = "The chat needs a model, which is switched off in this setup."
 FAILED = "The chat could not reach the model. Please try again."
-NOTHING = "I could not give an answer from the records. Open the case to check."
+NOTHING = "I could not put that answer together. Try asking it as a full question."
+NOT_COVERED = "The process guide does not cover that."
+UNCHECKED = "General background is not checked against your records or this system's process guide."
+GUIDE = Path(__file__).with_name("process_guide.yaml")
 
 LANES = {
     "information_missing": "Information missing",
@@ -72,6 +79,10 @@ COPILOTS = {
 _CASE_REF = re.compile(r"\b(?:LP|LM|PL)-\d+\b")
 _LIST_MARKER = re.compile(r"^\s*\d{1,2}[.)]\s+", re.MULTILINE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_GENERAL = re.compile(r"^\s*In general:\s*", re.MULTILINE)  # how the prompt marks background
+_EMPHASIS = re.compile(r"\*\*|^#{1,6}[ \t]+", re.MULTILINE)  # the screen shows plain text
+# A section ID written after the full stop belongs to the sentence before it.
+_TRAILING_ID = re.compile(r"([.!?])[ \t]*(\[GUIDE-[^\[\]]+\])")
 _BRACKETED = re.compile(r"\[([^\[\]]+)\]")  # rule IDs: [BB-07] or [RS-01, RS-02]
 
 Copilot = Literal["mortgage_underwriting", "loss_mitigation", "personal_loan"]
@@ -103,6 +114,10 @@ class OneCase(BaseModel):
 
 class NoArguments(BaseModel):
     pass
+
+
+class GuideTopic(BaseModel):
+    topic: Literal["overview", "personal_banking", "mortgage_underwriting", "loss_mitigation"]
 
 
 @dataclass
@@ -425,6 +440,24 @@ async def _loan_policy(session: AsyncSession, args: NoArguments) -> dict[str, An
     return {"rules": [{"id": key, **entry} for key, entry in entries.items()]}
 
 
+@lru_cache
+def guide() -> dict[str, dict[str, Any]]:
+    """The process guide's sections by ID, each as a citation of it is shown."""
+    data = yaml.safe_load(GUIDE.read_text(encoding="utf-8"))
+    source = f"Process guide {data['version']}, {data['label']}"
+    return {s["id"]: {**s, "source": source} for s in data["sections"]}
+
+
+async def _process_guide(session: AsyncSession, args: GuideTopic) -> dict[str, Any]:
+    return {
+        "sections": [
+            {"id": key, "title": s["title"], "lines": s["lines"]}
+            for key, s in guide().items()
+            if s["topic"] == args.topic
+        ]
+    }
+
+
 def cited(text: str) -> list[str]:
     """The rule IDs written in square brackets."""
     return list(
@@ -462,6 +495,13 @@ TOOLS: dict[str, tuple[str, type[BaseModel], Runner]] = {
         NoArguments,
         _loan_policy,
     ),
+    "process_guide": (
+        "How the processes in this system work, step by step, in sections each with an ID. "
+        "Topics: overview (the three copilots, document reading), personal_banking (personal "
+        "loans), mortgage_underwriting, loss_mitigation (also what each option is).",
+        GuideTopic,
+        _process_guide,
+    ),
 }
 
 
@@ -487,9 +527,43 @@ async def _run_tool(
 # --- checking the words --------------------------------------------------------------------------
 
 
-def problems(text: str, evidence: str) -> list[str]:
-    """What is wrong with ``text`` given the evidence it may draw on."""
+def plain_text(text: str) -> str:
+    """The model's words without markdown, each section ID inside its sentence."""
+    return _TRAILING_ID.sub(r" \2\1", _EMPHASIS.sub("", text)).strip()
+
+
+def _unsupported(sentence: str) -> bool:
+    """A statement in a process answer that rests on no guide section. Headings and lead-ins do not
+    end in a full stop."""
+    said = sentence.strip()
+    return (
+        said.endswith(".")
+        and said != NOT_COVERED
+        and "Guideline assistant" not in said
+        and not any(ref.startswith("GUIDE-") for ref in cited(said))
+    )
+
+
+def _sentences(line: str) -> tuple[str, list[str]]:
+    """A line as its list or background marker, and its sentences."""
+    # A background paragraph stays marked even when its first sentence is removed.
+    marker = _LIST_MARKER.match(line) or _GENERAL.match(line)
+    prefix = marker.group(0) if marker else ""
+    return prefix, _SENTENCE.split(line[len(prefix) :])
+
+
+def problems(text: str, evidence: str, *, cite_all: bool = False) -> list[str]:
+    """What is wrong with ``text`` given the evidence it may draw on. ``cite_all``: the answer is
+    from the process guide, so every statement outside general background names its section."""
     found = [f"decision wording: {w}" for w in decision_words(text)]
+    if cite_all:
+        found += [
+            f"a sentence with no section ID: {sentence}"
+            for line in text.splitlines()
+            if not _GENERAL.match(line)
+            for sentence in _sentences(line)[1]
+            if _unsupported(sentence)
+        ]
     plain = _CASE_REF.sub(" ", _LIST_MARKER.sub("", text))
     found += [
         f"a figure that was not looked up: {n}" for n in check_figures(plain, numbers_in(evidence))
@@ -508,16 +582,47 @@ def problems(text: str, evidence: str) -> list[str]:
     return found
 
 
-def cleaned(text: str, evidence: str) -> str:
+def cleaned(text: str, evidence: str, *, cite_all: bool = False) -> str:
     """The answer without the sentences that fail the checks."""
-    lines = []
+    lines: list[str] = []
     for line in text.splitlines():
-        marker = _LIST_MARKER.match(line)
-        prefix = marker.group(0) if marker else ""
-        kept = [s for s in _SENTENCE.split(line[len(prefix) :]) if not problems(s, evidence)]
+        if not line.strip():
+            lines.append("")  # keeps the paragraphs apart
+            continue
+        prefix, sentences = _sentences(line)
+        needs_id = cite_all and not _GENERAL.match(line)
+        kept = [
+            s for s in sentences if not problems(s, evidence) and not (needs_id and _unsupported(s))
+        ]
         if joined := " ".join(kept).strip():
             lines.append(prefix + joined)
-    return "\n".join(lines).strip()
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def from_guide(answer: Answer) -> bool:
+    """Whether the process guide is all this answer was looked up from."""
+    return bool(answer.calls) and all(name == "process_guide" for name, _, _ in answer.calls)
+
+
+def guide_words(answer: Answer) -> str:
+    """The fetched sections in the guide's own words, one paragraph each: what is shown when
+    nothing the model wrote survives the checks."""
+    sections = guide()
+    fetched = dict.fromkeys(
+        found["id"]
+        for name, _, result in answer.calls
+        if name == "process_guide"
+        for found in result.get("sections", [])
+    )
+    return "\n\n".join(
+        " ".join(
+            f"{sentence[:-1]} [{key}]."
+            for line in sections[key]["lines"]
+            for sentence in _SENTENCE.split(line)
+        )
+        for key in fetched
+        if key in sections
+    )
 
 
 # --- the loop ------------------------------------------------------------------------------------
@@ -573,8 +678,8 @@ async def ask(
                     results.append(ToolResult(call.id, content, is_error=failed))
                 history = turn.extend(history, results)
                 continue
-            answer.text = turn.text.strip()
-            wrong = problems(answer.text, "\n".join(looked_up))
+            answer.text = plain_text(turn.text)
+            wrong = problems(answer.text, "\n".join(looked_up), cite_all=from_guide(answer))
             if not wrong or corrected:
                 break
             corrected = True
@@ -586,9 +691,21 @@ async def ask(
         logger.warning("chat failed: %s", type(exc).__name__)
         return Answer(FAILED, calls=answer.calls)
     evidence = "\n".join(looked_up)
-    if problems(answer.text, evidence):
-        answer.text = cleaned(answer.text, evidence)
+    cite_all = from_guide(answer)
+    if wrong := problems(answer.text, evidence, cite_all=cite_all):
+        # The kind of problem only: logs never hold the words of an answer.
+        kinds = sorted({w.split(":")[0] for w in wrong})
+        logger.warning("chat removed sentences: %s", ", ".join(kinds))
+        answer.text = cleaned(answer.text, evidence, cite_all=cite_all)
+    # A guide was fetched but no statement is left: its own words are safe to show.
+    if not re.search(r"[.!?]", answer.text) and (words := guide_words(answer)):
+        logger.warning("chat showed the guide's own words")
+        answer.text = words
     answer.text = answer.text or NOTHING
+    # The policy lab shares this loop; only the staff chat may add background of its own.
+    background = _GENERAL.search(answer.text) or not answer.calls
+    if task == TASK and background and answer.text != NOTHING and UNCHECKED not in answer.text:
+        answer.text += f"\n\n{UNCHECKED}"
     answer.citations = await (cite or _citations)(session, answer)
     return answer
 
@@ -611,5 +728,18 @@ async def _citations(session: AsyncSession, answer: Answer) -> list[dict[str, An
             {"type": "policy", "id": ref, **rules[ref]}
             for ref in cited(answer.text)
             if ref in rules
+        ]
+    if any(name == "process_guide" for name, _, _ in answer.calls):
+        sections = guide()
+        citations += [
+            {
+                "type": "guide",
+                "id": ref,
+                "title": sections[ref]["title"],
+                "source": sections[ref]["source"],
+                "lines": sections[ref]["lines"],
+            }
+            for ref in cited(answer.text)
+            if ref in sections
         ]
     return citations
