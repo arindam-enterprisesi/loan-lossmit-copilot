@@ -10,17 +10,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.db.demo.hardship import load_seed_profile
 from app.llm.checks import verify_quotes
 from app.llm.samples import load_lines
 from app.prompts.schemas.hardship import hardship_profile_model, load_hardship_config
 from app.services.ingestion import parse_pdf
 from tests.conftest import Rendered
 from tests.llm.test_hardship import angela_reply
+from tests.samples.hardship import load_seed_profile
 
-SEED_FILE = (
-    Path(__file__).resolve().parents[2] / "app" / "db" / "demo" / "angela_hardship_profile.json"
-)
+SEED_FILE = Path(__file__).resolve().parents[1] / "samples" / "angela_hardship_profile.json"
 LETTER = "angela_whitfield/hardship_letter.pdf"
 
 

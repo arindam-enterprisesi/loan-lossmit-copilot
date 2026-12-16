@@ -27,7 +27,16 @@ from app.db.enums import (
     TransactionCategory,
     TransactionDirection,
 )
-from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    TIMESTAMPTZ,
+    created_at_column,
+    currency_check,
+    currency_code_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
+from app.db.models._provenance import ProvenanceMixin, provenance_checks
 
 MONEY = sa.Numeric(14, 2)
 
@@ -37,6 +46,7 @@ class LoanScenario(Base):
 
     __tablename__ = "loan_scenarios"
     __table_args__ = (
+        currency_check(),
         sa.CheckConstraint("property_value > 0", name="property_value_positive"),
         sa.CheckConstraint("loan_amount >= 0", name="loan_amount_non_negative"),
         sa.CheckConstraint(
@@ -59,14 +69,18 @@ class LoanScenario(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
-class LoanRecord(Base):
+class LoanRecord(ProvenanceMixin, Base):
     """The simulated servicing record of a loss-mitigation case (Feature Design 7.3)."""
 
     __tablename__ = "loan_records"
     __table_args__ = (
+        *provenance_checks(),
+        currency_check(),
         sa.UniqueConstraint("case_id", name="uq_loan_records_case_id"),
         sa.CheckConstraint("months_delinquent >= 0", name="months_delinquent_non_negative"),
         sa.CheckConstraint("arrears_amount >= 0", name="arrears_amount_non_negative"),
@@ -74,7 +88,12 @@ class LoanRecord(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    # The servicer's own loan number, as text. Not a key: ``common_loan_id`` is the link.
     loan_id: Mapped[str] = mapped_column(sa.String(64))
+    # The canonical loan this record describes (the SAP loan and this record both point at it).
+    common_loan_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("loans.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     investor: Mapped[str] = mapped_column(sa.Text)
     unpaid_balance: Mapped[Decimal] = mapped_column(MONEY)
     monthly_payment: Mapped[Decimal] = mapped_column(MONEY)
@@ -88,10 +107,12 @@ class LoanRecord(Base):
         default=LoanRecordSource.SYNTHETIC,
         server_default=LoanRecordSource.SYNTHETIC.value,
     )
+    currency_code: Mapped[str] = currency_code_column()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Transaction(Base):
+class Transaction(ProvenanceMixin, Base):
     """One line of a bank statement, with the label it was given (Feature Design 3.5).
 
     Keyed by the statement and the line, not by a run: the labels are what a reviewer sees and
@@ -100,10 +121,19 @@ class Transaction(Base):
 
     __tablename__ = "transactions"
     __table_args__ = (
+        *provenance_checks(),
+        currency_check(),
         sa.UniqueConstraint("document_id", "line_ref", name="uq_transactions_document_id_line_ref"),
         sa.CheckConstraint("line_ref ~ '^p[0-9]+-L[0-9]+$'", name="line_ref_format"),
         sa.CheckConstraint("amount >= 0", name="amount_non_negative"),
         sa.Index("ix_transactions_document_id", "document_id"),
+        {
+            "comment": (
+                "Bank statement lines read from a borrower's uploaded documents, with a"
+                " label for each. Not SAP loan transactions: those are sap.vdbepp "
+                "(planned) and sap.vdbepi (posted)."
+            )
+        },
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -136,7 +166,7 @@ class Transaction(Base):
     needs_review: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     # The pay stub field this deposit was matched to, when it is a payroll deposit.
     payroll_match_field_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("fields.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("fields.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # A person marked the deposit as sourced, with a note (not verification: Feature Design 3.1).
     sourced: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
@@ -144,21 +174,26 @@ class Transaction(Base):
     review_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Obligation(Base):
+class Obligation(ProvenanceMixin, Base):
     """A recurring debt found in the bank statements, the credit report or both."""
 
     __tablename__ = "obligations"
     __table_args__ = (
+        *provenance_checks(),
+        currency_check(),
         sa.CheckConstraint("monthly_payment >= 0", name="monthly_payment_non_negative"),
         sa.Index("ix_obligations_run_id", "run_id"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     creditor: Mapped[str] = mapped_column(sa.Text)
     kind: Mapped[str] = mapped_column(sa.String(32))  # revolving, installment, ...
     monthly_payment: Mapped[Decimal] = mapped_column(MONEY)
@@ -172,6 +207,8 @@ class Obligation(Base):
     review_reason: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -180,6 +217,7 @@ class BudgetLine(Base):
 
     __tablename__ = "budget_lines"
     __table_args__ = (
+        currency_check(),
         sa.UniqueConstraint("run_id", "category", name="uq_budget_lines_run_id_category"),
         # An adjustment always carries its reason (Feature Design 7.2).
         sa.CheckConstraint(
@@ -198,4 +236,5 @@ class BudgetLine(Base):
     flagged: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
     updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    currency_code: Mapped[str] = currency_code_column()
     created_at: Mapped[datetime] = created_at_column()

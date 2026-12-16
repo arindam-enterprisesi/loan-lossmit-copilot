@@ -18,7 +18,14 @@ from fastapi import APIRouter, Depends, File, Form, Path, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, get_storage, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    get_storage,
+    require_may_change,
+    require_permission,
+)
 from app.api.errors import ApiError
 from app.api.schemas.documents import (
     DocumentList,
@@ -37,9 +44,10 @@ from app.api.schemas.extraction import (
     field_from_row,
 )
 from app.api.schemas.jobs import JobOut
-from app.db.enums import DocumentType, Role
+from app.db.enums import DocumentType, Permission
 from app.db.models import Document
 from app.db.session import get_session
+from app.services import case_pipeline
 from app.services import cases as case_service
 from app.services import documents as document_service
 from app.services import review as review_service
@@ -59,7 +67,7 @@ MAX_PAGE_NUMBER = 2**31 - 1
 router = APIRouter(
     prefix="/cases/{case_id}/documents",
     tags=["documents"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -82,8 +90,9 @@ async def upload_documents(
     files: Annotated[list[UploadFile], File()],
     declared_type: Annotated[Literal["auto"] | DocumentType, Form()] = "auto",
 ) -> UploadResult:
-    if await case_service.get_case(session, user.role, case_id) is None:
+    if await case_service.get_case(session, user.role, case_id, case_service.ANY_PRODUCT) is None:
         raise case_not_found()
+    await require_may_change(session, case_id, user)
 
     # Check every file before storing any. Reading one byte past the limit is enough to know a
     # file is too big, without holding the whole of an enormous one.
@@ -120,7 +129,7 @@ async def upload_documents(
 async def list_documents(
     case_id: CaseIdPath, user: User, session: Session, needs_review: bool | None = None
 ) -> DocumentList:
-    if await case_service.get_case(session, user.role, case_id) is None:
+    if await case_service.get_case(session, user.role, case_id, case_service.ANY_PRODUCT) is None:
         raise case_not_found()
     views = await document_service.list_documents(session, case_id, needs_review)
     return DocumentList.from_views(views)
@@ -137,7 +146,7 @@ async def _visible_document(
     session: AsyncSession, user: CurrentUser, case_id: uuid.UUID, document_id: str
 ) -> Document:
     """The document, if its case is visible to the caller. Otherwise 404, never a hint."""
-    if await case_service.get_case(session, user.role, case_id) is None:
+    if await case_service.get_case(session, user.role, case_id, case_service.ANY_PRODUCT) is None:
         raise case_not_found()
     try:
         wanted = uuid.UUID(document_id)
@@ -219,6 +228,7 @@ async def review_field(
     session: Session,
 ) -> FieldOut:
     document = await _visible_document(session, user, case_id, document_id)
+    await require_may_change(session, case_id, user)
     try:
         row = await review_service.review_field(
             session,
@@ -244,6 +254,7 @@ async def review_field(
     flags_now = [f for f in await open_flags(session, document) if f.entity_id == row.id]
     out = field_from_row(row, document.id, flags_now, meta)
     await session.commit()
+    await case_pipeline.refresh_code_stages(session, document.case_id)
     return out
 
 
@@ -262,6 +273,7 @@ async def set_document_type(
     queue: Queue,
 ) -> JSONResponse:
     document = await _visible_document(session, user, case_id, document_id)
+    await require_may_change(session, case_id, user)
     try:
         change = await review_service.set_document_type(
             session, queue, user, document, body.doc_type.value, body.reason

@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import FlagSeverity, FlagStatus
-from app.db.models import Document, ExtractionRun, Flag, Line, Page
+from app.db.models import AnalysisRun, Document, ExtractionRun, Flag, Line, Page
 from app.db.models import Field as Field
 from app.services.validation import Finding
 
@@ -88,6 +88,31 @@ def build_evidence(
     return evidence or None
 
 
+async def _subjects(
+    session: AsyncSession,
+    entity_type: str,
+    entity_id: uuid.UUID,
+    evidence: dict[str, Any] | None,
+) -> tuple[uuid.UUID | None, uuid.UUID | None, uuid.UUID | None]:
+    """The foreign keys for a flag's subject: (document, field, run), at most one filled.
+
+    A document or field flag points at that row. An analysis check has a derived ``entity_id``
+    that is no row; the run it came from is in its evidence (``run_id``) and is used if it exists.
+    """
+    if entity_type == "document":
+        return entity_id, None, None
+    if entity_type == "field":
+        return None, entity_id, None
+    raw = (evidence or {}).get("run_id")
+    try:
+        run_id = uuid.UUID(str(raw)) if raw else None
+    except ValueError:
+        return None, None, None
+    if run_id is not None and await session.get(AnalysisRun, run_id) is None:
+        run_id = None
+    return None, None, run_id
+
+
 async def raise_flag(
     session: AsyncSession,
     *,
@@ -110,7 +135,11 @@ async def raise_flag(
         )
     )
     if existing is None:
+        document_id, field_id, run_id = await _subjects(session, entity_type, entity_id, evidence)
         flag = Flag(
+            document_id=document_id,
+            field_id=field_id,
+            run_id=run_id,
             case_id=case_id,
             feature=feature,
             entity_type=entity_type,

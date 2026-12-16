@@ -22,7 +22,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.enums import HardshipSource
-from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    TIMESTAMPTZ,
+    created_at_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
 
 
 class HardshipProfile(Base):
@@ -38,7 +44,7 @@ class HardshipProfile(Base):
     case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
     # The letter the line IDs belong to. Kept if the profile outlives the file.
     document_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # Each of these holds the profile item as read: {"quote", "lines", ...its own fields...} plus
     # "verified" and "check_flags", which code adds after checking the quote against the lines.
@@ -62,4 +68,5 @@ class HardshipProfile(Base):
     )
     confirmed_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()

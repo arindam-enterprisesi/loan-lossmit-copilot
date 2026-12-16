@@ -1,0 +1,169 @@
+# Settings for the policy lab (docs/policy-lab.md). ILLUSTRATIVE. No policy value is restated here:
+# values live in config/credit_policy and the lab reads them from there.
+version: "2026-12-09.1"
+label: illustrative
+
+# What a challenger may do with each policy value, by parameter key.
+classes:
+  # Never changed in the lab. The server refuses it.
+  mandatory:
+    - age_min
+    - dsr_prohibited_above
+    - pensionable_age
+    - payslip_max_age_days
+    - address_max_age_days
+    - job_letter_max_age_days
+    - statement_max_age_days
+  exception_based:
+    - dsr_exception_above
+    - unsecured_net_multiple
+    - amount_min
+    - amount_max
+    - term_min_months
+  configurable:
+    - term_max_months
+    - variable_income_reduction
+    - other_income_reduction
+    - score_elevated_from
+    - dsr_target_max
+    - officer_exposure_max
+  # A person may change these. The optimiser may only tighten them.
+  manual_only:
+    - residual_income_min
+    - living_cost_per_member
+    - score_standard_from
+    - score_low_from
+    - short_tenure_months
+    - arrears_days
+  conditional:
+    - stress_add_on
+    - country_stress_rate
+  # Pricing, the portfolio limits the lab uses as guards, and values no check reads.
+  not_in_lab:
+    - rate_low
+    - rate_standard
+    - rate_elevated
+    - fees
+    - portfolio_exception_share_max
+    - portfolio_high_dsr_share_max
+    - revised_terms_days
+    - dsr_low_max
+    - score_min
+    - score_max
+    - arrears_lookback_months
+    - senior_exposure_max
+
+# Values the code reads in no check, listed as a consistency note.
+unused:
+  - dsr_low_max
+  - score_min
+  - score_max
+  - arrears_lookback_months
+  - senior_exposure_max
+
+# Changing one of these also changes the interest rate of some applications.
+reprices:
+  - score_low_from
+  - score_standard_from
+  - short_tenure_months
+  - arrears_days
+
+# The optimiser's search. "loosen" is the direction that lets more applications through.
+search:
+  dsr_exception_above: { loosen: up, step: "0.01", steps: 4 }
+  unsecured_net_multiple: { loosen: up, step: "0.25", steps: 4 }
+  amount_max: { loosen: up, step: "2500", steps: 2 }
+  term_max_months: { loosen: up, step: "12", steps: 2 }
+  variable_income_reduction: { loosen: down, step: "0.05", steps: 2 }
+  other_income_reduction: { loosen: down, step: "0.05", steps: 2 }
+  score_elevated_from: { loosen: down, step: "10", steps: 4 }
+  residual_income_min: { loosen: down, step: "50", steps: 3, tighten_only: true }
+  living_cost_per_member: { loosen: down, step: "50", steps: 2, tighten_only: true }
+search_pairs: 6 # the best loosenings and tightenings that are also tried together
+suggestions_shown: 5
+failures_shown: 3
+
+guards:
+  single_reason_share_max: "0.02" # v0.9 s5
+  bad_rate_tolerance: "0"
+  estimate_coverage_min: "0.80"
+  # "block": a reviewer cannot accept or export a change that breaks it. "warn": the reviewer must
+  # acknowledge it and say why. The three that block are the portfolio limits of v0.9 s5.
+  effects:
+    G-EXCEPTIONS: block
+    G-ONE-REASON: block
+    G-HIGH-RATIO: block
+    G-MONEY-LEFT: warn
+    G-BAD-RATE: warn
+
+# The lowest and highest value a challenger may try, in the value's own unit. Not policy limits:
+# they only keep experiments sensible. Illustrative.
+bounds:
+  dsr_target_max: { min: "0.25", max: "0.40" }
+  dsr_exception_above: { min: "0.30", max: "0.45" }
+  unsecured_net_multiple: { min: "3", max: "8" }
+  amount_min: { min: "500", max: "5000" }
+  amount_max: { min: "10000", max: "50000" }
+  term_min_months: { min: "6", max: "36" }
+  term_max_months: { min: "12", max: "120" }
+  variable_income_reduction: { min: "0", max: "0.50" }
+  other_income_reduction: { min: "0", max: "0.60" }
+  score_elevated_from: { min: "500", max: "700" }
+  score_standard_from: { min: "600", max: "750" }
+  score_low_from: { min: "650", max: "800" }
+  officer_exposure_max: { min: "5000", max: "50000" }
+  residual_income_min: { min: "100", max: "1000" }
+  living_cost_per_member: { min: "400", max: "1200" }
+  short_tenure_months: { min: "3", max: "36" }
+  arrears_days: { min: "30", max: "90" }
+  stress_add_on: { min: "0", max: "6" }
+  country_stress_rate: { min: "5", max: "20" }
+
+# The latest months of a dataset are held back: suggestions are searched on the earlier ones and
+# then checked on these.
+periods:
+  later_months: 12
+
+risk:
+  window_months: 12
+  bad_days_past_due: 90
+  min_sample: 25
+  interval_z: "1.96"
+
+near_miss:
+  share: "0.10"
+  score_points: 20
+
+data:
+  max_rows: 20000
+  max_bytes: 6000000
+  max_excluded_share: "0.05"
+  issues_kept: 200
+  # A bank's words for what a person recorded, mapped to the app's three.
+  outcome_words:
+    proceed: proceed
+    approved: proceed
+    booked: proceed
+    do_not_proceed: do_not_proceed
+    declined: do_not_proceed
+    rejected: do_not_proceed
+    refer: refer
+    referred: refer
+
+backtest:
+  max_challengers: 5
+
+# Upper edges of the reporting bands.
+bands:
+  age: [25, 35, 50, 65]
+  net_income: [3000, 5000, 8000]
+  household: [1, 2, 3, 4]
+  debt_ratio: ["0.30", "0.35", "0.40", "0.45"]
+  money_left: ["300", "1000", "2500"]
+
+synthetic:
+  seed: 20261208
+  rows: 8000
+  first_date: 2022-12-01
+  last_date: 2025-11-30
+  observed_on: 2026-12-01

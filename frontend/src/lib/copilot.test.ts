@@ -6,6 +6,8 @@ import {
   conditionValue,
   evidenceLink,
   groupByPriority,
+  jobStageLabel,
+  progressPercent,
   OVERRIDE_STATUS_OPTIONS,
   settingLabel,
   settingValue,
@@ -174,5 +176,40 @@ describe("the lender view settings", () => {
 describe("what a person may set when overriding", () => {
   it("is every status except 'not reached', which the waterfall sets", () => {
     expect(OVERRIDE_STATUS_OPTIONS.map((o) => o.value)).toEqual(["met", "not_met", "needs_confirmation", "not_evaluable"]);
+  });
+});
+
+
+describe("jobStageLabel", () => {
+  it("puts each step of a run into words", () => {
+    expect(jobStageLabel("planning")).toBe("Planning the research");
+    expect(jobStageLabel("researching")).toBe("Searching the guidelines");
+    expect(jobStageLabel("checking")).toBe("The Critic is checking the draft");
+    expect(jobStageLabel("report")).toBe("Saving the report");
+  });
+
+  it("says which analysis is being run first", () => {
+    expect(jobStageLabel("running income analysis")).toBe("Running the income analysis first");
+    expect(jobStageLabel("running assets analysis")).toBe("Running the assets analysis first");
+  });
+
+  it("has words for a job that has not started or has no stage yet", () => {
+    expect(jobStageLabel(null, "queued")).toBe("Waiting to start");
+    expect(jobStageLabel(undefined)).toBe("Starting");
+  });
+
+  it("makes a readable label of a stage it does not know", () => {
+    expect(jobStageLabel("some_new_step")).toMatch(/some new step/i);
+  });
+});
+
+describe("progressPercent", () => {
+  it("is a whole percentage kept between 0 and 100", () => {
+    expect(progressPercent(0.25)).toBe(25);
+    expect(progressPercent(0.456)).toBe(46);
+    expect(progressPercent(-1)).toBe(0);
+    expect(progressPercent(7)).toBe(100);
+    expect(progressPercent(null)).toBe(0);
+    expect(progressPercent(undefined)).toBe(0);
   });
 });

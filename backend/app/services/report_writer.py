@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import (
     AgentName,
+    AgentRunName,
     AgentRunStatus,
     AnalysisFeature,
     AnalysisStatus,
@@ -30,7 +31,7 @@ from app.db.enums import (
     ReportSource,
     ReviewPriority,
 )
-from app.db.models import AgentRun, AnalysisRun, Condition, Finding, Report
+from app.db.models import AgentRun, AgentToolCall, AnalysisRun, Finding, Report, ReviewCondition
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,9 @@ async def write_report(
         sections=draft.sections,
         guardrail_results=draft.guardrail_results,
         source=source,
+        # The application's clock, which also dates a condition override: whether a report was
+        # written before or after one is decided by comparing the two.
+        created_at=datetime.now(UTC),
     )
     session.add(report)
     await session.flush()
@@ -130,7 +134,7 @@ async def write_report(
         )
     for position, condition in enumerate(draft.conditions, start=1):
         session.add(
-            Condition(
+            ReviewCondition(
                 report_id=report.id,
                 position=position,
                 text=condition.text,
@@ -145,7 +149,7 @@ async def write_report(
 async def record_agent_run(
     session: AsyncSession,
     run: AnalysisRun,
-    agent: AgentName,
+    agent: AgentName | AgentRunName,
     *,
     status: AgentRunStatus,
     provider: str | None = None,
@@ -153,18 +157,26 @@ async def record_agent_run(
     prompt_id: str | None = None,
     output: dict[str, Any] | None = None,
     error: str | None = None,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
     started_at: datetime | None = None,
     finished_at: datetime | None = None,
+    skills: Sequence[str] | None = None,
 ) -> AgentRun:
-    """Add one attempt of an agent to the run log. The attempt number follows the earlier ones."""
+    """Add one attempt of an agent to the run log. The attempt number follows the earlier ones.
+
+    ``agent`` is any run log name (the Supervisor and sub-agents as well as the three agents a
+    person can re-run). The row takes its case from the run; the tenant follows by trigger."""
+    run_agent = AgentRunName(agent.value)
     last = await session.scalar(
         sa.select(sa.func.max(AgentRun.attempt)).where(
-            AgentRun.run_id == run.id, AgentRun.agent == agent
+            AgentRun.run_id == run.id, AgentRun.agent == run_agent
         )
     )
     row = AgentRun(
         run_id=run.id,
-        agent=agent,
+        case_id=run.case_id,
+        agent=run_agent,
         attempt=(last or 0) + 1,
         status=status,
         provider=provider,
@@ -172,8 +184,47 @@ async def record_agent_run(
         prompt_id=prompt_id,
         output=output,
         error=error,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
         started_at=started_at,
         finished_at=finished_at,
+        skills=list(skills) if skills else None,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def record_tool_call(
+    session: AsyncSession,
+    run: AnalysisRun,
+    agent: AgentName | AgentRunName,
+    tool: str,
+    *,
+    scope: str | None = None,
+    arguments: dict[str, Any] | None = None,
+    result_summary: str | None = None,
+    evidence_refs: list[str] | None = None,
+    error: str | None = None,
+    duration_ms: int | None = None,
+    started_at: datetime | None = None,
+) -> AgentToolCall:
+    """Add one tool call to the audit trail (Feature Design 6.6, Audit Store).
+
+    ``arguments`` holds IDs and parameters, never document text. ``evidence_refs`` are the line,
+    passage, calculation or rule IDs the tool returned, so a finding can be traced to its tool."""
+    row = AgentToolCall(
+        run_id=run.id,
+        case_id=run.case_id,
+        agent=AgentRunName(agent.value),
+        scope=scope,
+        tool=tool,
+        arguments=arguments or {},
+        result_summary=result_summary,
+        evidence_refs=evidence_refs or [],
+        error=error,
+        duration_ms=duration_ms,
+        started_at=started_at,
     )
     session.add(row)
     await session.flush()

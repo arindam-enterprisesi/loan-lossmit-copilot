@@ -1,0 +1,101 @@
+# How the processes in this system work, as the staff Assistant explains them (tool `process_guide`).
+# Written from docs/user-workflows.md, docs/fsd-personal-banking-copilot.md and
+# docs/loss-mitigation-overview.md. Change it when a process changes.
+#
+# Rules, checked by tests/llm/test_process_guide.py:
+#   - no figures: limits and periods live in backend/config and would drift here
+#   - no decision wording (CLAUDE.md rule 3)
+#   - IDs have no digits and do not look like case references
+version: "2026-12-16.2"
+label: illustrative
+sections:
+  - id: GUIDE-OVERVIEW-COPILOTS
+    topic: overview
+    title: The three copilots
+    lines:
+      - "Personal Banking handles personal loans in Barbados, in Barbados dollars. It has its own menu."
+      - "Mortgage underwriting prepares a mortgage application for an underwriter to review."
+      - "Loss mitigation works on mortgages where the borrower has fallen behind on payments."
+      - "In each one, code does the sums, models read documents and write drafts, and a person makes every decision."
+
+  - id: GUIDE-OVERVIEW-DOCUMENTS
+    topic: overview
+    title: What happens to an uploaded document
+    lines:
+      - "The file is stored unchanged against the case and its text is read, by character recognition if needed."
+      - "A model names the document type and pulls out values, each tied to a line on the page."
+      - "Code checks the values and flags problems."
+      - "A person confirms or corrects them. The original value is always kept."
+
+  - id: GUIDE-BANKING-APPLY
+    topic: personal_banking
+    title: How a borrower applies for a personal loan
+    lines:
+      - "The borrower creates an account on the application page and chooses Personal loan."
+      - "They answer questions about identity, employment, income, costs and debts, the amount, term and purpose, and give consent, including for a credit bureau check."
+      - "They upload an identity document, proof of address, a job letter, payslips and bank statements."
+      - "Submitting is not possible while a required document is missing."
+      - "Afterwards they see the status and released messages, and may withdraw until an outcome is recorded."
+
+  - id: GUIDE-BANKING-REVIEW
+    topic: personal_banking
+    title: How staff review a personal loan
+    lines:
+      - "The system reads the documents, compares what was declared with what they show, sets the risk grade, rate and instalment, runs the affordability and policy checks, and sorts the file into a queue lane."
+      - "The lanes are Information missing, Outside policy, Exceptions to review and No exceptions found. A person still reviews every file."
+      - "Staff correct misread values with a reason, record the checks only a person can do, such as employer and sanctions checks, and note every point for review."
+      - "They request anything missing from the borrower."
+      - "The Personal Banking menu has a dashboard, cases, documents, affordability and policy, checks and exceptions, revised terms, the underwriting agent and the policy lab."
+
+  - id: GUIDE-BANKING-OUTCOME
+    topic: personal_banking
+    title: Exceptions, revised terms, credit memo and outcome
+    lines:
+      - "Where a rule is not met, staff can raise an exception, which a second administrator reviews."
+      - "Where the loan does not fit as requested, staff try other amounts or terms and may send revised terms. The borrower accepts or does not accept them in the portal, within the period shown."
+      - "The underwriting agent drafts a credit memo with findings and suggested conditions, citing the credit policy."
+      - "Staff accept, edit or reject each condition, sign off the memo and mark accepted conditions met."
+      - "A person then records Proceed, Do not proceed or Refer. A sign-off records a review and is not a decision."
+
+  - id: GUIDE-UNDERWRITING-APPLY
+    topic: mortgage_underwriting
+    title: How a borrower applies for a mortgage
+    lines:
+      - "The borrower creates an account on the application page, chooses Mortgage and answers questions about themselves, their employment, income, the property and the loan."
+      - "They upload pay stubs, wage statements, tax returns and bank statements."
+      - "They submit once every required document is there and read, and may withdraw until an outcome is recorded."
+      - "Staff then add what the lender supplies, such as the credit report, the new housing payment and the funds needed to close."
+
+  - id: GUIDE-UNDERWRITING-STEPS
+    topic: mortgage_underwriting
+    title: How staff underwrite a mortgage
+    lines:
+      - "Upload the documents, correct unclear values and run the completeness check, under Document intelligence."
+      - "Enter the loan scenario and run the income and asset analyses. Code calculates the income, assets, debts and ratios, each with its working."
+      - "Ask the underwriting agent for a report. Its agents work from the stored calculations and a guideline library and never open the documents."
+      - "The draft report shows key figures, findings with evidence, guideline references, missing information, risks and suggested conditions."
+      - "Accept, edit or reject each condition, sign off, then record Proceed, Do not proceed or Refer."
+
+  - id: GUIDE-LOSSMIT-PURPOSE
+    topic: loss_mitigation
+    title: What loss mitigation is and the usual options
+    lines:
+      - "Loss mitigation is finding out why a borrower fell behind, what they can afford now, and which alternative to foreclosure the investor's rules allow to be considered."
+      - "Repayment plan: missed payments are caught up over time on top of the regular payment."
+      - "Forbearance: payments are paused or reduced for a limited time."
+      - "Payment deferral: missed payments are moved to later in the loan."
+      - "Loan modification: the loan's terms are changed, typically to lower the payment."
+      - "Short sale: the home is sold for less than is owed, with the investor's agreement."
+      - "Deed-in-lieu: the borrower hands the property to the lender instead of going through foreclosure."
+
+  - id: GUIDE-LOSSMIT-STEPS
+    topic: loss_mitigation
+    title: How a hardship case is worked
+    lines:
+      - "A borrower can ask for help through the portal, and an administrator confirms which loan it is."
+      - "The pipeline runs intake, the document checklist, the hardship letter reading and the budget, then pauses."
+      - "The specialist confirms or corrects the hardship reason, start, expected duration and the borrower's intention."
+      - "Code then tests each option in the investor's order and compares a modification with foreclosure."
+      - "Agents draft the report. The specialist reviews it, may override a rule condition with a reason, and signs off. Some cases need a second reviewer."
+      - "Letters and the case summary are drafted, reviewed by a person and released as text. The system sends nothing."
+      - "A compliance clock shows the dates to watch. It is illustrative and is not legal advice."

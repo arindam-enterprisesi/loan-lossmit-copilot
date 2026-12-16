@@ -10,7 +10,7 @@ from app.db.enums import Role
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=64)
+    username: str = Field(min_length=1, max_length=254)  # a borrower signs in by email
     password: str = Field(min_length=1, max_length=256)
 
 

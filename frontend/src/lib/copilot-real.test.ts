@@ -195,10 +195,65 @@ describe("the recommendation, translated", () => {
     expect(early).toMatchObject({ report: null, lender_view: null, agent_runs: [], sign_offs: [], run_status: "running" });
   });
 
+  it("reads the options in the order sent, the scenarios, the facts to check and the references", () => {
+    const sections = toLmSections({
+      options: [
+        { option: "repayment_plan", status: "not_met", reason: "The surplus is too low.", passage_ids: ["p1"] },
+        { option: "forbearance", status: "not_met", reason: "", passage_ids: [] },
+      ],
+      scenarios: [{ label: "Temporary", change: "hardship_duration", explanation: "Hypothetical: it differs.", figures: [{ ref: "what_if.1.forbearance", value: "met", working: "a: met" }] }],
+      facts_to_check: ["The date received."],
+      guideline_references: [{ passage_id: "p1", summary: "Why" }],
+    });
+    expect(sections.options.map((o) => [o.option, o.reason])).toEqual([
+      ["repayment_plan", "The surplus is too low."],
+      ["forbearance", "not available"],
+    ]);
+    expect(sections.scenarios[0].figures).toEqual([{ ref: "what_if.1.forbearance", value: "met", working: "a: met" }]);
+    expect(sections.facts_to_check).toEqual(["The date received."]);
+    expect(sections.guideline_references).toEqual([{ passage_id: "p1", summary: "Why" }]);
+  });
+
+  it("lists what the checks removed by place and reason, from the draft and the research, without the removed text", () => {
+    const real = realAngelaRecommendation();
+    real.report!.report.guardrail_results = {
+      removed: [{ where: "option_reasons[0]", text: "All conditions are met.", reason: "unsupported option claim" }],
+      research: { removed: [{ where: "scenarios[1]", reason: "empty explanation" }] },
+    };
+    expect(toLmRecommendation(real).removals).toEqual([
+      { part: "option_reasons[0]", reason: "unsupported option claim" },
+      { part: "scenarios[1]", reason: "empty explanation" },
+    ]);
+  });
+
+  it("logs every agent with its runs, skills and tool calls, and keeps only the three steps as steps", () => {
+    const real = realAngelaRecommendation();
+    const [first] = real.report!.agent_runs;
+    real.report!.agent_runs = [
+      ...real.report!.agent_runs,
+      { ...first, agent: "regulation_researcher", attempt: 1, status: "failed", skills: ["regx-incomplete-application@1"] },
+      { ...first, agent: "regulation_researcher", attempt: 2, status: "succeeded", skills: ["regx-incomplete-application@1"] },
+    ];
+    real.report!.agent_tool_calls = [{ agent: "regulation_researcher", scope: "topic:missing_document", tool: "get_case_facts", result_summary: "Read the case facts.", evidence_refs: [], error: null }];
+    const out = toLmRecommendation(real);
+    expect(out.agent_runs.map((a) => a.agent)).toEqual(["researcher", "writer", "critic"]);
+    expect(out.run_log.map((e) => e.agent)).toEqual(["regulation_researcher", "researcher", "writer", "critic"]);
+    expect(out.run_log[0]).toMatchObject({
+      runs: 2,
+      failed: 1,
+      skills: ["regx-incomplete-application@1"],
+      tool_calls: [{ tool: "get_case_facts", scope: "topic:missing_document", summary: "Read the case facts.", evidence_refs: [], error: null }],
+    });
+  });
+
   it("copes with report text that is missing", () => {
     expect(toLmSections({})).toEqual({
       lender_view: "",
       borrower_situation: "",
+      options: [],
+      scenarios: [],
+      facts_to_check: [],
+      guideline_references: [],
       missing_information: [],
       compliance_points: [],
       items_for_human_review: [],
@@ -238,5 +293,22 @@ describe("what a person sends", () => {
     });
     expect(out).toMatchObject({ report_status: "signed_off", pending_conditions: 3 });
     expect(out.sign_off.statement).toBe("Records a review. Not a decision.");
+  });
+});
+
+describe("what the pipeline adds to the recommendation", () => {
+  const signed = { id: "s1", report_version: 1, signed_by: SAMPLE_USER_ID, role: "loss_mitigation", signed_at: "2026-11-24T10:00:00Z", note: null, statement: "Records a review. Not a decision." };
+
+  it("says the report is out of date only when the backend does", () => {
+    expect(toLmRecommendation(realAngelaRecommendation()).report_out_of_date).toBe(false);
+    expect(toLmRecommendation({ ...realAngelaRecommendation(), report_out_of_date: true }).report_out_of_date).toBe(true);
+  });
+
+  it("keeps that a sign-off was of an earlier report", () => {
+    const real = realAngelaRecommendation();
+    real.report!.sign_offs = [{ ...signed, current: false }, { ...signed, id: "s2", current: true }];
+    const [earlier, now] = toLmRecommendation(real).sign_offs;
+    expect(earlier.current).toBe(false);
+    expect(now.current).toBeUndefined(); // current is the ordinary case
   });
 });

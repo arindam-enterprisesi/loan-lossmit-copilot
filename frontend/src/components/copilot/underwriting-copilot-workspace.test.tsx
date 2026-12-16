@@ -19,10 +19,10 @@ const reason = (text: string) => fireEvent.change(screen.getByLabelText("Reason 
 const condition = (n: number) => within(screen.getByTestId(`condition-uwc-${n}`));
 
 describe("UnderwritingCopilotWorkspace before a run", () => {
-  it("says nothing has been run and offers Run copilot, with no agents or report", async () => {
+  it("says nothing has been run and offers Run agent, with no agents or report", async () => {
     renderScreen();
     expect(await screen.findByText(/No underwriting report yet for Daniel Reyes — purchase/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run copilot" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Run agent" })).toBeEnabled();
     expect(screen.queryByRole("list", { name: "Agent progress" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Findings" })).not.toBeInTheDocument();
   });
@@ -202,7 +202,7 @@ describe("UnderwritingCopilotWorkspace during a run", () => {
   it("shows the agents working and the report once they are done, with Run disabled in between", async () => {
     renderScreen();
     await screen.findByText(/No underwriting report yet/);
-    fireEvent.click(screen.getByRole("button", { name: "Run copilot" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run agent" }));
     expect(await screen.findByRole("list", { name: "Agent progress" })).toBeInTheDocument();
     expect(screen.getByText("Writing the report")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Run/ })).toBeDisabled();
@@ -217,7 +217,7 @@ describe("UnderwritingCopilotWorkspace during a run", () => {
 describe("UnderwritingCopilotWorkspace for a case the agents cannot read", () => {
   it("says so, with Try again, and stays out of the way", async () => {
     renderScreen(mockCases.filter((c) => c.id === ANGELA_CASE_ID));
-    fireEvent.click(await screen.findByRole("button", { name: "Run copilot" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run agent" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("There is nothing for the agents to work from on this case yet.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Agent progress" })).not.toBeInTheDocument();

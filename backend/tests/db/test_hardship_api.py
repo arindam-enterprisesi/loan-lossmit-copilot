@@ -18,7 +18,6 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.demo.hardship import SEED_FILE, seed_hardship_profile
 from app.db.enums import HardshipSource, Role
 from app.db.models import Document, Line, Page
 from app.db.seed import case_id, seed
@@ -27,6 +26,7 @@ from app.llm.samples import load_lines
 from app.prompts.schemas.hardship import hardship_profile_model, load_hardship_config
 from app.services import hardship_runs
 from tests.db.conftest import auth_headers
+from tests.samples.hardship import SEED_FILE, seed_hardship_profile
 
 ANGELA = case_id("Angela Whitfield — hardship")  # loss_mitigation
 DANIEL = case_id("Daniel Reyes — purchase")  # underwriting
@@ -44,7 +44,7 @@ def url(case: uuid.UUID | str) -> str:
 
 
 async def get(
-    client: httpx.AsyncClient, case: uuid.UUID | str = ANGELA, role: Role = Role.LM_SPECIALIST
+    client: httpx.AsyncClient, case: uuid.UUID | str = ANGELA, role: Role = Role.LOSS_MITIGATION
 ) -> httpx.Response:
     return await client.get(url(case), headers=auth_headers(role))
 
@@ -323,7 +323,7 @@ async def test_the_case_of_another_pillar_is_a_404_for_the_loss_mitigation_speci
 ) -> None:
     await seed_hardship_profile(session, DANIEL)  # even a stray profile on an underwriting case
 
-    response = await get(docs_client, DANIEL, Role.LM_SPECIALIST)
+    response = await get(docs_client, DANIEL, Role.LOSS_MITIGATION)
 
     assert response.status_code == 404 and response.json()["message"] == "Case not found"
 

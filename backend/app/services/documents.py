@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.db.enums import DocumentStatus, DocumentType, JobStatus
+from app.db.enums import DocumentStatus, DocumentType, JobStatus, SuppliedBy
 from app.db.models import Document, Flag, Job, Page
 from app.services import audit
 from app.services import flags as flag_service
@@ -140,6 +140,7 @@ async def upload_documents(
     case_id: uuid.UUID,
     files: list[ValidatedFile],
     declared_type: DocumentType | None,
+    supplied_by: SuppliedBy = SuppliedBy.STAFF,
 ) -> UploadResult:
     """Store the files, record them, and queue one ingestion job for all of them.
 
@@ -172,6 +173,8 @@ async def upload_documents(
                     size_bytes=file.size_bytes,
                     declared_type=declared_type.value if declared_type else None,
                     status=DocumentStatus.UPLOADED,
+                    uploaded_by=uuid.UUID(user.id),
+                    supplied_by=supplied_by,
                     # Distinct and increasing, so upload order survives and "earlier" is exact.
                     created_at=started + timedelta(microseconds=index),
                 )

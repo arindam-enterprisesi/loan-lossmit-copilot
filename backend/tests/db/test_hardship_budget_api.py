@@ -23,7 +23,6 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.demo.hardship import load_seed_profile, seed_hardship_profile
 from app.db.enums import Role
 from app.db.models import AnalysisRun
 from app.db.seed import case_id, seed
@@ -36,6 +35,7 @@ from app.worker import run_hardship_reading
 from tests.db.conftest import FakeQueue, auth_headers
 from tests.db.test_hardship_api import add_letter
 from tests.db.test_income_api import seed_document
+from tests.samples.hardship import load_seed_profile, seed_hardship_profile
 
 ANGELA = case_id("Angela Whitfield — hardship")
 DANIEL = case_id("Daniel Reyes — purchase")
@@ -55,7 +55,7 @@ async def seeded(session: AsyncSession) -> None:
     await seed(session, "demo-pass")
 
 
-def headers(role: Role = Role.LM_SPECIALIST) -> dict[str, str]:
+def headers(role: Role = Role.LOSS_MITIGATION) -> dict[str, str]:
     return auth_headers(role)
 
 
@@ -183,7 +183,7 @@ class BrokenLabeller:
         raise RuntimeError("PINEBROOK MORTGAGE SERVICING 1,720.00")
 
 
-async def start(client: httpx.AsyncClient, role: Role = Role.LM_SPECIALIST) -> httpx.Response:
+async def start(client: httpx.AsyncClient, role: Role = Role.LOSS_MITIGATION) -> httpx.Response:
     return await client.post(BASE, headers=headers(role))
 
 
@@ -215,7 +215,7 @@ async def read_letter(
     return accepted
 
 
-async def latest(client: httpx.AsyncClient, role: Role = Role.LM_SPECIALIST) -> dict[str, Any]:
+async def latest(client: httpx.AsyncClient, role: Role = Role.LOSS_MITIGATION) -> dict[str, Any]:
     response = await client.get(f"{BASE}/latest", headers=headers(role))
     assert response.status_code == 200, response.text
     return response.json()  # type: ignore[no-any-return]
@@ -861,7 +861,7 @@ async def test_a_line_with_no_statements_cannot_be_adjusted_against_them(
 # --- who may act -----------------------------------------------------------------------------
 
 
-async def test_only_the_specialist_confirms_and_adjusts_and_the_admin_gets_403(
+async def test_the_underwriter_cannot_confirm_or_adjust(
     docs_client: httpx.AsyncClient,
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
@@ -869,7 +869,7 @@ async def test_only_the_specialist_confirms_and_adjusts_and_the_admin_gets_403(
     body = await ready(docs_client, session, session_factory)
     line = row(body, "Other")["id"]
 
-    for role in (Role.ADMIN, Role.UNDERWRITER):
+    for role in (Role.UNDERWRITER,):
         assert (
             await docs_client.put(confirm_url(), json={"intent": {}}, headers=headers(role))
         ).status_code == 403

@@ -11,9 +11,11 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 
+import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.demo.servicing import seed_servicing_accounts
 from app.db.enums import Pillar, Role
 from app.db.models import Case, User
 from app.db.session import get_engine, get_sessionmaker
@@ -24,11 +26,14 @@ from app.settings import get_settings
 # Fixed namespace so every run (and every machine) derives the same IDs.
 SEED_NAMESPACE = uuid.UUID("6f1c5d1e-3b0a-4c64-9a53-0d4f7b2f8e11")
 
-# One demo user per role: (username, display name, role).
+# A demo user for each role, and a second loss mitigation specialist so that a second review can be
+# recorded by a different person: (username, display name, role).
 DEMO_USERS: tuple[tuple[str, str, Role], ...] = (
     ("underwriter", "Demo Underwriter", Role.UNDERWRITER),
-    ("lm_specialist", "Demo Loss Mitigation Specialist", Role.LM_SPECIALIST),
+    ("lm_specialist", "Demo Loss Mitigation Specialist", Role.LOSS_MITIGATION),
     ("admin", "Demo Administrator", Role.ADMIN),
+    ("lm_reviewer", "Demo Loss Mitigation Reviewer", Role.LOSS_MITIGATION),
+    ("admin2", "Demo Second Administrator", Role.ADMIN),
 )
 
 # (title, pillar, case_ref, username of the creating user)
@@ -93,11 +98,20 @@ async def seed(session: AsyncSession, demo_password: str) -> SeedResult:
     return SeedResult(users_created, cases_created)
 
 
+async def keep_only_admin_accounts(session: AsyncSession) -> None:
+    """Admin is the only staff role in use: switch the other demo accounts off. The rows stay
+    (cases and history point at them). Not part of ``seed`` so tests keep every role."""
+    others = [user_id(u) for u, _, role in DEMO_USERS if role is not Role.ADMIN]
+    await session.execute(sa.update(User).where(User.id.in_(others)).values(is_active=False))
+
+
 async def _main() -> None:
     password = get_settings().demo_password.get_secret_value()
     try:
         async with get_sessionmaker()() as session:
             result = await seed(session, password)
+            await keep_only_admin_accounts(session)
+            await seed_servicing_accounts(session)
             await session.commit()
     finally:
         await get_engine().dispose()

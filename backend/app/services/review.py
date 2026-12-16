@@ -21,8 +21,8 @@ from typing import Literal
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import DocTypeSource, DocumentStatus, FlagStatus, JobStatus, ReviewStatus
-from app.db.models import Document, ExtractionRun, Job
+from app.db.enums import DocTypeSource, DocumentStatus, FlagStatus, JobStatus, Market, ReviewStatus
+from app.db.models import Case, Document, ExtractionRun, Job
 from app.db.models import Field as FieldRow
 from app.services import audit, flags
 from app.services.document_config import (
@@ -118,7 +118,9 @@ async def review_field(
     if action == "correct":
         kind = cfg.kind_of(run.doc_type, name)
         text = stored_text(kind, value)
-        normalized = normalize(kind, text) if text else None
+        market = await session.scalar(sa.select(Case.market).where(Case.id == document.case_id))
+        day_first = market == Market.BARBADOS
+        normalized = normalize(kind, text, day_first=day_first) if text else None
         if not text or (kind in _KIND_NAMES and normalized is None):
             wanted = _KIND_NAMES.get(kind, "a value")
             raise InvalidValueError(f"{cfg.field_label(run.doc_type, name)} must be {wanted}")
@@ -225,6 +227,7 @@ async def set_document_type(
     )
     await session.commit()
     if job is None:
+        await _recalculate(session, document.case_id)
         return TypeChange(document, None)
     try:
         await queue.enqueue(
@@ -243,8 +246,15 @@ async def set_document_type(
         raise UploadFailedError(
             "queue_unavailable", "The type was saved but could not be queued. Please try again."
         ) from exc
+    await _recalculate(session, document.case_id)
     await session.refresh(job)
     return TypeChange(document, job)
+
+
+async def _recalculate(session: AsyncSession, case_id: uuid.UUID) -> None:
+    from app.services import case_pipeline  # it reads confirmations through the analyses
+
+    await case_pipeline.refresh_code_stages(session, case_id)
 
 
 def _value(member: DocTypeSource | None) -> str | None:

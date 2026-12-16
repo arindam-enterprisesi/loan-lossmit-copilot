@@ -53,3 +53,47 @@ def test_the_worker_uses_the_settings() -> None:
 
     assert WorkerSettings.job_timeout == get_settings().worker_job_timeout
     assert WorkerSettings.max_jobs == get_settings().worker_max_jobs
+
+
+STRONG_SECRET = "x" * 32
+
+
+def test_dev_keeps_the_demo_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("APP_ENV", raising=False)
+    settings = Settings(_env_file=None)
+    assert settings.app_env == "dev"
+    assert settings.jwt_secret.get_secret_value() == "change-me"
+
+
+@pytest.mark.parametrize("secret", ["change-me", "short", "x" * 31])
+def test_production_refuses_a_weak_signing_secret(
+    monkeypatch: pytest.MonkeyPatch, secret: str
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET", secret)
+    monkeypatch.setenv("DEMO_PASSWORD", "not-the-default")
+    with pytest.raises(ValueError, match="JWT_SECRET"):
+        Settings(_env_file=None)
+
+
+def test_production_refuses_the_default_demo_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET", STRONG_SECRET)
+    monkeypatch.delenv("DEMO_PASSWORD", raising=False)
+    with pytest.raises(ValueError, match="DEMO_PASSWORD"):
+        Settings(_env_file=None)
+
+
+def test_production_starts_with_real_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET", STRONG_SECRET)
+    monkeypatch.setenv("DEMO_PASSWORD", "not-the-default")
+    assert Settings(_env_file=None).app_env == "production"
+
+
+def test_the_error_does_not_print_the_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET", "hunter2")
+    with pytest.raises(ValueError) as caught:
+        Settings(_env_file=None)
+    assert "hunter2" not in str(caught.value)

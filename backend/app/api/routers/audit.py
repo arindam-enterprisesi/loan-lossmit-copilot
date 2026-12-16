@@ -13,9 +13,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_permission
 from app.api.schemas.audit import AuditPage, event_from_row
-from app.db.enums import Role
+from app.db.enums import Permission
 from app.db.session import get_session
 from app.services import audit
 from app.services import cases as case_service
@@ -24,7 +24,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/audit",
     tags=["audit"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -44,7 +44,7 @@ async def list_case_audit(
     ] = None,
 ) -> AuditPage:
     """A case's events, newest first. Filter by action or entity_type; page by before."""
-    if await case_service.get_case(session, user.role, case_id) is None:
+    if await case_service.get_case(session, user.role, case_id, case_service.ANY_PRODUCT) is None:
         raise case_not_found()
     rows = await audit.list_events(
         session, case_id, action=action, entity_type=entity_type, limit=limit, before=before

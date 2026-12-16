@@ -6,19 +6,51 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import MetaData, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-import app.db.models  # noqa: F401  (registers every table on Base.metadata)
-from app.db.base import Base
+import app.db.models  # noqa: F401  (registers every table on Base.metadata and SapBase.metadata)
+from app.db.base import NAMING_CONVENTION, SAP_SCHEMA, Base, SapBase
 from app.settings import get_settings
 
 config = context.config
 if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-target_metadata = Base.metadata
+
+class _Metadatas(list[MetaData]):
+    """Both metadata objects, carrying the naming convention Alembic looks for on a single one.
+
+    Alembic reads ``target_metadata.naming_convention`` so that constraints made by ``op`` (the
+    CHECK of an ``sa.Enum``, say) get the same names as the models give them. A plain list has no
+    such attribute, and every enum CHECK would silently lose its ``ck_<table>_`` name.
+    """
+
+    naming_convention = NAMING_CONVENTION
+
+
+# Two metadata objects: the copilot's tables (public) and the SAP replica (schema ``sap``).
+target_metadata = _Metadatas([Base.metadata, SapBase.metadata])
+_SCHEMAS = {None, SAP_SCHEMA}
+
+
+def _include_object(
+    obj: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
+    """Only look at the default schema and ``sap``; ignore anything else in the database."""
+    if type_ == "table":
+        return getattr(obj, "schema", None) in _SCHEMAS
+    return True
+
+
+def _configure(**kwargs: object) -> None:
+    context.configure(
+        target_metadata=target_metadata,
+        include_schemas=True,
+        include_object=_include_object,
+        **kwargs,  # type: ignore[arg-type]
+    )
 
 
 def _url() -> str:
@@ -27,18 +59,13 @@ def _url() -> str:
 
 
 def run_migrations_offline() -> None:
-    context.configure(
-        url=_url(),
-        target_metadata=target_metadata,
-        literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
-    )
+    _configure(url=_url(), literal_binds=True, dialect_opts={"paramstyle": "named"})
     with context.begin_transaction():
         context.run_migrations()
 
 
 def _do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    _configure(connection=connection)
     with context.begin_transaction():
         context.run_migrations()
 

@@ -514,6 +514,23 @@ async def run_pipeline_job(
         )
     else:
         await _update_job(session_factory, job_id, status=JobStatus.SUCCEEDED, progress=1.0)
+    await _recalculate_cases(session_factory, document_ids)
+
+
+async def _recalculate_cases(
+    session_factory: async_sessionmaker[AsyncSession], document_ids: Sequence[uuid.UUID]
+) -> None:
+    """The documents are read: bring a loss mitigation case's code-only stages up to date."""
+    from app.services import case_pipeline  # it uses this module
+
+    async with session_factory() as session:
+        cases = (
+            await session.scalars(
+                sa.select(Document.case_id).where(Document.id.in_(document_ids)).distinct()
+            )
+        ).all()
+        for case_id in cases:
+            await case_pipeline.refresh_code_stages(session, case_id)
 
 
 __all__ = [

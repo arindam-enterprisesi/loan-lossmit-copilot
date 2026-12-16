@@ -12,9 +12,27 @@ import asyncio
 import json
 import sys
 
-from app.rag.answer import NO_SUPPORT, ask
+from app.rag import meaning
+from app.rag.answer import NO_SUPPORT, CheckedAnswer, ask
 from app.rag.sources import SOURCE_SETS
-from app.rag.store import get_rag_store
+from app.rag.store import Retrieval, get_rag_store
+
+
+async def _prepared() -> None:
+    """With hybrid retrieval, have the passages' vectors ready before the question is searched."""
+    store = get_rag_store()
+    if store.config.retrieval == "hybrid":
+        await meaning.prepare(store)
+
+
+async def _search(question: str, source_set: str) -> Retrieval:
+    await _prepared()
+    return await get_rag_store().retrieve(question, source_set)
+
+
+async def _answer(question: str, source_set: str, provider: str | None) -> CheckedAnswer:
+    await _prepared()
+    return await ask(question, source_set, provider=provider)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,10 +45,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.search_only:
-        for hit in get_rag_store().search(args.question, args.source_set):
-            print(f"{hit.score:6.2f} {hit.coverage:4.2f} {hit.passage.id}  {hit.passage.heading}")
+        found = asyncio.run(_search(args.question, args.source_set))
+        for hit in found.hits:
+            similarity = "   -" if hit.similarity is None else f"{hit.similarity:4.2f}"
+            print(
+                f"{hit.score:6.2f} {similarity} {'+'.join(hit.found_by):14} "
+                f"{hit.passage.id}  {hit.passage.heading}"
+            )
+        why = f" ({found.record.reason})" if found.record.reason else ""
+        print(f"search: {found.record.mode}{why}")
         return 0
-    answer = asyncio.run(ask(args.question, args.source_set, provider=args.provider))
+    answer = asyncio.run(_answer(args.question, args.source_set, args.provider))
     if args.json:
         print(json.dumps(answer.public(), indent=2))
         return 0

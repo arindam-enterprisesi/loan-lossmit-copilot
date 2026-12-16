@@ -10,6 +10,7 @@
 import { evidenceOf, percentFromWorking, shownValue, stepOf, type RealCalc, type RealRef } from "./calc-real";
 import { humanize } from "./format";
 import { monthLabel } from "./hardship";
+import type { Job } from "./types";
 import type {
   Budget,
   BudgetAdjustmentRequest,
@@ -103,6 +104,8 @@ export interface RealHardshipAssessment {
   checks: RealCheck[];
   budget_flags: RealFlag[];
   budget_note: string | null;
+  /** Only on the answer to a confirmation. */
+  resumed_job?: Job | null;
 }
 
 // --- the lists a correction chooses from ------------------------------------------------------
@@ -374,6 +377,7 @@ export function toHardshipAssessment(real: RealHardshipAssessment, caseId: strin
     budget: budgetFrom(real),
     measures: measuresFrom(real.measures),
     budget_note: real.budget_note,
+    ...(real.resumed_job ? { resumed_job: real.resumed_job } : {}),
   };
 }
 

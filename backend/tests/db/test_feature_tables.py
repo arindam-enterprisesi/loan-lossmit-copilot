@@ -24,7 +24,10 @@ async def _columns(conn: AsyncConnection, table: str) -> set[str]:
     rows = await conn.execute(
         sa.text(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = :t"
+            "WHERE table_schema = 'public' AND table_name = :t "
+            "AND column_name NOT IN ('tenant_id', 'source_system', 'source_table', "
+            "'source_record_key', 'verified_at', 'verified_by', "
+            "'confidence_score', 'record_version')"
         ),
         {"t": table},
     )
@@ -47,12 +50,14 @@ async def test_the_tables_have_the_schema_docs_columns(conn: AsyncConnection) ->
         "case_id purpose occupancy property_value loan_amount proposed_housing_payment "
         "funds_to_close created_by updated_by updated_at created_at"
     )
-    assert await _columns(conn, "loan_scenarios") == set(scenario.split())
+    assert await _columns(conn, "loan_scenarios") - {"currency_code"} == set(scenario.split())
     record = (
         "id case_id loan_id investor unpaid_balance monthly_payment principal_interest escrow "
         "next_due_date months_delinquent arrears_amount source created_at"
     )
-    assert await _columns(conn, "loan_records") == set(record.split())
+    assert await _columns(conn, "loan_records") - {"currency_code", "common_loan_id"} == set(
+        record.split()
+    )
 
 
 async def test_transactions_have_the_docs_columns_and_the_ones_that_keep_the_original(
@@ -65,7 +70,9 @@ async def test_transactions_have_the_docs_columns_and_the_ones_that_keep_the_ori
     # original_category: what the system labelled, kept when a person reclassifies (rule 6);
     # needs_review: the labeller left it "other"; sourced: a person marked a deposit as sourced.
     extra = "original_category needs_review sourced review_reason updated_by updated_at created_at"
-    assert await _columns(conn, "transactions") == set(doc.split()) | set(extra.split())
+    assert await _columns(conn, "transactions") - {"currency_code"} == set(doc.split()) | set(
+        extra.split()
+    )
 
 
 async def test_obligations_and_budget_lines_have_the_docs_columns_and_the_audit_ones(
@@ -75,11 +82,11 @@ async def test_obligations_and_budget_lines_have_the_docs_columns_and_the_audit_
         "id run_id case_id creditor kind monthly_payment balance source counts_toward_dti reason"
     )
     obligations_extra = "original_counts_toward_dti review_reason updated_by updated_at created_at"
-    assert await _columns(conn, "obligations") == set(obligations.split()) | set(
-        obligations_extra.split()
-    )
+    assert await _columns(conn, "obligations") - {"currency_code"} == set(
+        obligations.split()
+    ) | set(obligations_extra.split())
     budget = "id run_id category stated_amount observed_amount adjusted_amount adjustment_reason"
-    assert await _columns(conn, "budget_lines") == set(budget.split()) | set(
+    assert await _columns(conn, "budget_lines") - {"currency_code"} == set(budget.split()) | set(
         ["flagged", "updated_by", "updated_at", "created_at"]
     )
 

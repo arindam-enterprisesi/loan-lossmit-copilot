@@ -1,7 +1,8 @@
-"""Current-user dependency and per-router role checks. No database needed.
+"""Current-user dependency and permission checks. No database needed.
 
-The real app has no role-restricted routers yet, so these tests mount throwaway
-routers built with the same ``require_roles`` dependency that feature routers will use.
+These tests mount throwaway routers built with the same ``require_permission`` dependency
+the feature routers use, and trust the token in place of the account lookup (which has its own
+tests in tests/db/test_account_access.py).
 """
 
 from __future__ import annotations
@@ -15,26 +16,31 @@ import pytest
 import pytest_asyncio
 from fastapi import APIRouter, Depends, FastAPI
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import (
+    AccountLookup,
+    get_account_lookup,
+    get_current_user,
+    require_permission,
+)
 from app.api.errors import register_error_handlers
-from app.db.enums import Role
+from app.db.enums import Permission, Role
+from app.services.auth_config import can
 from app.services.security import CurrentUser, create_access_token
 
 USERS = {
     role: CurrentUser(id=f"id-{role.value}", name=role.value.title(), role=role) for role in Role
 }
 
-# path -> roles allowed there
+# path -> (the permission it asks for, the roles that hold it)
 ROUTES = {
-    "/underwriting/ping": {Role.UNDERWRITER},
-    "/loss-mitigation/ping": {Role.LM_SPECIALIST},
-    "/shared/ping": {Role.UNDERWRITER, Role.LM_SPECIALIST},
-    "/admin/ping": {Role.ADMIN},
+    "/underwriting/ping": (Permission.UNDERWRITING_REVIEW, {Role.UNDERWRITER, Role.ADMIN}),
+    "/loss-mitigation/ping": (Permission.LOSS_MITIGATION_ACT, {Role.LOSS_MITIGATION, Role.ADMIN}),
+    "/shared/ping": (Permission.STAFF, {Role.UNDERWRITER, Role.LOSS_MITIGATION, Role.ADMIN}),
 }
 
 
-def _router(prefix: str, *roles: Role) -> APIRouter:
-    router = APIRouter(prefix=prefix, dependencies=[Depends(require_roles(*roles))])
+def _router(prefix: str, permission: Permission) -> APIRouter:
+    router = APIRouter(prefix=prefix, dependencies=[Depends(require_permission(permission))])
 
     @router.get("/ping")
     async def ping() -> dict[str, str]:
@@ -43,13 +49,19 @@ def _router(prefix: str, *roles: Role) -> APIRouter:
     return router
 
 
+async def _trust_the_token() -> AccountLookup:
+    async def lookup(claims: CurrentUser) -> CurrentUser:
+        return claims
+
+    return lookup
+
+
 def _app() -> FastAPI:
     app = FastAPI()
     register_error_handlers(app)
-    app.include_router(_router("/underwriting", Role.UNDERWRITER))
-    app.include_router(_router("/loss-mitigation", Role.LM_SPECIALIST))
-    app.include_router(_router("/shared", Role.UNDERWRITER, Role.LM_SPECIALIST))
-    app.include_router(_router("/admin", Role.ADMIN))
+    app.dependency_overrides[get_account_lookup] = _trust_the_token
+    for path, (permission, _) in ROUTES.items():
+        app.include_router(_router(path.removesuffix("/ping"), permission))
 
     @app.get("/me")
     async def me(user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict[str, str]:
@@ -75,7 +87,7 @@ async def test_each_role_against_each_router(
     client: httpx.AsyncClient, role: Role, path: str
 ) -> None:
     response = await client.get(path, headers=_bearer(USERS[role]))
-    if role in ROUTES[path]:
+    if role in ROUTES[path][1]:
         assert response.status_code == 200
     else:
         assert response.status_code == 403
@@ -85,17 +97,19 @@ async def test_each_role_against_each_router(
         }
 
 
-async def test_admin_is_not_implicitly_allowed(client: httpx.AsyncClient) -> None:
-    response = await client.get("/underwriting/ping", headers=_bearer(USERS[Role.ADMIN]))
-    assert response.status_code == 403
+@pytest.mark.parametrize("permission", list(Permission))
+def test_admin_holds_every_staff_permission_and_a_borrower_none(permission: Permission) -> None:
+    portal_only = permission is Permission.BORROWER_APPLY
+    assert can(Role.ADMIN, permission) is not portal_only
+    assert can(Role.BORROWER, permission) is portal_only
 
 
 async def test_current_user_comes_from_the_token(client: httpx.AsyncClient) -> None:
-    response = await client.get("/me", headers=_bearer(USERS[Role.LM_SPECIALIST]))
+    response = await client.get("/me", headers=_bearer(USERS[Role.LOSS_MITIGATION]))
     assert response.json() == {
-        "id": "id-lm_specialist",
-        "name": "Lm_Specialist",
-        "role": "lm_specialist",
+        "id": "id-loss_mitigation",
+        "name": "Loss_Mitigation",
+        "role": "loss_mitigation",
     }
 
 
@@ -119,13 +133,13 @@ async def test_bad_authorization_header_is_401(client: httpx.AsyncClient, header
 async def test_expired_token_is_401(client: httpx.AsyncClient) -> None:
     old = datetime.now(UTC) - timedelta(days=2)
     token = create_access_token(USERS[Role.ADMIN], expires_minutes=5, now=old)
-    response = await client.get("/admin/ping", headers={"Authorization": f"Bearer {token}"})
+    response = await client.get("/shared/ping", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
 
 
 async def test_token_from_another_secret_is_401(client: httpx.AsyncClient) -> None:
     token = create_access_token(USERS[Role.ADMIN], secret="not-our-secret")
-    response = await client.get("/admin/ping", headers={"Authorization": f"Bearer {token}"})
+    response = await client.get("/shared/ping", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
 
 

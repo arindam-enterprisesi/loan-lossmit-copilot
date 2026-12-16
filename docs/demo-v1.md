@@ -13,7 +13,7 @@ cd frontend && npm run dev            # http://localhost:3000 (NEXT_PUBLIC_USE_M
 ```
 
 Fallbacks: if no model provider works, use `ARGS="--upload --fake-reader"` (rule-based reader, same
-figures, no agents). If S3 is down, `ARGS=` seeds the cases and the sample reports without documents.
+figures, no agents). If S3 is down, `ARGS=` seeds the users, cases and loan record without documents.
 Check `uv run python -m app.llm.smoke --provider anthropic` passes first.
 
 Log in as `underwriter` (Daniel) and `lm_specialist` (Angela), password `DEMO_PASSWORD` (default `demo`).

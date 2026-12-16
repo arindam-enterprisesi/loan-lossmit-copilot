@@ -17,7 +17,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CaseIdPath, case_not_found, get_current_user, require_roles
+from app.api.deps import (
+    CaseIdPath,
+    case_not_found,
+    get_current_user,
+    require_open_file,
+    require_permission,
+)
 from app.api.errors import ApiError
 from app.api.schemas.income import (
     ComponentReviewIn,
@@ -26,7 +32,7 @@ from app.api.schemas.income import (
     analysis_from_view,
 )
 from app.api.schemas.jobs import JobOut
-from app.db.enums import Role
+from app.db.enums import Permission
 from app.db.session import get_session
 from app.services import cases as case_service
 from app.services import income_runs
@@ -38,7 +44,7 @@ from app.services.security import CurrentUser
 router = APIRouter(
     prefix="/cases/{case_id}/income-analysis",
     tags=["income"],
-    dependencies=[Depends(require_roles(Role.UNDERWRITER, Role.LM_SPECIALIST, Role.ADMIN))],
+    dependencies=[Depends(require_permission(Permission.STAFF))],
 )
 
 User = Annotated[CurrentUser, Depends(get_current_user)]
@@ -60,6 +66,7 @@ async def run_income_analysis(
 ) -> IncomeRunAccepted:
     """Queue an analysis of the case's documents. Poll the job, then read ``/latest``."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         run, job = await income_runs.start_run(session, queue, user, case_id)
     except UploadFailedError as exc:
@@ -94,6 +101,7 @@ async def review_income_component(
 ) -> IncomeAnalysisOut:
     """Include or exclude a component, with a reason. The candidate is recalculated at once."""
     await _visible(session, user, case_id)
+    await require_open_file(session, case_id)
     try:
         wanted = uuid.UUID(component_id)
     except ValueError:

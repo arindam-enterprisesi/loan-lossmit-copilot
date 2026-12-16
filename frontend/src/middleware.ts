@@ -3,7 +3,7 @@ import { mocksOn } from "@/lib/backend-url";
 import { safeNextPath, TOKEN_COOKIE } from "@/lib/session";
 
 /**
- * In real mode every page except the sign-in page needs a token cookie. Without one, a page sends
+ * In real mode every page except sign-in and borrower sign-up needs a token cookie. Without one, a page sends
  * the person to /login (remembering where they were going) and an API call answers 401. With the
  * demo data on there is no sign-in at all.
  */
@@ -11,7 +11,9 @@ export function middleware(request: NextRequest) {
   if (mocksOn()) return NextResponse.next();
 
   const { pathname, search } = request.nextUrl;
-  if (pathname === "/login" || pathname.startsWith("/api/session/")) return NextResponse.next();
+  if (pathname === "/login" || pathname === "/apply/register" || pathname.startsWith("/api/session/")) {
+    return NextResponse.next();
+  }
   if (request.cookies.get(TOKEN_COOKIE)?.value) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {

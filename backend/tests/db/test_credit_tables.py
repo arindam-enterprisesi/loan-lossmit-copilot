@@ -18,7 +18,10 @@ async def _columns(conn: AsyncConnection, table: str) -> set[str]:
     rows = await conn.execute(
         sa.text(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = :t"
+            "WHERE table_schema = 'public' AND table_name = :t "
+            "AND column_name NOT IN ('tenant_id', 'source_system', 'source_table', "
+            "'source_record_key', 'verified_at', 'verified_by', "
+            "'confidence_score', 'record_version')"
         ),
         {"t": table},
     )
@@ -65,7 +68,7 @@ async def test_the_tables_have_the_schema_docs_columns_and_the_evidence_links(
         ),
     }
     for table, columns in expected.items():
-        assert await _columns(conn, table) == set(columns.split()), table
+        assert await _columns(conn, table) - {"currency_code"} == set(columns.split()), table
 
 
 async def test_a_score_is_a_real_bureau_score_and_is_not_representative_unless_marked(

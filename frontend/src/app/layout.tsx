@@ -18,7 +18,7 @@ const sourceSerif = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
-  title: "Mortgage Copilot",
+  title: "AI Loan Copilot",
   description:
     "Loan Processing and Loss Mitigation copilot. Synthetic data, for demonstration only.",
 };

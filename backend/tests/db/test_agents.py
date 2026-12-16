@@ -17,21 +17,19 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.config import AgentsConfig, get_agents_config
 from app.agents.jobs import run_agents_job
-from app.agents.lm import run_lm_agents
-from app.agents.underwriting import run_underwriting
-from app.db.demo.hardship import seed_hardship_profile
-from app.db.demo.loan_record import seed_loan_record
-from app.db.enums import AgentName, AnalysisFeature, JobStatus, ReportKind, Role
+from app.agents.underwriting.run import run_underwriting
+from app.db.enums import AgentName, AnalysisFeature, JobStatus, Role
 from app.db.models import AgentRun, Calculation, Job
 from app.db.seed import case_id, seed
 from app.llm.gateway import Gateway
+from app.llm.models import model_override
 from app.llm.types import AdapterRequest, AdapterResponse
 from app.services import flags as flag_service
 from app.services import report_writer, reports
-from app.services.recommendation_runs import run_recommendation_rules
+from tests.agents.uw_fakes import Team
 from tests.db.conftest import FakeQueue, auth_headers
-from tests.db.test_hardship_budget_api import DATA
 from tests.llm.fakes import fake_config
 
 DANIEL = case_id("Daniel Reyes — purchase")
@@ -68,7 +66,8 @@ GOOD_DRAFT = {
 
 
 class RoutingModel:
-    """Replies by the output model asked for; records every request."""
+    """Replies by the output model asked for; records every request. A loss mitigation
+    sub-agent's tool turn gets no tool call, and its researchers find nothing."""
 
     name = "fake"
 
@@ -79,6 +78,8 @@ class RoutingModel:
 
     async def complete(self, request: AdapterRequest) -> AdapterResponse:
         self.requests.append(request)
+        if request.output_model is None:  # a tool turn: ready to answer at once
+            return AdapterResponse(text="I am ready.", input_tokens=10, output_tokens=10)
         name = request.output_model.__name__
         if name == "GuidelineAnswerResult":
             body: dict[str, Any] = {
@@ -89,7 +90,13 @@ class RoutingModel:
                 "comparison": None,
                 "facts_to_check": ["The date the application was received"],
             }
-        elif name in ("UnderwritingDraft", "LmDraft"):
+        elif name == "LmSupervisorDecision":
+            body = {"tasks": []}  # code then runs its default tasks
+        elif name == "GuidelineResearchNote":
+            body = {"references": [], "facts_to_check": [], "gaps": []}
+        elif name == "WhatIfNote":
+            body = {"scenarios": []}
+        elif name in ("UnderwritingDraft", "LmDraftV2"):
             body = (
                 self.writer_drafts.pop(0) if len(self.writer_drafts) > 1 else self.writer_drafts[0]
             )
@@ -100,7 +107,7 @@ class RoutingModel:
         return AdapterResponse(text=json.dumps(body), input_tokens=10, output_tokens=10)
 
     def count(self, name: str) -> int:
-        return sum(1 for r in self.requests if r.output_model.__name__ == name)
+        return sum(1 for r in self.requests if r.output_model and r.output_model.__name__ == name)
 
 
 def gateway(model: RoutingModel) -> Gateway:
@@ -110,6 +117,30 @@ def gateway(model: RoutingModel) -> Gateway:
 @pytest.fixture(autouse=True)
 async def seeded(session: AsyncSession) -> None:
     await seed(session, "demo-pass")
+
+
+def classic_config(**graph: Any) -> AgentsConfig:
+    """The shipped agent settings with the underwriting copilot's Researcher set to the classic
+    fixed questions (or other graph settings changed)."""
+    config = get_agents_config()
+    return config.model_copy(
+        update={
+            "graph": config.graph.model_copy(update={"agentic_underwriting": False, **graph}),
+            # These tests store the results they need; ``test_agent_inputs.py`` covers auto-run.
+            "inputs": config.inputs.model_copy(update={"auto_run": False}),
+        }
+    )
+
+
+@pytest.fixture(autouse=True)
+def classic_researcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about the classic Researcher; the agentic one has its own tests
+    (``test_agent_research.py``), because its fake model has to answer tool turns too."""
+    import app.agents.jobs as jobs
+    import app.agents.underwriting.run as underwriting
+
+    monkeypatch.setattr(underwriting, "get_agents_config", classic_config)
+    monkeypatch.setattr(jobs, "get_agents_config", classic_config)
 
 
 async def stored_assets(session: AsyncSession) -> None:
@@ -151,11 +182,18 @@ async def stored_assets(session: AsyncSession) -> None:
     await session.flush()
 
 
+def writing(*drafts: dict[str, Any], **kwargs: Any) -> Team:
+    """The Writer and the Critic of the classic path (the Critic has no tools)."""
+    return Team(drafts=list(drafts), critic_tools=False, **kwargs)
+
+
 async def test_underwriting_report_from_the_agents(session: AsyncSession) -> None:
     await stored_assets(session)
-    model = RoutingModel([BAD_DRAFT, GOOD_DRAFT])
+    model = RoutingModel([])  # the guideline assistant of the classic Researcher
+    team = writing(BAD_DRAFT, GOOD_DRAFT)
 
-    report = await run_underwriting(session, DANIEL, gateway=gateway(model))
+    with model_override(team.factory):
+        report = await run_underwriting(session, DANIEL, gateway=gateway(model))
     view = await reports.load_report_view(session, report)
 
     # Findings come from code, in review order, each with evidence (rule 2).
@@ -165,7 +203,7 @@ async def test_underwriting_report_from_the_agents(session: AsyncSession) -> Non
     ]
     assert all(f.evidence for f in view.findings)
     # The Critic's code checks sent the draft back once; the second draft is used.
-    assert model.count("UnderwritingDraft") == 2 and model.count("CriticVerdict") == 1
+    assert team.count("underwriting_writer") == 2 and team.count("critic") == 1
     assert [a.agent for a in view.agent_runs] == [
         AgentName.RESEARCHER,
         AgentName.WRITER,
@@ -183,9 +221,10 @@ async def test_underwriting_report_from_the_agents(session: AsyncSession) -> Non
 
 async def test_whatever_still_fails_is_removed(session: AsyncSession) -> None:
     await stored_assets(session)
-    model = RoutingModel([BAD_DRAFT])  # the Writer repeats its mistakes
+    team = writing(BAD_DRAFT)  # the Writer repeats its mistakes
 
-    report = await run_underwriting(session, DANIEL, gateway=gateway(model))
+    with model_override(team.factory):
+        report = await run_underwriting(session, DANIEL, gateway=gateway(RoutingModel([])))
 
     removed = {r["where"]: r["reason"] for r in report.guardrail_results["removed"]}
     assert removed == {
@@ -199,14 +238,10 @@ async def test_whatever_still_fails_is_removed(session: AsyncSession) -> None:
 
 async def test_a_failed_writer_still_completes_the_report(session: AsyncSession) -> None:
     await stored_assets(session)
+    team = writing(GOOD_DRAFT, fail={"writer"})
 
-    class Broken(RoutingModel):
-        async def complete(self, request: AdapterRequest) -> AdapterResponse:
-            if request.output_model.__name__ == "UnderwritingDraft":
-                raise RuntimeError("down")
-            return await super().complete(request)
-
-    report = await run_underwriting(session, DANIEL, gateway=gateway(Broken([GOOD_DRAFT])))
+    with model_override(team.factory):
+        report = await run_underwriting(session, DANIEL, gateway=gateway(RoutingModel([])))
     view = await reports.load_report_view(session, report)
 
     assert report.sections["potential_risks"] == ["not available"]
@@ -216,44 +251,17 @@ async def test_a_failed_writer_still_completes_the_report(session: AsyncSession)
 
 async def test_rerunning_the_critic_writes_the_next_version(session: AsyncSession) -> None:
     await stored_assets(session)
-    model = RoutingModel([GOOD_DRAFT])
-    first = await run_underwriting(session, DANIEL, gateway=gateway(model))
-    run = await session.get(reports.AnalysisRun, first.run_id)
+    team = writing(GOOD_DRAFT)
+    with model_override(team.factory):
+        first = await run_underwriting(session, DANIEL, gateway=gateway(RoutingModel([])))
+        run = await session.get(reports.AnalysisRun, first.run_id)
 
-    second = await run_underwriting(
-        session, DANIEL, run=run, rerun=AgentName.CRITIC, gateway=gateway(model)
-    )
+        second = await run_underwriting(
+            session, DANIEL, run=run, rerun=AgentName.CRITIC, gateway=gateway(RoutingModel([]))
+        )
 
     assert (second.run_id, second.version) == (first.run_id, 2)
-    assert model.count("UnderwritingDraft") == 1  # the Writer was not run again
-
-
-async def test_lm_agents_explain_the_rules_and_cite_regulation_x(session: AsyncSession) -> None:
-    await seed_hardship_profile(session, ANGELA)
-    await seed_loan_record(session, ANGELA, DATA["loan_record"])
-    run = await run_recommendation_rules(session, ANGELA)
-    draft = {
-        "lender_view": "Foreclosure is a loss of 16,310.00 under illustrative settings.",
-        "borrower_situation": "Hours were cut and the duration is unknown.",
-        "missing_information": ["The August 2026 bank statement."],
-        "compliance_points": ["12 CFR 1024.41(b): check the date the application was received."],
-        "items_for_human_review": ["Confirm the hardship duration."],
-    }
-    model = RoutingModel([draft])
-
-    report = await run_lm_agents(session, run, gateway=gateway(model))
-
-    assert report.kind == ReportKind.LM_RECOMMENDATION and report.run_id == run.id
-    refs = [r["passage_id"] for r in report.sections["guideline_references"]]
-    assert any(r.startswith("sample-investor-a-v1.") for r in refs)  # the rules' passages
-    assert any(r.startswith("reg-x-1024-41.") for r in refs)  # the Researcher's
-    assert report.sections["facts_to_check"] == ["The date the application was received"]
-    regulation_questions = [
-        r
-        for r in model.requests
-        if r.output_model.__name__ == "GuidelineAnswerResult" and "Case " in r.messages[0].content
-    ]
-    assert regulation_questions  # the case facts went with the Regulation X questions
+    assert team.count("underwriting_writer") == 1  # the Writer was not run again
 
 
 async def test_the_api_starts_the_agents_and_reruns_need_a_report(
@@ -288,14 +296,15 @@ async def test_the_worker_job_runs_the_agents(
     session.add(job)
     await session.commit()
 
-    await run_agents_job(
-        session_factory,
-        job.id,
-        None,
-        "underwriting",
-        None,
-        gateway=gateway(RoutingModel([GOOD_DRAFT])),
-    )
+    with model_override(writing(GOOD_DRAFT).factory):
+        await run_agents_job(
+            session_factory,
+            job.id,
+            None,
+            "underwriting",
+            None,
+            gateway=gateway(RoutingModel([])),
+        )
 
     await session.refresh(job)
     assert job.status == JobStatus.SUCCEEDED

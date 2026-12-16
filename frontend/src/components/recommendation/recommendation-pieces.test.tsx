@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import { ANGELA_INPUTS, buildLenderView, evaluateAngela, overrideCondition, startRun } from "@/mocks/copilot";
 import { ANGELA_CASE_ID } from "@/mocks/data";
+import { RunLog } from "@/components/copilot/agent-steps";
+import { ToastProvider } from "@/components/shared/toast";
 import { LenderView } from "./lender-view";
+import { GuidelineReferences, Removals, ReportOptions, Scenarios } from "./report-parts";
 import { RuleSetBanner } from "./rule-set-banner";
 import { Waterfall } from "./waterfall";
 
@@ -217,5 +220,81 @@ describe("Waterfall", () => {
     expect(row.getByText(/By demo\.reviewer on 24 Nov 2026\. Reason: Income documents are being re-checked/)).toBeInTheDocument();
     // the waterfall now reaches the last two, which have no rules of their own
     expect(screen.getByTestId("option-short_sale_deed_in_lieu")).toHaveAttribute("data-status", "not_evaluable");
+  });
+});
+
+describe("ReportOptions", () => {
+  it("lists the options in the order sent, each with its status and reason, and opens a cited passage", () => {
+    const open = vi.fn();
+    render(
+      <ReportOptions
+        onOpenPassage={open}
+        options={[
+          { option: "repayment_plan", status: "not_met", reason: "The surplus is too low.", passage_ids: ["p1"] },
+          { option: "forbearance", status: "needs_confirmation", reason: "not available", passage_ids: [] },
+        ]}
+      />,
+    );
+    const items = within(screen.getByRole("list", { name: "Options in the report" })).getAllByRole("listitem");
+    expect(items.map((i) => i.getAttribute("data-testid"))).toEqual(["report-option-repayment_plan", "report-option-forbearance"]);
+    expect(within(items[0]).getByText("Not met")).toBeInTheDocument();
+    expect(within(items[0]).getByText("The surplus is too low.")).toBeInTheDocument();
+    expect(within(items[1]).getByText("Needs confirmation")).toBeInTheDocument();
+    expect(within(items[1]).getByText("not available")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open passage p1" }));
+    expect(open).toHaveBeenCalledWith("p1");
+  });
+});
+
+describe("Scenarios", () => {
+  it("marks every scenario as hypothetical and shows its figures with their working", () => {
+    render(<Scenarios scenarios={[{ label: "Temporary", change: "hardship_duration", explanation: "Hypothetical: it differs.", figures: [{ ref: "what_if.1.forbearance", value: "met", working: "a: met" }] }]} />);
+    expect(screen.getByRole("heading", { name: "Hypothetical what-if scenarios" })).toBeInTheDocument();
+    const one = within(screen.getByTestId("scenario"));
+    expect(one.getByText("Hypothetical")).toBeInTheDocument();
+    expect(one.getByText("what_if.1.forbearance")).toBeInTheDocument();
+    expect(screen.getByText(/nothing on the case has changed/)).toBeInTheDocument();
+  });
+});
+
+describe("GuidelineReferences and Removals", () => {
+  it("opens a referenced passage", () => {
+    const open = vi.fn();
+    render(<GuidelineReferences references={[{ passage_id: "p2", summary: "Why" }]} onOpenPassage={open} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open passage p2" }));
+    expect(open).toHaveBeenCalledWith("p2");
+  });
+
+  it("says where something was removed and why, and shows nothing when nothing was", () => {
+    const { unmount } = render(<Removals removals={[{ part: "option_reasons[0]", reason: "unsupported option claim" }]} />);
+    expect(screen.getByText("The reason for an option: unsupported option claim")).toBeInTheDocument();
+    unmount();
+    render(<Removals removals={[]} />);
+    expect(screen.queryByTestId("removals")).not.toBeInTheDocument();
+  });
+});
+
+describe("RunLog", () => {
+  it("shows each agent's skills and tool calls, and re-runs the Researcher for a sub-agent that did not finish", async () => {
+    const rerun = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ToastProvider>
+        <RunLog
+          onRerun={rerun}
+          entries={[
+            { agent: "guideline_researcher", runs: 2, failed: 1, skills: ["lm-investor-forbearance@1"], tool_calls: [{ tool: "search_passages", scope: "option:forbearance", summary: "Searched.", evidence_refs: ["p1"], error: null }] },
+            { agent: "writer", runs: 1, failed: 0, skills: [], tool_calls: [] },
+          ]}
+        />
+      </ToastProvider>,
+    );
+    const failed = within(screen.getByTestId("log-guideline_researcher"));
+    expect(failed.getByText("Not available")).toBeInTheDocument();
+    expect(failed.getByText("1 of 2 runs did not finish. Those parts are not available.")).toBeInTheDocument();
+    expect(failed.getByText("Skills: lm-investor-forbearance@1")).toBeInTheDocument();
+    expect(failed.getByText("search_passages")).toBeInTheDocument();
+    expect(within(screen.getByTestId("log-writer")).queryByRole("button")).not.toBeInTheDocument();
+    fireEvent.click(failed.getByRole("button", { name: "Re-run the Researcher for the Investor guide researcher" }));
+    await waitFor(() => expect(rerun).toHaveBeenCalledWith("researcher"));
   });
 });

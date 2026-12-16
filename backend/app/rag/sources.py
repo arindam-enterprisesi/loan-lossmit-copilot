@@ -5,6 +5,15 @@ per passage (``data/sources/README.md``). A passage keeps its source's structure
 one passage, so a citation points at a section a person can find in the source. The Sample
 Investor A passages that Feature 8's rules cite are read from the seeded JSON, with their IDs
 unchanged; a Markdown source with the same ID replaces a seeded one.
+
+A passage's heading may be followed by one metadata comment that records how the passage connects to
+others (``data/sources/README.md``)::
+
+    ## B3-3.1-01.variable | Variable income: overtime and bonus
+    <!-- topics: uw.income.variable; overrides: lender-overlay.LO-1; effective: 2025-08-13 -->
+
+Every link names a passage by its full ID (a ``parent`` may also be a section of the same source).
+The comment is optional, so a passage without one loads exactly as before.
 """
 
 from __future__ import annotations
@@ -12,7 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +32,17 @@ SEEDED_PASSAGES = BACKEND_ROOT / "app" / "db" / "demo" / "guideline_passages.jso
 
 _HEADING = re.compile(r"^## +(?P<section>[^|]+?) *\| *(?P<heading>.+?) *$", re.MULTILINE)
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_META = re.compile(r"\A\s*<!--(?P<body>.*?)-->", re.DOTALL)
+
+# The kinds of link between passages. Each reads "this passage <kind> that passage".
+#   overrides   the lender's own rule replaces or tightens the other's
+#   implements  this passage applies something the other leaves to the reader
+#   refers_to   this passage points the reader to the other
+#   supersedes  this passage replaces the other in a later version
+LINK_KINDS = ("overrides", "implements", "refers_to", "supersedes")
+_SCALARS = ("parent", "effective", "verified_on")
+_LISTS = ("topics", *LINK_KINDS)
+_META_KEYS = frozenset({*_SCALARS, *_LISTS})
 
 # Which source kinds each source set answers from (Feature Design 5.2 step 1).
 SOURCE_SETS: dict[str, frozenset[str]] = {
@@ -56,6 +76,23 @@ class Passage:
     heading: str
     text: str
     page: int | None = None
+    # How the passage connects to others (see ``LINK_KINDS``). All optional; every link is a full
+    # passage ID once ``resolve_links`` has run, and a link to nothing is reported by the linter.
+    parent: str | None = None
+    topics: tuple[str, ...] = ()
+    overrides: tuple[str, ...] = ()
+    implements: tuple[str, ...] = ()
+    refers_to: tuple[str, ...] = ()
+    supersedes: tuple[str, ...] = ()
+    effective_from: str | None = None  # an ISO date: when the passage's text took effect
+    verified_on: str | None = None  # an ISO date: when a person last compared it with its source
+
+
+def links_of(passage: Passage) -> dict[str, tuple[str, ...]]:
+    """The passage's outgoing links by kind (the parent counts as a one-link kind)."""
+    out = {kind: getattr(passage, kind) for kind in LINK_KINDS}
+    out["parent"] = (passage.parent,) if passage.parent else ()
+    return out
 
 
 def sources_dir() -> Path:
@@ -100,10 +137,16 @@ def parse_source(text: str, *, name: str = "<source>") -> tuple[Source, list[Pas
     passages: list[Passage] = []
     for i, head in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(body)
-        content = " ".join(body[head.end() : end].split())
+        raw = body[head.end() : end]
+        section = head["section"].strip()
+        extras: dict[str, Any] = {}
+        comment = _META.match(raw)
+        if comment:
+            extras = _passage_extras(_parse_meta(comment["body"], name=name, section=section))
+            raw = raw[comment.end() :]
+        content = " ".join(raw.split())
         if not content:
             raise SourceError(f"{name}: section {head['section']} is empty")
-        section = head["section"].strip()
         passages.append(
             Passage(
                 id=f"{source.id}.{section}",
@@ -111,6 +154,7 @@ def parse_source(text: str, *, name: str = "<source>") -> tuple[Source, list[Pas
                 section=section,
                 heading=head["heading"].strip(),
                 text=content,
+                **extras,
             )
         )
     ids = [p.id for p in passages]
@@ -121,6 +165,70 @@ def parse_source(text: str, *, name: str = "<source>") -> tuple[Source, list[Pas
 
 def _opt(value: Any) -> str | None:
     return str(value) if value not in (None, "") else None
+
+
+def _parse_meta(body: str, *, name: str, section: str) -> dict[str, Any]:
+    """``key: value; key: a, b`` into a dict. A key must be one of ``_META_KEYS``."""
+    found: dict[str, Any] = {}
+    for part in body.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        key, colon, value = part.partition(":")
+        key, value = key.strip(), value.strip()
+        if not colon or key not in _META_KEYS:
+            raise SourceError(f"{name}: section {section}: unknown metadata {key!r}")
+        if key in found:
+            raise SourceError(f"{name}: section {section}: metadata {key!r} is given twice")
+        found[key] = (
+            value if key in _SCALARS else tuple(v.strip() for v in value.split(",") if v.strip())
+        )
+    return found
+
+
+def _passage_extras(meta: dict[str, Any]) -> dict[str, Any]:
+    """Metadata keys as ``Passage`` fields (the file says ``effective``, the field is longer)."""
+    out = {k: v for k, v in meta.items() if k not in ("effective",)}
+    if "effective" in meta:
+        out["effective_from"] = meta["effective"]
+    return out
+
+
+def resolve_links(passages: dict[str, Passage]) -> dict[str, Passage]:
+    """Passages with every link written as a full passage ID.
+
+    A link that already names a loaded passage is kept. A short link ("D2-3.2") is read as a section
+    of the passage's own source. A link that matches nothing is kept as written, so the linter can
+    report it instead of it quietly disappearing.
+    """
+
+    def one(value: str, source_id: str) -> str:
+        if value in passages:
+            return value
+        local = f"{source_id}.{value}"
+        return local if local in passages else value
+
+    out: dict[str, Passage] = {}
+    for pid, p in passages.items():
+        out[pid] = replace(
+            p,
+            parent=one(p.parent, p.source_id) if p.parent else None,
+            overrides=tuple(one(v, p.source_id) for v in p.overrides),
+            implements=tuple(one(v, p.source_id) for v in p.implements),
+            refers_to=tuple(one(v, p.source_id) for v in p.refers_to),
+            supersedes=tuple(one(v, p.source_id) for v in p.supersedes),
+        )
+    return out
+
+
+def _seeded_extras(p: dict[str, Any]) -> dict[str, Any]:
+    """The optional metadata a seeded passage may carry, as lists in the JSON."""
+    out: dict[str, Any] = {}
+    for key in _META_KEYS:
+        if key not in p:
+            continue
+        out[key] = p[key] if key in _SCALARS else tuple(p[key])
+    return _passage_extras(out)
 
 
 def load_seeded(path: Path = SEEDED_PASSAGES) -> tuple[list[Source], list[Passage]]:
@@ -146,6 +254,7 @@ def load_seeded(path: Path = SEEDED_PASSAGES) -> tuple[list[Source], list[Passag
             section=p["id"].removeprefix(p["source_id"] + "."),
             heading=p["heading"],
             text=p["text"],
+            **_seeded_extras(p),
         )
         for p in data["passages"]
     ]
@@ -175,4 +284,4 @@ def load_all(directory: Path | None = None) -> tuple[dict[str, Source], dict[str
             owner = sources[passage.source_id]
             if owner.notice and owner.notice.startswith("Seeded sample"):
                 passages[passage.id] = passage
-    return sources, passages
+    return sources, resolve_links(passages)

@@ -1,0 +1,41 @@
+# Status update to the borrower (Feature Design 9.3). It says only that the request is under review.
+# An illustrative sample template: real wording and disclosures come from compliance.
+id: lm-borrower-status-update
+version: "1"
+label: illustrative
+source: "Feature Design 9.3 and 9.8; sample wording for the demo."
+type: borrower_status_update
+borrower_facing: true
+sections:
+  - id: greeting
+    kind: facts
+    title: Greeting
+    text: "Dear {borrower_name},"
+  - id: status
+    kind: fixed
+    title: Current status
+    text: "Your request for mortgage assistance is under review."
+  - id: outstanding
+    kind: list
+    title: Items we still need
+    source: outstanding_items
+  - id: next_steps
+    kind: free
+    title: What happens next
+    instructions: >-
+      Describe in general terms that a person will review the request once the listed items are
+      received, and that the borrower will hear from the servicer. Name no assistance option, give
+      no date or time limit and say nothing about the outcome.
+    max_chars: 400
+  - id: contact
+    kind: fixed
+    title: Contact
+    text: >-
+      If you have questions, contact your mortgage servicer using the contact details on your
+      mortgage statement.
+  - id: disclosures
+    kind: fixed
+    title: Disclosures
+    text: >-
+      Sample wording for demonstration only. Required disclosures are supplied by compliance
+      before any letter is used.

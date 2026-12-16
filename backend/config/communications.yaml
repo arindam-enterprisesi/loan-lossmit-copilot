@@ -1,0 +1,62 @@
+# The case communications (Feature Design 9; specs/002-lm-agent-pipeline research R14). Code reads
+# this file; no model does. The phrase lists are illustrative samples: real ones come from
+# compliance. Bump `version` whenever a value changes: every draft records the version it used.
+
+version: "2026-12-03.1"
+label: illustrative
+source: "Feature Design 9; specs/002-lm-agent-pipeline research R14. Sample phrase lists for the demo."
+
+# No draft may hold these, in any section: they promise or predict an outcome. Decision words are
+# blocked separately, by the same check every report gets. Matched as whole words, in any case.
+promise_phrases:
+  - "guarantee"
+  - "guaranteed"
+  - "we promise"
+  - "you will receive"
+  - "you will get"
+  - "you will be able to"
+  - "you will keep your home"
+  - "you will not lose your home"
+  - "will be granted"
+  - "will be accepted"
+  - "will be modified"
+  - "we will modify"
+  - "will be reduced"
+  - "will be lowered"
+  - "will be forgiven"
+  - "will be waived"
+  - "will not foreclose"
+  - "no foreclosure"
+  - "foreclosure will stop"
+  - "foreclosure will not"
+  - "likely to"
+  - "is likely"
+  - "are likely"
+  - "we expect"
+  - "good chance"
+  - "on track"
+  - "should be able to"
+  - "you can expect"
+
+# A borrower-facing draft may not hold text matching these (regular expressions, any case): rule and
+# flag codes, finding numbers, review priorities and the lender's own figures.
+internal_only_patterns:
+  - "\\b[A-Z]{2}-[A-Z]{0,3}-?[A-Z]?\\d{2,3}\\b"      # flag codes such as AL-W106 or DI-CHK-02
+  - "\\bF\\d+\\b"                                    # finding numbers
+  - "\\bsample-investor[\\w.-]*"                     # rule passage IDs
+  - "\\breg-x-[\\w.-]+"                              # regulation passage IDs
+  - "\\b(?:hardship|checklist|lm_recommendation|what_if)\\.[a-z0-9_.]+"  # stored result refs
+  - "\\b(?:not_met|not_reached|not_evaluable|needs_confirmation)\\b"
+  - "\\bpriority\\b"
+  - "\\bwaterfall\\b"
+  - "\\binvestor\\b"
+  - "\\blender(?:'s)? view\\b"
+  - "\\bforeclosure loss\\b"
+  - "\\bnet recovery\\b"
+  - "\\bre-?default\\b"
+
+# How a line of the outstanding-items list names the months still missing.
+missing_months_line: "Missing: {months}."
+# What a list or a value reads when there is nothing stored to put there.
+nothing_listed: "None listed."
+not_held: "not available"

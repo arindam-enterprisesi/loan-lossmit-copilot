@@ -17,3 +17,12 @@ NAMING_CONVENTION = {
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+# The replicated SAP FS-CML tables live in their own Postgres schema so SAP names (VDARL, BKPF ...)
+# never mix with the copilot's tables. Only ``app.services.sap_sync`` may write to them.
+SAP_SCHEMA = "sap"
+
+
+class SapBase(DeclarativeBase):
+    metadata = MetaData(schema=SAP_SCHEMA, naming_convention=NAMING_CONVENTION)

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ANGELA_CASE_ID, DANIEL_CASE_ID, mockCases } from "@/mocks/data";
-import { resetMockStore, runCopilotMock } from "@/mocks/store";
+import { listPipelineEventsMock, resetMockStore, runCopilotMock } from "@/mocks/store";
 import { RecommendationWorkspace } from "./recommendation-workspace";
 
 beforeEach(() => resetMockStore());
@@ -30,6 +30,17 @@ describe("RecommendationWorkspace before a run", () => {
 
 describe("RecommendationWorkspace with an earlier run", () => {
   beforeEach(() => finishEarlierRun({ criticFails: false }));
+
+  it("shows the report's options in the investor's order, a hypothetical scenario and the run log with skills", async () => {
+    renderScreen();
+    const list = await screen.findByRole("list", { name: "Options in the report" });
+    expect(within(list).getAllByRole("listitem").map((i) => i.getAttribute("data-testid"))).toEqual(
+      ["repayment_plan", "forbearance", "payment_deferral", "loan_modification", "short_sale", "deed_in_lieu"].map((o) => `report-option-${o}`),
+    );
+    expect(within(screen.getByTestId("scenario")).getByText("Hypothetical")).toBeInTheDocument();
+    expect(within(screen.getByTestId("log-whatif_analyst")).getByText(/whatif-hardship-duration@1/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a note on Options" })).toBeInTheDocument();
+  });
 
   it("opens with the illustrative banner for Sample Investor A version 1", async () => {
     renderScreen();
@@ -229,5 +240,51 @@ describe("RecommendationWorkspace for a case the agents cannot read", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Run recommendation" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("There is nothing for the agents to work from on this case yet.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("RecommendationWorkspace with an out-of-date report", () => {
+  beforeEach(() => finishEarlierRun({ criticFails: false }));
+
+  const override = async () => {
+    await screen.findByTestId("option-loan_modification");
+    expand("Loan modification");
+    fireEvent.click(screen.getByRole("button", { name: "Override Intent to keep the home (confirmed)" }));
+    await screen.findByRole("dialog");
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "needs_confirmation" } });
+    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Not yet confirmed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save override" }));
+    await screen.findByTestId("out-of-date");
+  };
+
+  it("shows no notice while nothing has changed", async () => {
+    renderScreen();
+    await screen.findByRole("heading", { name: "Sign off review" });
+    expect(screen.queryByTestId("out-of-date")).not.toBeInTheDocument();
+  });
+
+  it("says so after a change, holds the sign-off and marks the earlier one as made on earlier inputs", async () => {
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign off review" }));
+    await screen.findByText("Review signed off");
+
+    await override();
+
+    expect(screen.getByTestId("out-of-date")).toHaveTextContent("Out of date");
+    expect(screen.getByRole("button", { name: "Sign off review" })).toBeDisabled();
+    expect(within(screen.getByRole("list", { name: "Sign-offs" })).getByText(/on earlier inputs/)).toBeInTheDocument();
+    expect(screen.queryByText("Review signed off")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the pipeline" })).toHaveAttribute("href", "/loss-mitigation/pipeline");
+    expect(screen.getByTestId("out-of-date").textContent).not.toMatch(/\b(approve[sd]?|deny|denied|offer(s|ed)?|eligible|qualifies)\b/i);
+  });
+
+  it("runs research and report again through the pipeline", async () => {
+    renderScreen();
+    await override();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run research and report again" }));
+
+    expect(await screen.findByRole("button", { name: "Running research and report…" })).toBeDisabled();
+    expect(listPipelineEventsMock(ANGELA_CASE_ID).events.at(-1)?.action).toBe("lm.pipeline_requested");
   });
 });

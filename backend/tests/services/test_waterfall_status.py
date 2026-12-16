@@ -17,7 +17,7 @@ from app.services.waterfall_status import (
     recompute,
 )
 
-SEED = Path(__file__).resolve().parents[2] / "app" / "db" / "demo" / "angela_lm_recommendation.json"
+SEED = Path(__file__).resolve().parents[1] / "samples" / "angela_lm_recommendation.json"
 
 
 def cond(status: str, *, override: str | None = None, derived: bool = False) -> dict[str, Any]:

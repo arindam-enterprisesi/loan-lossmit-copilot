@@ -313,7 +313,9 @@ class ChecklistsConfig(_Strict):
 class ConfigUse:
     """One settings file as a run used it: recorded in ``config_versions`` and on the run."""
 
-    kind: Literal["income_method", "thresholds", "checklist", "rule_set"]
+    kind: Literal[
+        "income_method", "thresholds", "checklist", "rule_set", "pipeline_settings", "templates"
+    ]
     name: str
     version: str
     label: str

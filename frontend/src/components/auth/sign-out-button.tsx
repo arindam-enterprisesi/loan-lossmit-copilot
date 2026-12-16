@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
 /** Forgets the sign-in on this browser, then shows the sign-in page. */
-export function SignOutButton() {
+export function SignOutButton({ className = "w-full" }: { className?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -22,7 +22,7 @@ export function SignOutButton() {
   };
 
   return (
-    <Button variant="outline" size="sm" className="w-full justify-center" onClick={signOut} disabled={busy}>
+    <Button variant="outline" size="sm" className={`justify-center ${className}`} onClick={signOut} disabled={busy}>
       <LogOut className="size-3.5" />
       {busy ? "Signing out…" : "Sign out"}
     </Button>

@@ -311,3 +311,13 @@ describe("what a person sends to the real backend", () => {
     expect(adjustmentRequest({ amount: "200.00", reason: "One-off" })).toEqual({ adjusted_amount: "200.00", reason: "One-off" });
   });
 });
+
+describe("the answer to a confirmation", () => {
+  const job = { id: "j1", kind: "lm_pipeline", status: "queued" as const, progress: 0 };
+
+  it("names the pipeline pass it resumed, and nothing when it resumed none", () => {
+    expect(toHardshipAssessment({ ...realAngelaHardship(), resumed_job: job }, ANGELA_CASE_ID).resumed_job).toEqual(job);
+    expect(toHardshipAssessment({ ...realAngelaHardship(), resumed_job: null }, ANGELA_CASE_ID)).not.toHaveProperty("resumed_job");
+    expect(translated()).not.toHaveProperty("resumed_job");
+  });
+});

@@ -10,7 +10,7 @@
 #
 # `rows` flattens a repeating group of his schema (earnings lines, transactions, Box 12 entries)
 # into fields named <prefix><nnn>_<part>, numbered from 001 in document order.
-version: "2026-11-23.1"
+version: "2026-12-07.1"
 label: illustrative
 
 types:
@@ -233,5 +233,46 @@ types:
 
   benefits_letter: {label: benefits letter}
   expense_bill: {label: expense bill}
-  hardship_letter: {label: hardship letter}
+  # Only who wrote it, so that the letter has an owner on the completeness checklist. What it says
+  # is read by the hardship task (Feature 7).
+  hardship_letter:
+    label: hardship letter
+    borrower_field: borrower_name
+    fields:
+      - {name: borrower_name, label: Borrower, kind: text, required: true}
+  national_id:
+    label: national ID
+    borrower_field: full_name
+    fields:
+      - {name: full_name, label: Name, kind: text, required: true}
+      - {name: date_of_birth, label: Date of birth, kind: date, required: true}
+      - {name: id_number, label: ID number (last four), kind: id_last4, required: true}
+      - {name: expiry_date, label: Expiry date, kind: date}
+  passport:
+    label: passport
+    borrower_field: full_name
+    fields:
+      - {name: full_name, label: Name, kind: text, required: true}
+      - {name: date_of_birth, label: Date of birth, kind: date, required: true}
+      - {name: id_number, label: Passport number (last four), kind: id_last4, required: true}
+      - {name: expiry_date, label: Expiry date, kind: date, required: true}
+  proof_of_address:
+    label: proof of address
+    borrower_field: full_name
+    fields:
+      - {name: full_name, label: Name, kind: text, required: true}
+      - {name: address, label: Address, kind: text, required: true}
+      - {name: issuer, label: Issued by, kind: text}
+      - {name: issue_date, label: Date, kind: date, required: true}
+  job_letter:
+    label: job letter
+    borrower_field: employee_name
+    fields:
+      - {name: employer_name, label: Employer, kind: text, required: true}
+      - {name: employee_name, label: Employee, kind: text, required: true}
+      - {name: position, label: Job title, kind: text}
+      - {name: employment_start_date, label: Employment start date, kind: date, required: true}
+      - {name: employment_status, label: Employment status, kind: text, required: true}
+      - {name: monthly_salary, label: Monthly salary, kind: amount}
+      - {name: letter_date, label: Letter date, kind: date}
   unrecognized: {label: unrecognized document}

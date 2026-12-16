@@ -43,8 +43,8 @@ def parsed(rendered: Rendered) -> dict[str, ParsedDocument]:
     }
 
 
-def test_there_are_seventeen_clean_pdfs(rendered: Rendered) -> None:
-    assert len(clean_pdfs(rendered)) == 17  # 15 in the cases and 2 withheld
+def test_there_are_eighteen_clean_pdfs(rendered: Rendered) -> None:
+    assert len(clean_pdfs(rendered)) == 18  # 16 in the cases and 2 withheld
 
 
 def test_page_counts_match_the_manifest(

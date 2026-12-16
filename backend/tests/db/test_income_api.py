@@ -569,7 +569,7 @@ async def test_a_case_the_caller_cannot_see_is_a_404_on_every_endpoint(
     await seed_daniel(session)
     await analyse(docs_client, session_factory)
     component = part(await latest(docs_client), "overtime")["id"]
-    lm = headers(Role.LM_SPECIALIST)  # Daniel's case is a Pillar 1 case
+    lm = headers(Role.LOSS_MITIGATION)  # Daniel's case is a Pillar 1 case
 
     assert (await docs_client.post(BASE, headers=lm)).status_code == 404
     assert (await docs_client.get(f"{BASE}/latest", headers=lm)).status_code == 404

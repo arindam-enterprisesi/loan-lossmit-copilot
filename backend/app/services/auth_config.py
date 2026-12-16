@@ -9,6 +9,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.db.enums import Permission, Role
+
 DEFAULT_AUTH_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "auth.yaml"
 
 
@@ -18,6 +20,7 @@ class AuthConfig(BaseModel):
     version: str
     label: Literal["illustrative", "authoritative"]
     access_token_minutes: int = Field(gt=0)
+    permissions: dict[Permission, frozenset[Role]]
 
 
 def load_auth_config(path: Path | None = None) -> AuthConfig:
@@ -28,3 +31,8 @@ def load_auth_config(path: Path | None = None) -> AuthConfig:
 @lru_cache
 def get_auth_config() -> AuthConfig:
     return load_auth_config()
+
+
+def can(role: Role, permission: Permission) -> bool:
+    """May this role do this? An unlisted permission is held by nobody."""
+    return role in get_auth_config().permissions.get(permission, frozenset())

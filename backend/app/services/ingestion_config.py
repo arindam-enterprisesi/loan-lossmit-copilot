@@ -36,6 +36,17 @@ class OcrSettings(BaseModel):
         return value
 
 
+class TableSettings(BaseModel):
+    """How table columns are found from where words sit (app.services.tables). Distances are
+    fractions of the page width."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    cell_gap: float = Field(gt=0, lt=1)
+    align_tolerance: float = Field(gt=0, lt=1)
+    min_header_cells: int = Field(ge=2)
+
+
 class IngestionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -44,6 +55,7 @@ class IngestionConfig(BaseModel):
     max_file_mb: int = Field(gt=0)
     render_dpi: int = Field(gt=0)
     ocr: OcrSettings
+    tables: TableSettings
 
     @property
     def max_file_bytes(self) -> int:

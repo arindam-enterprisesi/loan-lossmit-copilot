@@ -1,9 +1,11 @@
 """``python -m app.db.reset_demo``: one command back to a clean demo state.
 
-It empties the database by undoing and redoing the migrations (the audit table refuses DELETE and
-TRUNCATE on purpose), removes the stored files, seeds the users and the two cases with their
-profiles and Angela's hardship profile, and optionally uploads each borrower's documents and reads
-them in-process (no Redis or worker). These tests run it against throwaway databases and moto S3.
+It empties the database by dropping its schemas and applying the migrations again (the audit table
+refuses DELETE and TRUNCATE on purpose), removes the stored files, seeds the users and the two
+cases with their
+profiles and Angela's simulated loan record (no sample results), and optionally uploads each
+borrower's documents and reads them in-process (no Redis or worker). These tests run it against
+throwaway databases and moto S3.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from alembic.script import ScriptDirectory
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -23,7 +26,7 @@ from app.db.seed import case_id
 from app.services.ingestion_config import get_ingestion_config
 from app.storage import Storage
 from tests.conftest import Rendered
-from tests.db.conftest import S3_PREFIX, s3_keys
+from tests.db.conftest import S3_PREFIX, alembic_config, s3_keys
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
@@ -63,7 +66,7 @@ def state(url: str) -> dict[str, Any]:
         ),
         "report_parts": query(
             url,
-            "SELECT (SELECT count(*) FROM findings), (SELECT count(*) FROM conditions), "
+            "SELECT (SELECT count(*) FROM findings), (SELECT count(*) FROM review_conditions), "
             "(SELECT count(*) FROM waterfall_results), (SELECT count(*) FROM lender_views), "
             "(SELECT count(*) FROM agent_runs), (SELECT count(*) FROM budget_lines)",
         ),
@@ -112,7 +115,7 @@ def test_a_local_or_compose_database_is_allowed(url: str) -> None:
 # --- the state it leaves --------------------------------------------------------------------
 
 
-def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
+def test_a_reset_leaves_users_cases_profiles_and_the_loan_record_and_no_results(
     fresh_db_url: str, s3_storage: Storage
 ) -> None:
     summary = reset.reset_demo(fresh_db_url, s3_storage, fake_reader=True)
@@ -120,7 +123,9 @@ def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
     after = state(fresh_db_url)
     assert [(u.username, u.role) for u in after["users"]] == [
         ("admin", "admin"),
-        ("lm_specialist", "lm_specialist"),
+        ("admin2", "admin"),
+        ("lm_reviewer", "loss_mitigation"),
+        ("lm_specialist", "loss_mitigation"),
         ("underwriter", "underwriter"),
     ]
     angela, daniel = after["cases"]
@@ -143,20 +148,13 @@ def test_a_reset_leaves_users_cases_profiles_and_angelas_hardship_profile(
     assert [tuple(r) for r in after["loan_records"]] == [
         (ANGELA, "synthetic", 3, Decimal("212400.00"), Decimal("5160.00"))
     ]
-    assert [(p.case_id, p.source) for p in after["profiles"]] == [(ANGELA, "seeded_sample")]
-    # The sample reports to review: Daniel's draft underwriting report and Angela's recommendation.
-    assert sorted((r.case_id, r.kind, r.source, r.status) for r in after["reports"]) == sorted(
-        [
-            (DANIEL, "underwriting", "seeded_sample", "draft"),
-            (ANGELA, "lm_recommendation", "seeded_sample", "draft"),
-        ]
-    )
-    # findings, conditions, options, lender views, agent runs, budget lines (Angela's, five)
-    assert tuple(after["report_parts"][0]) == (8, 6, 6, 1, 6, 5)
-    assert after["revision"][0][0] == "0009"  # at the newest migration
-    assert (summary.users, summary.cases, summary.documents) == (3, 2, 0)
-    assert summary.hardship_profile_seeded
-    assert summary.reports_seeded == 2 and summary.budget_computed
+    # No hand-written sample: every profile, report and figure comes from a run a person starts.
+    assert after["profiles"] == [] and after["reports"] == []
+    # findings, conditions, options, lender views, agent runs, budget lines
+    assert tuple(after["report_parts"][0]) == (0, 0, 0, 0, 0, 0)
+    head = ScriptDirectory.from_config(alembic_config(fresh_db_url)).get_current_head()
+    assert after["revision"][0][0] == head  # at the newest migration
+    assert (summary.users, summary.cases, summary.documents) == (5, 2, 0)
 
 
 def test_a_second_reset_gives_the_same_state(fresh_db_url: str, s3_storage: Storage) -> None:
@@ -195,7 +193,7 @@ async def _add_stray_case(url: str) -> None:
 # --- uploading the documents ----------------------------------------------------------------
 
 
-def test_with_upload_every_clean_document_is_read_and_angelas_profile_names_her_letter(
+def test_with_upload_every_clean_document_is_read_and_nothing_else_is_made_up(
     fresh_db_url: str, s3_storage: Storage, rendered: Rendered
 ) -> None:
     summary = reset.reset_demo(
@@ -212,9 +210,9 @@ def test_with_upload_every_clean_document_is_read_and_angelas_profile_names_her_
         "SELECT c.case_ref, count(*) AS n FROM documents d JOIN cases c ON c.id = d.case_id "
         "GROUP BY 1 ORDER BY 1",
     )
-    # Daniel's seven and Angela's eight; the withheld tax years and the broken set stay out.
-    assert [(r.case_ref, r.n) for r in counts] == [("LM-0001", 8), ("LP-0001", 7)]
-    assert summary.documents == 15
+    # Daniel's seven and Angela's nine; the withheld tax years and the broken set stay out.
+    assert [(r.case_ref, r.n) for r in counts] == [("LM-0001", 9), ("LP-0001", 7)]
+    assert summary.documents == 16
     stuck = query(
         fresh_db_url,
         "SELECT file_name, status FROM documents "
@@ -228,12 +226,7 @@ def test_with_upload_every_clean_document_is_read_and_angelas_profile_names_her_
     )
     assert "hardship_letter" in [t.doc_type for t in types]
 
-    [profile] = query(
-        fresh_db_url,
-        "SELECT p.source, d.file_name, d.doc_type FROM hardship_profiles p "
-        "JOIN documents d ON d.id = p.document_id",
-    )
-    assert (profile.source, profile.doc_type) == ("seeded_sample", "hardship_letter")
+    assert state(fresh_db_url)["profiles"] == [] and state(fresh_db_url)["reports"] == []
     assert not any("broken" in key or "withheld" in key for key in s3_keys())
 
 
@@ -277,6 +270,53 @@ def test_a_missing_rendered_folder_says_how_to_make_it(
             upload=True,
             fake_reader=True,
             rendered_dir=tmp_path / "nothing-here",
+        )
+
+
+# --- the personal loans ---------------------------------------------------------------------
+
+
+def test_personal_loans_are_filed_afresh_with_nothing_recorded_on_them(
+    fresh_db_url: str, s3_storage: Storage
+) -> None:
+    def reset_with_loans() -> reset.ResetSummary:
+        return reset.reset_demo(
+            fresh_db_url,
+            s3_storage,
+            personal_loans=True,
+            fake_reader=True,
+            ingestion_config=FAST,
+        )
+
+    reset_with_loans()
+    # The second run empties a database that holds borrower accounts and filed applications.
+    summary = reset_with_loans()
+
+    filed = query(
+        fresh_db_url,
+        "SELECT case_ref, borrower_names, status FROM cases "
+        "WHERE product = 'personal_loan' ORDER BY case_ref",
+    )
+    assert [tuple(r) for r in filed] == [
+        ("PL-0001", ["Marcus Alleyne"], "with_our_team"),
+        ("PL-0002", ["Shanelle Greenidge"], "with_our_team"),
+        ("PL-0003", ["Trevor Boyce"], "with_our_team"),
+    ]
+    assert (summary.applications, summary.documents) == (3, 15)
+    untouched = query(
+        fresh_db_url,
+        "SELECT (SELECT count(*) FROM agent_runs), (SELECT count(*) FROM reports), "
+        "(SELECT count(*) FROM review_conditions), (SELECT count(*) FROM application_outcomes)",
+    )
+    assert tuple(untouched[0]) == (0, 0, 0, 0)
+
+
+def test_filing_personal_loans_needs_storage_before_anything_is_emptied(
+    fresh_db_url: str,
+) -> None:
+    with pytest.raises(reset.ResetError, match="S3_BUCKET"):
+        reset.reset_demo(
+            fresh_db_url, Storage(_settings(bucket="")), personal_loans=True, fake_reader=True
         )
 
 

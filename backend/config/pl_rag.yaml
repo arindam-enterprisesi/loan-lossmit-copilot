@@ -1,0 +1,19 @@
+# How the personal loan agents search their policy library (backend/app/agents/pl_case.py).
+# Everything else is read from rag.yaml (hybrid search, top_k, the meaning cut-off). Only these
+# settings differ, and only for this library. Bump `version` when a value changes.
+version: "2026-12-11.1"
+label: illustrative
+source: >-
+  Chosen on 2026-12-11 from a comparison of keyword, meaning, hybrid and hybrid-plus-graph search on
+  18 questions written for the purpose and not yet reviewed (`python -m app.evaluation.pl_retrieval`),
+  then a sweep of the graph limits. After the passages were reworded in plain language, hybrid found
+  15 of 16 answerable questions; one hop of links found no more, two hops found all 16 (the multi-step
+  question needs a passage two links away); three hops or a larger limit found nothing further. Two
+  hops adds about 1.3 passages per question (4.1 returned, against 2.8 for hybrid alone).
+
+# Passages added by following links after the ranking: at most this many ...
+expand_limit: 3
+# ... and links are followed at most this far. rag.yaml sets wider values for the demo of the
+# guideline assistant's multi-step question. A researcher with a few reads needs few extra passages,
+# and two hops is the least that finds a multi-step question here.
+max_hops: 2

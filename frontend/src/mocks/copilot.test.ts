@@ -45,7 +45,7 @@ const throwsApi = (fn: () => unknown, code: number, text?: RegExp) => {
 };
 
 describe("who has something for the agents to work on", () => {
-  it("is Daniel for the underwriting copilot and Angela for the recommendation, and no one else", () => {
+  it("is Daniel for the underwriting agent and Angela for the recommendation, and no one else", () => {
     expect(hasCopilotSeed("underwriting", DANIEL_CASE_ID)).toBe(true);
     expect(hasCopilotSeed("underwriting", ANGELA_CASE_ID)).toBe(false);
     expect(hasCopilotSeed("lm", ANGELA_CASE_ID)).toBe(true);
@@ -287,7 +287,7 @@ describe("signing off", () => {
   });
 
   it("is the specialist's review for the recommendation", () => {
-    expect(signOff(lm(false), undefined, DONE).sign_off.role).toBe("lm_specialist");
+    expect(signOff(lm(false), undefined, DONE).sign_off.role).toBe("loss_mitigation");
   });
 });
 

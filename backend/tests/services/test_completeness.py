@@ -261,6 +261,52 @@ def test_two_statements_two_months_apart_cover_only_one_month_each() -> None:
     assert banks.reason == "1 of 2 months of bank statements found for the account ending 6032"
 
 
+@pytest.mark.parametrize(
+    ("statements", "missing"),
+    [
+        # Angela, reference date 2026-10-16: September is on file, August is not.
+        ([("2026-07-01", "2026-07-31"), ("2026-09-01", "2026-09-30")], ["2026-08"]),
+        ([("2026-09-01", "2026-09-30")], ["2026-08"]),
+        ([("2026-08-15", "2026-09-14")], ["2026-08", "2026-09"]),  # neither month is whole
+        ([], ["2026-08", "2026-09"]),
+    ],
+)
+def test_a_short_statement_item_names_the_months_before_the_reference_date_it_lacks(
+    statements: list[tuple[str, str]], missing: list[str]
+) -> None:
+    banks = item(
+        run([statement(start, end) for start, end in statements]), "bank_statements_2_months"
+    )
+
+    assert banks.status in {"partial", "missing"}
+    assert banks.missing_months == missing
+    assert banks.as_json()["missing_months"] == missing
+    assert ItemResult.from_json(banks.as_json()).missing_months == missing
+
+
+def test_a_month_missing_on_any_short_account_is_named_once() -> None:
+    docs = [
+        statement("2026-08-01", "2026-09-30", "6032"),
+        statement("2026-09-01", "2026-09-30", "7788"),
+        statement("2026-09-01", "2026-09-30", "9911"),
+    ]
+
+    assert item(run(docs), "bank_statements_2_months").missing_months == ["2026-08"]
+
+
+def test_an_item_that_is_covered_or_cannot_be_read_names_no_month() -> None:
+    outcome = run(daniels_case())  # both months are there, one statement is incomplete
+    banks = item(outcome, "bank_statements_2_months")
+    odd = item(
+        run([doc("bank_statement", start="2026-08-01", end="2026-09-30")]),
+        "bank_statements_2_months",
+    )
+
+    assert banks.missing_months == [] and odd.missing_months == []
+    assert "missing_months" not in banks.as_json()  # only where there is one to name
+    assert item(outcome, "w2_two_years").missing_months == []
+
+
 def test_each_account_is_checked_on_its_own() -> None:
     docs = [
         statement("2026-08-01", "2026-09-30", "6032"),

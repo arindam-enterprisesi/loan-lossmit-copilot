@@ -148,6 +148,11 @@ class HardshipAssessmentOut(BaseModel):
     budget_note: str | None = None
 
 
+class ConfirmationsOut(HardshipAssessmentOut):
+    # The job resuming the pipeline pass that was waiting for these confirmations, if one was.
+    resumed_job: JobOut | None = None
+
+
 def _reason(item: dict[str, Any], config: HardshipConfig) -> dict[str, Any]:
     category = next((c for c in config.categories if c.key == item["category"]), None)
     return {

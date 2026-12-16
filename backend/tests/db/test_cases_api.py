@@ -29,7 +29,7 @@ PROFILE = {
 _NAMES = {username: (name, role) for username, name, role in DEMO_USERS}
 USERNAME = {
     Role.UNDERWRITER: "underwriter",
-    Role.LM_SPECIALIST: "lm_specialist",
+    Role.LOSS_MITIGATION: "lm_specialist",
     Role.ADMIN: "admin",
 }
 
@@ -95,7 +95,7 @@ async def test_new_cases_get_a_ref_from_their_pillars_sequence(
     for role, pillar in [
         (Role.UNDERWRITER, "underwriting"),
         (Role.UNDERWRITER, "underwriting"),
-        (Role.LM_SPECIALIST, "loss_mitigation"),
+        (Role.LOSS_MITIGATION, "loss_mitigation"),
     ]:
         response = await client.post(
             "/api/v1/cases", json={"title": "T", "pillar": pillar}, headers=auth(role)
@@ -118,8 +118,8 @@ async def test_new_cases_get_a_ref_from_their_pillars_sequence(
     [
         (Role.UNDERWRITER, "underwriting", True),
         (Role.UNDERWRITER, "loss_mitigation", False),
-        (Role.LM_SPECIALIST, "loss_mitigation", True),
-        (Role.LM_SPECIALIST, "underwriting", False),
+        (Role.LOSS_MITIGATION, "loss_mitigation", True),
+        (Role.LOSS_MITIGATION, "underwriting", False),
         (Role.ADMIN, "underwriting", True),
         (Role.ADMIN, "loss_mitigation", True),
     ],
@@ -170,13 +170,13 @@ async def test_create_writes_an_audit_event(
     response = await client.post(
         "/api/v1/cases",
         json={"title": "Audited", "pillar": "loss_mitigation"},
-        headers=auth(Role.LM_SPECIALIST),
+        headers=auth(Role.LOSS_MITIGATION),
     )
     new_id = uuid.UUID(response.json()["id"])
 
     [event] = await audit_rows(session, new_id)
     assert event.actor_id == user_id("lm_specialist")
-    assert event.role == "lm_specialist"
+    assert event.role == "loss_mitigation"
     assert (event.action, event.entity_type, event.entity_id) == ("case.created", "case", new_id)
     after = dict(event.after)
     assert re.fullmatch(r"LM-\d{4,}", after.pop("case_ref"))
@@ -190,7 +190,7 @@ async def test_create_writes_an_audit_event(
     ("role", "titles"),
     [
         (Role.UNDERWRITER, ["Daniel Reyes — purchase"]),
-        (Role.LM_SPECIALIST, ["Angela Whitfield — hardship"]),
+        (Role.LOSS_MITIGATION, ["Angela Whitfield — hardship"]),
         (Role.ADMIN, ["Angela Whitfield — hardship", "Daniel Reyes — purchase"]),
     ],
 )

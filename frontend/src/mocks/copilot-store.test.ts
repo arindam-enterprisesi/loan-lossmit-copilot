@@ -79,7 +79,7 @@ describe("the agent screens in the mock store", () => {
 });
 
 describe("the menu", () => {
-  it("has the Underwriting copilot live for Loan Processing and the Recommendation live for Loss Mitigation", () => {
+  it("has the Underwriting agent live for Loan Processing and the Recommendation live for Loss Mitigation", () => {
     expect(findNavItem("underwriting", "underwriting-copilot")?.status).toBe("live");
     expect(findNavItem("loss_mitigation", "recommendation")?.status).toBe("live");
     expect(findNavItem("loss_mitigation", "underwriting-copilot")).toBeUndefined();

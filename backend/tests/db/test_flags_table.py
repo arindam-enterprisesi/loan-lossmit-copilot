@@ -34,7 +34,11 @@ async def test_flags_has_the_schema_docs_columns(conn: AsyncConnection) -> None:
     rows = await conn.execute(
         sa.text(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = 'flags'"
+            "WHERE table_schema = 'public' AND table_name = 'flags' "
+            ""
+            "AND column_name NOT IN ('tenant_id', 'source_system', 'source_table', "
+            "'source_record_key', 'verified_at', 'verified_by', "
+            "'confidence_score', 'record_version')"
         )
     )
     names = {r[0] for r in rows}
@@ -53,6 +57,10 @@ async def test_flags_has_the_schema_docs_columns(conn: AsyncConnection) -> None:
         "resolved_by",
         "reason",
         "created_at",
+        # C5 (migration 0024): the subject as real foreign keys.
+        "document_id",
+        "field_id",
+        "run_id",
     }
 
 

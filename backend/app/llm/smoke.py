@@ -9,6 +9,9 @@ Checks: smoke (echo), classify, extract (Daniel Reyes's pay stub), label (his
 August bank statement's transactions), hardship (Angela Whitfield's letter) and
 explain (Daniel's W-2 deferral flag). The samples are synthetic.
 
+The ``tools`` check is the agent path: a model from ``app.llm.models.get_model`` calls one tiny
+tool through ``create_agent``. A provider without credentials is skipped, not failed.
+
 Prints each result with tokens and latency. Exits 1 if any call fails.
 Reads keys from the repo-root .env if present.
 """
@@ -18,15 +21,20 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+import time
 from pathlib import Path
 
+from langchain.agents import create_agent
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.tools import tool
 from pydantic import BaseModel
 
-from app.llm.config import load_llm_config
+from app.llm.config import ConfigError, load_llm_config
 from app.llm.env import load_provider_env
 from app.llm.gateway import GatewayError, run
 from app.llm.hardship import read_hardship_letter
 from app.llm.income import explain_income_flags
+from app.llm.models import describe_model, get_model
 from app.llm.samples import daniel_income_inputs, load_lines, sample_transactions
 from app.llm.tasks import classify, extract, label_transactions
 from app.prompts.schemas.registry import DocumentType
@@ -157,13 +165,44 @@ async def check_explain(provider: str) -> str:
     )
 
 
+@tool
+def shout(word: str) -> str:
+    """Return the word in upper case."""
+    return word.upper()
+
+
+async def check_tools(provider: str) -> str:
+    """The agent path: get_model + create_agent, and the model must call ``shout``."""
+    model = get_model("smoke", provider)  # raises ConfigError when a key or region is missing
+    agent = create_agent(
+        model, [shout], system_prompt="Call the shout tool once, then reply with its result."
+    )
+    started = time.monotonic()
+    state = await agent.ainvoke(
+        {"messages": [{"role": "user", "content": "Shout the word mortgage."}]}
+    )
+    messages = state["messages"]
+    results = [m.content for m in messages if isinstance(m, ToolMessage)]
+    final = messages[-1]
+    answer = final.text if isinstance(final, AIMessage) else ""
+    usages = [m.usage_metadata for m in messages if isinstance(m, AIMessage) and m.usage_metadata]
+    tokens_in = sum(u["input_tokens"] for u in usages)
+    tokens_out = sum(u["output_tokens"] for u in usages)
+    ok = results == ["MORTGAGE"] and "MORTGAGE" in answer.upper()
+    return (
+        f"tools    {'ok' if ok else 'UNEXPECTED':10} tool results={results} "
+        f"model={describe_model('smoke', provider)[1]} in={tokens_in} out={tokens_out} "
+        f"{int((time.monotonic() - started) * 1000)}ms"
+    )
+
+
 async def main(argv: list[str] | None = None) -> int:
     providers = sorted(load_llm_config().providers)
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--provider", choices=[*providers, "all"], default="all")
     parser.add_argument(
         "--check",
-        choices=["smoke", "classify", "extract", "label", "hardship", "explain", "all"],
+        choices=["smoke", "classify", "extract", "label", "hardship", "explain", "tools", "all"],
         default="all",
     )
     args = parser.parse_args(argv)
@@ -178,6 +217,7 @@ async def main(argv: list[str] | None = None) -> int:
         "label": check_label,
         "hardship": check_hardship,
         "explain": check_explain,
+        "tools": check_tools,
     }
     names = list(checks) if args.check == "all" else [args.check]
 
@@ -190,6 +230,11 @@ async def main(argv: list[str] | None = None) -> int:
             except GatewayError as exc:
                 failures += 1
                 line = f"{name:8} FAILED     {exc.reason}"
+            except ConfigError as exc:  # agent path: no key or region for this provider
+                line = f"{name:8} SKIPPED    {exc}"
+            except Exception as exc:  # agent path: provider errors can echo request text
+                failures += 1
+                line = f"{name:8} FAILED     {type(exc).__name__}"
             else:
                 failures += "UNEXPECTED" in line
             print(f"  {line}")

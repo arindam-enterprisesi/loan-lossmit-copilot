@@ -26,7 +26,6 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.demo.loan_record import seed_loan_record
-from app.db.demo.reports import seed_underwriting_report
 from app.db.enums import ReportKind, Role
 from app.db.models import AnalysisRun
 from app.db.seed import DEMO_USERS, case_id, seed
@@ -48,6 +47,7 @@ from tests.conftest import Rendered
 from tests.db.conftest import FakeQueue
 from tests.db.test_documents_api import upload
 from tests.db.test_hardship_budget_api import StubReader
+from tests.samples.reports import seed_underwriting_report
 
 DANIEL = case_id("Daniel Reyes — purchase")
 ANGELA = case_id("Angela Whitfield — hardship")
@@ -57,7 +57,8 @@ ANGELA_DATA: dict[str, Any] = json.loads((SCENARIOS / "angela_whitfield.json").r
 CONFIG = get_ingestion_config().model_copy(update={"render_dpi": 50})
 BLOCKED = re.compile(r"\b(approve[sd]?|deny|denied|offer(s|ed)?|eligible|qualifies)\b", re.I)
 PASSWORD = "demo-pass"
-USERS = {role.value: username for username, _, role in DEMO_USERS}
+# The first demo user of each role: the loss mitigation role has a second reviewer after it.
+USERS = {role.value: username for username, _, role in reversed(DEMO_USERS)}
 
 
 @pytest.fixture(autouse=True)
@@ -286,7 +287,7 @@ async def test_angelas_story_from_upload_to_sign_off(
     s3_storage: Storage,
     rendered: Rendered,
 ) -> None:
-    angela = await sign_in(docs_client, Role.LM_SPECIALIST)
+    angela = await sign_in(docs_client, Role.LOSS_MITIGATION)
     ctx: dict[str, Any] = {
         "session_factory": session_factory,
         "labeller": FakeLabeller(),
@@ -302,7 +303,26 @@ async def test_angelas_story_from_upload_to_sign_off(
     items = await upload_and_read(
         angela, case, rendered, "angela_whitfield", s3_storage, session_factory
     )
-    assert "hardship_letter" in [d["doc_type"] for d in items] and len(items) == 8
+    assert "hardship_letter" in [d["doc_type"] for d in items] and len(items) == 9
+    # Her checklist, from what the reader itself read: one item is outstanding, the August bank
+    # statement. Nothing here fills in a document's owner for it.
+    ok(
+        await angela.put(
+            f"{base}/profile",
+            {
+                "borrower_names": [ANGELA_DATA["borrower"]["name"]],
+                "employment_type": "wage_earner",
+                "reference_date": ANGELA_DATA["borrower"]["reference_date"],
+            },
+        )
+    )
+    checklist = ok(
+        await angela.post(f"{base}/completeness", {"checklist_id": "pillar2-hardship@1"})
+    )
+    outstanding = [i for i in checklist["items"] if i["status"] != "satisfied"]
+    assert [(i["item_id"], i["status"]) for i in outstanding] == [
+        ("bank_statements_2_months", "partial")
+    ], outstanding
 
     # 2. The hardship letter is read (Arindam's worked example stands in for the model) and the
     # budget is built on both bases from the documents the reader read.
@@ -409,7 +429,7 @@ async def test_the_two_stories_never_cross_pillars(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     daniel = await sign_in(docs_client, Role.UNDERWRITER)
-    angela = await sign_in(docs_client, Role.LM_SPECIALIST)
+    angela = await sign_in(docs_client, Role.LOSS_MITIGATION)
 
     for path in ("/income-analysis/latest", "/credit-analysis/latest", "/audit"):
         assert (await angela.get(f"/cases/{DANIEL}{path}")).status_code == 404, path

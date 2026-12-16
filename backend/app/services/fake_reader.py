@@ -22,6 +22,10 @@ MODEL = "rule-based-v1"
 
 # (type, title pattern, certainty). The first pattern that matches in the first two pages wins.
 CLASSIFY_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    ("national_id", re.compile(r"\bNATIONAL IDENTIFICATION CARD\b"), "high"),
+    ("passport", re.compile(r"\bPASSPORT\b"), "high"),
+    ("job_letter", re.compile(r"\bEMPLOYMENT CONFIRMATION LETTER\b"), "high"),
+    ("proof_of_address", re.compile(r"\bPROOF OF ADDRESS\b"), "high"),
     ("pay_stub", re.compile(r"\bEARNINGS STATEMENT\b"), "high"),
     ("bank_statement", re.compile(r"\bSTATEMENT OF ACCOUNT\b"), "high"),
     ("w2", re.compile(r"\bForm W-2\b"), "high"),
@@ -269,6 +273,19 @@ _APPLICATION_PREFIX = {
 }
 
 
+def _read_hardship_letter(lines: Sequence[DocLine]) -> ExtractionOutcome:
+    """Who signed the letter: the first line after the closing. What it says is not read here."""
+    r = _Reader(lines)
+    closing = False
+    for ln in r.lines:
+        text = ln.text.strip()
+        if closing and text:
+            r.put("borrower_name", text, ln.ref)
+            break
+        closing = closing or text.lower().startswith(("sincerely", "yours faithfully"))
+    return ExtractionOutcome(r.fields, [], PROVIDER, MODEL, "fake-extract@1")
+
+
 def _read_application(lines: Sequence[DocLine]) -> ExtractionOutcome:
     """The generated mortgage assistance application: the reasons ticked, the intent, and the
     stated income, expenses and assets as the borrower wrote them."""
@@ -308,8 +325,49 @@ def _read_application(lines: Sequence[DocLine]) -> ExtractionOutcome:
     return ExtractionOutcome(r.fields, [], PROVIDER, MODEL, "fake-extract@1")
 
 
+# The Barbados documents are "Label: value" lines.
+_LABELLED: dict[str, dict[str, str]] = {
+    "national_id": {
+        "full_name": "Name",
+        "date_of_birth": "Date of birth",
+        "id_number": "National registration number",
+        "expiry_date": "Expiry date",
+    },
+    "passport": {
+        "full_name": "Name",
+        "date_of_birth": "Date of birth",
+        "id_number": "Passport number",
+        "expiry_date": "Expiry date",
+    },
+    "proof_of_address": {
+        "full_name": "Name",
+        "address": "Address",
+        "issuer": "Issued by",
+        "issue_date": "Date",
+    },
+    "job_letter": {
+        "employer_name": "Employer",
+        "employee_name": "Employee",
+        "position": "Position",
+        "employment_start_date": "Employment start date",
+        "employment_status": "Employment status",
+        "monthly_salary": "Monthly salary",
+        "letter_date": "Letter date",
+    },
+}
+
+
+def _read_labelled(doc_type: str, lines: Sequence[DocLine]) -> ExtractionOutcome:
+    r = _Reader(lines)
+    for name, label in _LABELLED[doc_type].items():
+        r.take(name, rf"^{re.escape(label)}:\s*(.+?)\s*$")
+    return ExtractionOutcome(r.fields, [], PROVIDER, MODEL, "fake-extract@1")
+
+
 class FakeExtractor:
     async def extract(self, doc_type: str, lines: Sequence[DocLine]) -> ExtractionOutcome:
+        if doc_type in _LABELLED:
+            return _read_labelled(doc_type, lines)
         if doc_type == "pay_stub":
             return _read_pay_stub(lines)
         if doc_type == "bank_statement":
@@ -320,4 +378,6 @@ class FakeExtractor:
             return _read_mortgage_statement(lines)
         if doc_type == "mortgage_assistance_application":
             return _read_application(lines)
+        if doc_type == "hardship_letter":
+            return _read_hardship_letter(lines)
         return ExtractionOutcome({}, [], PROVIDER, MODEL, "fake-extract@1")

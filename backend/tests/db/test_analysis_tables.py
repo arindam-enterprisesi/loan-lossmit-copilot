@@ -24,7 +24,10 @@ async def _columns(conn: AsyncConnection, table: str) -> set[str]:
     rows = await conn.execute(
         sa.text(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = :t"
+            "WHERE table_schema = 'public' AND table_name = :t "
+            "AND column_name NOT IN ('tenant_id', 'source_system', 'source_table', "
+            "'source_record_key', 'verified_at', 'verified_by', "
+            "'confidence_score', 'record_version')"
         ),
         {"t": table},
     )
@@ -67,7 +70,9 @@ async def test_income_components_have_the_docs_columns_and_three_that_keep_the_o
         "original_included original_exclusion_reason review_reason updated_by updated_at created_at"
     )
     # original_*: a person's include or exclude never overwrites the system's decision (rule 6).
-    assert await _columns(conn, "income_components") == set(doc.split()) | set(extra.split())
+    assert await _columns(conn, "income_components") - {"currency_code"} == set(doc.split()) | set(
+        extra.split()
+    )
 
 
 async def test_money_is_numeric_and_never_a_float(conn: AsyncConnection) -> None:

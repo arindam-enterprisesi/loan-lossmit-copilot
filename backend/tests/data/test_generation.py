@@ -13,14 +13,14 @@ from synthetic.generate import generate
 
 def test_manifest_lists_every_file_with_its_hash(rendered: Rendered) -> None:
     files = rendered.manifest["files"]
-    assert len(files) == 23
+    assert len(files) == 24
     by_role: dict[str, int] = {}
     for f in files:
         by_role[f["role"]] = by_role.get(f["role"], 0) + 1
         data = rendered.path(f["path"]).read_bytes()
         assert f["bytes"] == len(data)
         assert f["sha256"] == hashlib.sha256(data).hexdigest()
-    assert by_role == {"case": 15, "withheld": 2, "broken": 6}
+    assert by_role == {"case": 16, "withheld": 2, "broken": 6}
     on_disk = {
         p.relative_to(rendered.out).as_posix() for p in rendered.out.rglob("*") if p.is_file()
     }
@@ -47,7 +47,7 @@ def test_only_renders_just_the_chosen_borrower(tmp_path: Path) -> None:
     paths = [f["path"] for f in manifest["files"]]
     assert all(p.startswith(("angela_whitfield/", "broken/")) for p in paths)
     assert paths.count("broken/scan_mortgage_statement.jpg") == 1
-    assert len(paths) == 9  # her eight documents and the scan made from her statement
+    assert len(paths) == 10  # her nine documents and the scan made from her statement
     assert not (tmp_path / "daniel_reyes").exists()
 
 

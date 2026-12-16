@@ -8,12 +8,36 @@ import os
 os.environ.setdefault("PIPELINE_LLM", "fake")
 # Nor does any test need the tesseract program: OCR tests build the adapter themselves.
 os.environ.setdefault("OCR_ENGINE", "none")
+# No test sends a trace to LangSmith, even when the developer's .env turns tracing on. Plain
+# assignment, not setdefault: a value already in the shell must not switch it on either.
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def no_meaning_search_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may call a provider when the app or the worker starts. A test of the function itself
+    imports it by name."""
+    monkeypatch.setattr("app.rag.meaning.enable_meaning_search", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def search_without_alias_or_graph_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests are about how passages are ranked and found. The alias rewrite and the linked
+    passages added after ranking (guideline-graph-rag) are off for them, so a result is exactly the
+    ranking; tests of those two steps build their own store with the settings on."""
+    from app.rag.config import get_rag_config
+    from app.rag.store import get_rag_store
+
+    off = get_rag_config().model_copy(update={"alias_expand": False, "graph_expand": False})
+    monkeypatch.setattr("app.rag.store.get_rag_config", lambda: off)
+    monkeypatch.setattr(get_rag_store(), "config", off)
 
 
 @dataclass(frozen=True)

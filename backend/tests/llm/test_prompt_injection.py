@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from app.agents.dossier import Dossier, Fact, FlagGroup
-from app.agents.guardrails import check_draft
+from app.agents.common.dossier import Dossier, Fact, FlagGroup
+from app.agents.common.guardrails import check_draft
 from app.llm.checks import numbers_in
 from app.llm.prompts import PROMPTS_DIR, load_prompt
 from app.llm.tasks import clean_text
@@ -43,6 +43,33 @@ def test_a_flag_message_cannot_break_out_of_the_dossier() -> None:
     rendered = dossier.render()
     assert "</dossier>" not in rendered and "</document>" not in rendered
     assert "[/dossier]" in rendered
+
+
+LM_PROMPTS = [
+    "lm-supervisor@1",
+    "lm-guide-researcher@3",
+    "regulation-researcher@1",
+    "lm-whatif-analyst@4",
+    "lm-writer@5",
+    "lm-critic@1",
+    "lm-supervisor@2",
+    "lm-guide-researcher@4",
+    "regulation-researcher@2",
+    "lm-whatif-analyst@5",
+    "lm-critic@2",
+    "comms-drafter@1",
+]
+
+
+@pytest.mark.parametrize("prompt_id", LM_PROMPTS)
+def test_every_loss_mitigation_prompt_forbids_rules_from_memory_and_decision_words(
+    prompt_id: str,
+) -> None:
+    system = " ".join((load_prompt(prompt_id).system or "").lower().split())
+
+    assert "memory" in system, prompt_id
+    for word in ("approve", "deny", "offer", "eligible", "qualifies"):
+        assert word in system, (prompt_id, word)  # named only to be banned
 
 
 def test_an_injected_decision_never_reaches_the_report() -> None:

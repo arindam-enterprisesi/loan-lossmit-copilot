@@ -40,6 +40,7 @@ class CurrentUser:
     id: str
     name: str
     role: Role
+    tenant_id: str | None = None  # the user's tenant (lender), if they belong to one
 
 
 def _b64(data: bytes) -> str:
@@ -90,6 +91,8 @@ def create_access_token(
         "iat": int(issued.timestamp()),
         "exp": int((issued + timedelta(minutes=minutes)).timestamp()),
     }
+    if user.tenant_id:
+        claims["tid"] = user.tenant_id
     key = secret if secret is not None else get_settings().jwt_secret.get_secret_value()
     return jwt.encode(claims, key, algorithm=JWT_ALGORITHM)
 
@@ -103,8 +106,12 @@ def decode_access_token(token: str, *, secret: str | None = None) -> CurrentUser
             algorithms=[JWT_ALGORITHM],
             options={"require_exp": True, "require_sub": True},
         )
+        tenant = claims.get("tid")
         return CurrentUser(
-            id=str(claims["sub"]), name=str(claims["name"]), role=Role(claims["role"])
+            id=str(claims["sub"]),
+            name=str(claims["name"]),
+            role=Role(claims["role"]),
+            tenant_id=str(tenant) if tenant else None,
         )
     except (JWTError, KeyError, ValueError) as exc:
         raise TokenError("invalid token") from exc

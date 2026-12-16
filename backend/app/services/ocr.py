@@ -64,6 +64,7 @@ class PixelLine:
     x1: float
     y1: float
     confidence: float
+    words: tuple[tuple[str, float, float], ...] = ()  # text, left and right edge in pixels
 
 
 def words_from_data(data: dict[str, list[Any]]) -> list[Word]:
@@ -110,6 +111,7 @@ def lines_from_words(words: Sequence[Word]) -> list[PixelLine]:
                 x1=max(w.left + w.width for w in members),
                 y1=max(w.top + w.height for w in members),
                 confidence=sum(w.confidence for w in members) / len(members) / 100,
+                words=tuple((w.text, float(w.left), float(w.left + w.width)) for w in members),
             )
         )
     return sorted(lines, key=lambda ln: (ln.y0, ln.x0))
@@ -146,7 +148,9 @@ def to_ocr_lines(
             _fraction(float(x1), width),
             _fraction(float(y1), height),
         )
-        out.append(OcrLine(line.text, box, line.confidence))
+        # Words keep their place on the straightened page, where table columns line up.
+        words = tuple((t, _fraction(a, width), _fraction(b, width)) for t, a, b in line.words)
+        out.append(OcrLine(line.text, box, line.confidence, words))
     return out
 
 

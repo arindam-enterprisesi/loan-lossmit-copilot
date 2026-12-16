@@ -26,6 +26,7 @@ import { ConflictCallout } from "./conflict-callout";
 import { EvidenceLinks } from "./evidence-links";
 import { FindingsList } from "./findings-list";
 import { ReportNotices } from "./report-notices";
+import { RunProgress } from "./run-progress";
 import { SignOffBar } from "./sign-off-bar";
 
 interface UnderwritingCopilotWorkspaceProps {
@@ -50,7 +51,7 @@ function BulletSection({ id, title, items }: { id: string; title: string; items:
 }
 
 /**
- * The Underwriting copilot for one case: press Run, watch the Researcher, Writer and Critic, then read the report
+ * The Underwriting agent for one case: press Run, watch the Researcher, Writer and Critic, then read the report
  * (findings by priority, any conflict between them, missing information, guideline references), accept, edit or
  * reject each suggested condition, and sign off. The report is a draft for the underwriter. It decides nothing.
  */
@@ -97,10 +98,12 @@ export function UnderwritingCopilotWorkspace({ cases, pillarSlug }: Underwriting
           </select>
         </label>
         <Button onClick={run.start} disabled={!caseId || run.working}>
-          {run.working ? "Running…" : data ? "Run again" : "Run copilot"}
+          {run.working ? "Running…" : data ? "Run again" : "Run agent"}
         </Button>
         {data?.report ? <span className="pb-2 text-xs text-muted-foreground">Report version {data.report.version} · {formatDate(data.report.created_at)}</span> : null}
       </div>
+
+      {run.working ? <RunProgress job={run.job} hasPreviousReport={Boolean(data?.report)} askFailed={Boolean(run.jobError)} /> : null}
 
       {run.error ? <ErrorNotice message={run.error.message} onRetry={run.error.retry} /> : null}
 
@@ -108,7 +111,7 @@ export function UnderwritingCopilotWorkspace({ cases, pillarSlug }: Underwriting
         <CardsSkeleton count={3} label="Loading the underwriting report" />
       ) : !data && !run.working ? (
         <EmptyState title="Not run yet">
-          {`No underwriting report yet${selectedCase ? ` for ${selectedCase.title}` : ""}. Press Run copilot: three agents research, write and check a draft report from the results of the earlier screens.`}
+          {`No underwriting report yet${selectedCase ? ` for ${selectedCase.title}` : ""}. Press Run agent: three agents research, write and check a draft report from the results of the earlier screens.`}
         </EmptyState>
       ) : (
         <>

@@ -88,9 +88,12 @@ def test_garbage_token_rejected(token: str) -> None:
         decode_access_token(token, secret="s3cret")
 
 
-def test_token_with_unknown_role_rejected() -> None:
+@pytest.mark.parametrize("role", ["superuser", "lm_specialist"])
+def test_token_with_unknown_role_rejected(role: str) -> None:
+    # "lm_specialist" is the role's name before the rename: a token issued then is refused, so the
+    # person signs in again and gets the current role.
     forged = jwt.encode(
-        {"sub": "1", "name": "X", "role": "superuser", "exp": 9999999999}, "s3cret", "HS256"
+        {"sub": "1", "name": "X", "role": role, "exp": 9999999999}, "s3cret", "HS256"
     )
     with pytest.raises(TokenError):
         decode_access_token(forged, secret="s3cret")

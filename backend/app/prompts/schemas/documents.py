@@ -1,8 +1,9 @@
 """Field schemas per document type (Feature Design 1.3, "Document types and what is read").
 
-One model per extractable type. Hardship letters are classified only here (read
-by hardship@1 in Feature 7), so they have no field schema. The credit report's
-fields feed the code in Feature 4 (scores, tradelines, inquiries).
+One model per document type. What a hardship letter says is read by hardship@1 in
+Feature 7; here only its writer's name is read, so that the letter has an owner for
+the completeness checklist. The credit report's fields feed the code in Feature 4
+(scores, tradelines, inquiries).
 
 Every value is copied exactly as printed (``"2,083.61"``, ``"09/14/2026"``); code
 normalises amounts and dates, cuts account numbers to the last four digits and
@@ -198,6 +199,13 @@ class MortgageStatementFields(Schema):
     total_amount_due: Annotated[ExtractedField, Describe("The total amount due.")]
 
 
+class HardshipLetterFields(Schema):
+    borrower_name: Annotated[
+        ExtractedField,
+        Describe("The name of the borrower who wrote the letter, as signed or printed on it."),
+    ]
+
+
 class BenefitsLetterFields(Schema):
     issuer: Annotated[ExtractedField, Describe("The agency or plan that issued the letter.")]
     payee: Annotated[ExtractedField, Describe("The person receiving the benefit.")]
@@ -271,3 +279,39 @@ class CreditReportFields(Schema):
     scores: Annotated[list[CreditScore], Describe("Every credit score printed, one per bureau.")]
     tradelines: Annotated[list[Tradeline], Describe("Every trade account, in printed order.")]
     inquiries: Annotated[list[Inquiry], Describe("Every inquiry listed.")]
+
+
+# --- Barbados personal loan documents --------------------------------------------------------
+
+
+class NationalIdFields(Schema):
+    full_name: Annotated[ExtractedField, Describe("The holder's full name.")]
+    date_of_birth: Annotated[ExtractedField, Describe("The holder's date of birth.")]
+    id_number: Annotated[ExtractedField, Describe("The national registration number.")]
+    expiry_date: Annotated[ExtractedField, Describe("The date the card expires, if printed.")]
+
+
+class PassportFields(Schema):
+    full_name: Annotated[ExtractedField, Describe("The holder's full name.")]
+    date_of_birth: Annotated[ExtractedField, Describe("The holder's date of birth.")]
+    id_number: Annotated[ExtractedField, Describe("The passport number.")]
+    expiry_date: Annotated[ExtractedField, Describe("The date the passport expires.")]
+
+
+class ProofOfAddressFields(Schema):
+    full_name: Annotated[ExtractedField, Describe("The person the document is addressed to.")]
+    address: Annotated[ExtractedField, Describe("The residential address, on one line.")]
+    issuer: Annotated[ExtractedField, Describe("The company or agency that issued it.")]
+    issue_date: Annotated[ExtractedField, Describe("The date of the document.")]
+
+
+class JobLetterFields(Schema):
+    employer_name: Annotated[ExtractedField, Describe("The employer's name.")]
+    employee_name: Annotated[ExtractedField, Describe("The employee's name.")]
+    position: Annotated[ExtractedField, Describe("The job title.")]
+    employment_start_date: Annotated[ExtractedField, Describe("When employment started.")]
+    employment_status: Annotated[
+        ExtractedField, Describe("Permanent, temporary, contract or probation, as stated.")
+    ]
+    monthly_salary: Annotated[ExtractedField, Describe("The monthly salary, as printed.")]
+    letter_date: Annotated[ExtractedField, Describe("The date of the letter.")]

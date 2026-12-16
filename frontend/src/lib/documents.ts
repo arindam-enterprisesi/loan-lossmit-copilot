@@ -14,6 +14,10 @@ export const DOCUMENT_TYPES: DocumentType[] = [
   "benefits_letter",
   "expense_bill",
   "hardship_letter",
+  "national_id",
+  "passport",
+  "proof_of_address",
+  "job_letter",
 ];
 
 const TYPE_LABEL_OVERRIDES: Partial<Record<DocumentType, string>> = {

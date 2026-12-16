@@ -141,7 +141,7 @@ describe("review actions are added to the trail as they happen", () => {
     overrideConditionMock(ANGELA_CASE_ID, "loan_modification.intent", { status: "needs_confirmation", reason: "Not yet confirmed" }, 10_000);
     addAnnotationMock(ANGELA_CASE_ID, { section: "lender_view", text: "Check the value" }, 11_000);
     const [note, override] = newest(ANGELA_CASE_ID, 2);
-    expect(override).toMatchObject({ action: "lm.condition_overridden", entity_type: "waterfall_condition", role: "lm_specialist", after: { status: "needs_confirmation" }, reason: "Not yet confirmed" });
+    expect(override).toMatchObject({ action: "lm.condition_overridden", entity_type: "waterfall_condition", role: "loss_mitigation", after: { status: "needs_confirmation" }, reason: "Not yet confirmed" });
     expect(note).toMatchObject({ action: "lm.annotation_added", entity_type: "annotation", after: { section: "lender_view", text: "Check the value" } });
   });
 
@@ -204,7 +204,7 @@ describe("every other review action leaves a record", () => {
       action: "completeness.item_overridden",
       entity_type: "completeness_item",
       entity_id: open.item_id,
-      role: "lm_specialist",
+      role: "loss_mitigation",
       reason: "Waived by the lender",
     });
   });
@@ -225,7 +225,7 @@ describe("every other review action leaves a record", () => {
     const job = runHardshipMock(ANGELA_CASE_ID, 0);
     settle(job.id);
     confirmProfileItemMock(ANGELA_CASE_ID, { key: "duration", action: "confirm", reason: "Spoke to the borrower" }, 10_000);
-    expect(newest(ANGELA_CASE_ID)[0]).toMatchObject({ action: "hardship.confirmed", entity_type: "hardship_profile", role: "lm_specialist", reason: "Spoke to the borrower" });
+    expect(newest(ANGELA_CASE_ID)[0]).toMatchObject({ action: "hardship.confirmed", entity_type: "hardship_profile", role: "loss_mitigation", reason: "Spoke to the borrower" });
     const item = getLatestHardshipMock(ANGELA_CASE_ID).budget.lines[0].id;
     adjustBudgetItemMock(ANGELA_CASE_ID, item, { amount: "10.00", reason: "One-off" }, 11_000);
     expect(newest(ANGELA_CASE_ID)[0]).toMatchObject({ action: "budget.line_adjusted", entity_type: "budget_line", entity_id: item, after: { amount: "10.00" } });

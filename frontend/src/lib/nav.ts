@@ -4,17 +4,13 @@ import {
   ClipboardCheck,
   FileText,
   FolderOpen,
-  Gauge,
   Home,
   Landmark,
   LayoutDashboard,
-  MessageSquare,
+  Mail,
   Scale,
   Search,
-  Settings,
-  ShieldCheck,
-  User,
-  Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import type { Pillar } from "./types";
@@ -37,16 +33,9 @@ export interface PillarConfig {
   nav: NavItem[];
 }
 
-const shared = {
-  businessChat: { slug: "business-chat", label: "Business chat", icon: MessageSquare, status: "soon" },
-  hitl: { slug: "hitl-actions", label: "HITL actions", icon: Users, status: "live" },
-  governance: { slug: "agent-governance", label: "Agent governance", icon: ShieldCheck, status: "soon" },
-  context: { slug: "context-settings", label: "Context settings", icon: Settings, status: "live" },
-  profile: { slug: "profile", label: "Profile", icon: User, status: "soon" },
-} satisfies Record<string, NavItem>;
-
 // Navigation follows the left menu on the PRD mock-ups (Loan Processing PRD slide 12/13,
-// Loss Mitigation PRD slide 12/13). "Cases" is added so both demo cases are reachable.
+// Loss Mitigation PRD slide 12/13). "Cases" is added so both demo cases are reachable. Both leave out the
+// PRD entries for chat, credit report, governance, performance, settings, HITL actions and profile.
 export const PILLARS: Record<Pillar, PillarConfig> = {
   underwriting: {
     key: "underwriting",
@@ -56,17 +45,11 @@ export const PILLARS: Record<Pillar, PillarConfig> = {
     nav: [
       { slug: "", label: "Dashboard", icon: LayoutDashboard, status: "live" },
       { slug: "cases", label: "Cases", icon: FolderOpen, status: "live" },
-      shared.businessChat,
       { slug: "document-intelligence", label: "Document intelligence", icon: FileText, status: "live" },
       { slug: "income-analysis", label: "Income analysis", icon: Calculator, status: "live" },
       { slug: "assets-liabilities", label: "Assets and liabilities", icon: Scale, status: "live" },
-      { slug: "credit-report", label: "Credit report", icon: Gauge, status: "soon" },
       { slug: "guideline-assistant", label: "Guideline assistant", icon: Search, status: "live" },
-      { slug: "underwriting-copilot", label: "Underwriting copilot", icon: Bot, status: "live" },
-      shared.hitl,
-      shared.governance,
-      shared.context,
-      shared.profile,
+      { slug: "underwriting-copilot", label: "Underwriting agent", icon: Bot, status: "live" },
     ],
   },
   loss_mitigation: {
@@ -77,17 +60,15 @@ export const PILLARS: Record<Pillar, PillarConfig> = {
     nav: [
       { slug: "", label: "Dashboard", icon: LayoutDashboard, status: "live" },
       { slug: "cases", label: "Cases", icon: FolderOpen, status: "live" },
-      shared.businessChat,
+      // The whole case from intake to report, and what is waiting on a person.
+      { slug: "pipeline", label: "Pipeline", icon: Workflow, status: "live" },
       { slug: "document-intake", label: "Document intake", icon: ClipboardCheck, status: "live" },
       { slug: "hardship-budget", label: "Hardship and budget", icon: Calculator, status: "live" },
       // Regulation X questions come from this pillar (Feature Design 5.1 lists the loss mitigation specialist as a user).
       { slug: "guideline-assistant", label: "Guideline assistant", icon: Search, status: "live" },
       { slug: "recommendation", label: "Recommendation", icon: Scale, status: "live" },
-      shared.hitl,
-      shared.governance,
-      { slug: "agent-performance", label: "Agent performance", icon: Gauge, status: "soon" },
-      shared.context,
-      shared.profile,
+      // Letters and the case summary: drafted here, sent outside the system.
+      { slug: "communications", label: "Communications", icon: Mail, status: "live" },
     ],
   },
 };

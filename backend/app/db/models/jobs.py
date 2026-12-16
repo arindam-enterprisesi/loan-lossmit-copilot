@@ -10,7 +10,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.enums import JobStatus
-from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    TIMESTAMPTZ,
+    created_at_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
 
 
 class Job(Base):
@@ -42,6 +48,7 @@ class Job(Base):
     attempts: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
     stage: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
     error: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMPTZ, server_default=sa.func.now(), onupdate=sa.func.now()

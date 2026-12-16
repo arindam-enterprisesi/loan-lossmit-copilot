@@ -19,7 +19,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.enums import WaterfallOption, WaterfallStatus
-from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    TIMESTAMPTZ,
+    created_at_column,
+    currency_check,
+    currency_code_column,
+    enum_type,
+    uuid_pk,
+)
 
 
 class WaterfallResult(Base):
@@ -63,7 +70,10 @@ class LenderView(Base):
     """The expected outcome of an option against foreclosure, with the settings it used."""
 
     __tablename__ = "lender_views"
-    __table_args__ = (sa.UniqueConstraint("run_id", name="uq_lender_views_run_id"),)
+    __table_args__ = (
+        sa.UniqueConstraint("run_id", name="uq_lender_views_run_id"),
+        currency_check(),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
@@ -73,4 +83,31 @@ class LenderView(Base):
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # The stored calculations that hold each figure's working.
     calculation_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(sa.Uuid), default=list)
+    currency_code: Mapped[str] = currency_code_column()
+    created_at: Mapped[datetime] = created_at_column()
+
+
+class LenderViewCalculation(Base):
+    """Which stored calculations hold a lender view's figures (and their working), in order.
+
+    The relational form of ``lender_views.calculation_ids``, which stays until every reader has
+    moved. Keyed by the pair, so a figure cannot be listed twice.
+    """
+
+    __tablename__ = "lender_view_calculations"
+    __table_args__ = (
+        sa.CheckConstraint("position >= 0", name="position_non_negative"),
+        sa.UniqueConstraint(
+            "lender_view_id", "position", name="uq_lender_view_calculations_position"
+        ),
+        sa.Index("ix_lender_view_calculations_calculation_id", "calculation_id"),
+    )
+
+    lender_view_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("lender_views.id", ondelete="CASCADE"), primary_key=True
+    )
+    calculation_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("calculations.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(sa.Integer)
     created_at: Mapped[datetime] = created_at_column()

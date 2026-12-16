@@ -103,7 +103,7 @@ def test_angelas_case_has_no_august_statement(rendered: Rendered) -> None:
     names = {p.name for p in rendered.path("angela_whitfield").glob("*.pdf")}
     assert "bank_statement_2026-07.pdf" in names and "bank_statement_2026-09.pdf" in names
     assert not any("2026-08" in n for n in names)
-    assert len(names) == 8
+    assert len(names) == 9
 
 
 def test_mislabelled_upload_is_recorded_in_the_manifest(rendered: Rendered) -> None:

@@ -3,6 +3,8 @@
 Both use ``with_structured_output(method="json_schema", include_raw=True)``:
 the provider constrains the reply to the schema, and the gateway validates the
 raw text itself, so all four providers share one validation and retry path.
+A tool turn (``request.tools``, no ``output_model``) uses ``bind_tools`` instead and reads the
+model's ``tool_calls`` back.
 
 Task options read from config (all optional):
   openai:  reasoning_effort (minimal | low | medium | high)
@@ -12,10 +14,11 @@ Task options read from config (all optional):
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Callable
 from typing import Any
 
-from app.llm.types import AdapterRequest, AdapterResponse, ProviderCallError
+from app.llm.types import AdapterRequest, AdapterResponse, ProviderCallError, ToolCall
 
 ChatModelFactory = Callable[[AdapterRequest], Any]
 
@@ -24,12 +27,43 @@ _REFUSED_REASONS = {"content_filter", "SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST
 
 
 def _to_langchain_messages(request: AdapterRequest) -> list[Any]:
-    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
     messages: list[Any] = [SystemMessage(request.system)] if request.system else []
     for m in request.messages:
-        messages.append(HumanMessage(m.content) if m.role == "user" else AIMessage(m.content))
+        if m.role == "assistant":
+            calls = [
+                {"id": c.id, "name": c.name, "args": c.arguments, "type": "tool_call"}
+                for c in m.tool_calls
+            ]
+            messages.append(AIMessage(m.content, tool_calls=calls))
+            continue
+        for result in m.tool_results:  # each result is its own message, before any text
+            messages.append(
+                ToolMessage(
+                    result.content,
+                    tool_call_id=result.call_id,
+                    status="error" if result.is_error else "success",
+                )
+            )
+        if m.content or not m.tool_results:
+            messages.append(HumanMessage(m.content))
     return messages
+
+
+def _tool_definitions(request: AdapterRequest) -> list[dict[str, Any]]:
+    """The OpenAI function format, which LangChain turns into each provider's own."""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.input_schema,
+            },
+        }
+        for t in request.tools
+    ]
 
 
 class LangChainAdapter:
@@ -40,10 +74,18 @@ class LangChainAdapter:
     async def complete(self, request: AdapterRequest) -> AdapterResponse:
         try:
             chat_model = self._factory(request)
-            runnable = chat_model.with_structured_output(
-                request.output_model, method="json_schema", include_raw=True
-            )
-            result = await runnable.ainvoke(_to_langchain_messages(request))
+            if request.output_model is None:  # a tool turn: tools bound, no response schema
+                runnable = (
+                    chat_model.bind_tools(_tool_definitions(request))
+                    if request.tools
+                    else chat_model
+                )
+                raw = await runnable.ainvoke(_to_langchain_messages(request))
+            else:
+                runnable = chat_model.with_structured_output(
+                    request.output_model, method="json_schema", include_raw=True
+                )
+                raw = (await runnable.ainvoke(_to_langchain_messages(request)))["raw"]
         except ProviderCallError:
             raise
         except Exception as exc:
@@ -54,17 +96,26 @@ class LangChainAdapter:
             retryable = isinstance(status, int) and (status == 429 or status >= 500)
             raise ProviderCallError(self.name, reason, retryable=retryable) from exc
 
-        raw = result["raw"]
         usage = getattr(raw, "usage_metadata", None) or {}
         metadata = getattr(raw, "response_metadata", None) or {}
         finish = str(metadata.get("finish_reason") or metadata.get("stop_reason") or "")
         refusal = (getattr(raw, "additional_kwargs", None) or {}).get("refusal")
+        tool_calls = tuple(
+            # Some providers (Gemini) give no call ID; make one so the result can be paired.
+            ToolCall(
+                id=str(call.get("id") or f"call_{uuid.uuid4().hex[:12]}"),
+                name=call["name"],
+                arguments=dict(call.get("args") or {}),
+            )
+            for call in (getattr(raw, "tool_calls", None) or [])
+        )
         return AdapterResponse(
             text=raw.text,
             input_tokens=int(usage.get("input_tokens", 0)),
             output_tokens=int(usage.get("output_tokens", 0)),
             refused=bool(refusal) or finish in _REFUSED_REASONS,
             truncated=finish in _TRUNCATED_REASONS,
+            tool_calls=tool_calls,
         )
 
 

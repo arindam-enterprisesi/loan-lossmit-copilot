@@ -49,6 +49,8 @@ describe("action and entity names", () => {
   it("name who did it, and a system step as the system", () => {
     expect(actorLabel(event(1))).toBe("demo.reviewer");
     expect(actorLabel(event(2, { actor_name: null, role: "system" }))).toBe("System");
+    expect(roleLabel("loss_mitigation")).toBe("Loss mitigation specialist");
+    // audit rows written before the rename keep the old text
     expect(roleLabel("lm_specialist")).toBe("Loss mitigation specialist");
     expect(roleLabel("system")).toBe("System");
     expect(roleLabel("auditor")).toBe("Auditor");

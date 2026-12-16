@@ -1,0 +1,21 @@
+# A made-up credit bureau for the demo, matched on the national ID number. No real person.
+# Read by app/services/bureau.py. A number that is not listed has no record: thin-file review.
+version: "2026-12-07.1"
+label: illustrative
+records:
+  "900501-0011": # Marcus Alleyne: a file within the limits
+    score: 735
+    worst_days_past_due: 0
+    debts:
+      - {lender: Island Credit Union, kind: loan, balance: "3000.00", monthly_payment: "400.00"}
+  "850214-0022": # Shanelle Greenidge: a high debt ratio
+    score: 668
+    worst_days_past_due: 30
+    debts:
+      - {lender: Harbour Finance, kind: loan, balance: "9500.00", monthly_payment: "900.00"}
+      - {lender: Coral Card, kind: credit_card, balance: "4200.00", monthly_payment: "210.00"}
+  "780930-0033": # Trevor Boyce: recent arrears and a low score
+    score: 585
+    worst_days_past_due: 90
+    debts:
+      - {lender: Quick Cash, kind: loan, balance: "6000.00", monthly_payment: "520.00"}

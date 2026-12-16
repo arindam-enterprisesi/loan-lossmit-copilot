@@ -22,7 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.enums import (
-    AgentName,
+    AgentRunName,
     AgentRunStatus,
     ConditionDecision,
     ConditionSource,
@@ -30,8 +30,16 @@ from app.db.enums import (
     ReportSource,
     ReportStatus,
     ReviewPriority,
+    SignOffOutcome,
+    SignOffStage,
 )
-from app.db.models._common import TIMESTAMPTZ, created_at_column, enum_type, uuid_pk
+from app.db.models._common import (
+    TIMESTAMPTZ,
+    created_at_column,
+    enum_type,
+    tenant_id_column,
+    uuid_pk,
+)
 
 
 class Report(Base):
@@ -66,6 +74,7 @@ class Report(Base):
         default=ReportSource.AGENTS,
         server_default=ReportSource.AGENTS.value,
     )
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
@@ -81,15 +90,15 @@ class Finding(Base):
     # Where it came from (document line IDs, calculation IDs, rule IDs): rule 2.
     evidence: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     flag_id: Mapped[uuid.UUID | None] = mapped_column(
-        sa.ForeignKey("flags.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("flags.id", ondelete="SET NULL"), nullable=True, index=True
     )
     created_at: Mapped[datetime] = created_at_column()
 
 
-class Condition(Base):
+class ReviewCondition(Base):
     """A suggested condition and what the reviewer did with it."""
 
-    __tablename__ = "conditions"
+    __tablename__ = "review_conditions"
     __table_args__ = (
         # A decision has a person and a time behind it.
         sa.CheckConstraint(
@@ -102,7 +111,15 @@ class Condition(Base):
             "decision NOT IN ('edited', 'rejected') OR reason IS NOT NULL",
             name="edit_or_reject_has_reason",
         ),
-        sa.Index("ix_conditions_report_id", "report_id"),
+        sa.Index("ix_review_conditions_report_id", "report_id"),
+        {
+            "comment": (
+                "Conditions found while reviewing a report (missing documents, review "
+                "requirements, suggested conditions) and the reviewer's decision on "
+                "each. Not SAP's contractual loan conditions: those are sap.vzzkoko, "
+                "sap.vzzkopo and sap.vzzkopa."
+            )
+        },
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -132,25 +149,48 @@ class SignOff(Base):
     __table_args__ = (
         sa.CheckConstraint("report_version >= 1", name="report_version_positive"),
         sa.CheckConstraint(
-            "role IN ('underwriter', 'lm_specialist', 'admin')", name="role_is_a_role"
+            "role IN ('underwriter', 'loss_mitigation', 'admin')", name="role_is_a_role"
+        ),
+        sa.CheckConstraint(
+            "outcome <> 'returned' OR (stage = 'second' AND btrim(coalesce(note, '')) <> '')",
+            name="return_is_the_seconds_with_a_note",
         ),
         sa.Index("ix_sign_offs_report_id", "report_id"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     report_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("reports.id", ondelete="CASCADE"))
-    case_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("cases.id", ondelete="CASCADE"))
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
     # Not in the schema doc: which version of the report the person reviewed.
     report_version: Mapped[int] = mapped_column(sa.Integer)
     signed_by: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"))
     role: Mapped[str] = mapped_column(sa.String(32))
     signed_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=sa.func.now())
     note: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # The second review (loss mitigation). A return is the second reviewer's, with a note.
+    stage: Mapped[SignOffStage] = mapped_column(
+        enum_type(SignOffStage, "stage"),
+        default=SignOffStage.FIRST,
+        server_default=SignOffStage.FIRST.value,
+    )
+    outcome: Mapped[SignOffOutcome] = mapped_column(
+        enum_type(SignOffOutcome, "outcome"),
+        default=SignOffOutcome.REVIEWED,
+        server_default=SignOffOutcome.REVIEWED.value,
+    )
+    # The effective waterfall the person saw; None for underwriting.
+    basis_fingerprint: Mapped[str | None] = mapped_column(sa.String(64), nullable=True)
+    # On a first loss mitigation sign-off: {settings_version, reasons}.
+    second_reasons: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
 
 
 class AgentRun(Base):
-    """One attempt of the Researcher, Writer or Critic."""
+    """One attempt of an agent: the Researcher, Writer or Critic, or (migration 0033) the
+    Supervisor or one of the Researcher's sub-agents."""
 
     __tablename__ = "agent_runs"
     __table_args__ = (
@@ -158,11 +198,21 @@ class AgentRun(Base):
             "run_id", "agent", "attempt", name="uq_agent_runs_run_id_agent_attempt"
         ),
         sa.CheckConstraint("attempt >= 1", name="attempt_positive"),
+        sa.CheckConstraint(
+            "(input_tokens IS NULL OR input_tokens >= 0) "
+            "AND (output_tokens IS NULL OR output_tokens >= 0)",
+            name="tokens_non_negative",
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     run_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("analysis_runs.id", ondelete="CASCADE"))
-    agent: Mapped[AgentName] = mapped_column(enum_type(AgentName, "agent"))
+    # Filled from the run by a trigger when not given, like tenant_id; kept so row-level security
+    # can be written against the row itself.
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
+    agent: Mapped[AgentRunName] = mapped_column(enum_type(AgentRunName, "agent"))
     attempt: Mapped[int] = mapped_column(sa.Integer, default=1, server_default="1")
     status: Mapped[AgentRunStatus] = mapped_column(enum_type(AgentRunStatus, "status"))
     provider: Mapped[str | None] = mapped_column(sa.String(32), nullable=True)
@@ -170,6 +220,12 @@ class AgentRun(Base):
     prompt_id: Mapped[str | None] = mapped_column(sa.String(100), nullable=True)
     output: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
+    # ``name@version`` of each skill the agent loaded (None for an agent that loads none).
+    skills: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    # What the agent's model calls used, summed over its attempts (None when not recorded).
+    input_tokens: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
+    tenant_id: Mapped[uuid.UUID | None] = tenant_id_column()
     created_at: Mapped[datetime] = created_at_column()
