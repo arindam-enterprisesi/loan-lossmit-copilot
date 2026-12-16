@@ -1,4 +1,4 @@
-// Display helpers for the Underwriting copilot and the Loss Mitigation recommendation. Labels, grouping
+// Display helpers for the Underwriting agent and the Loss Mitigation recommendation. Labels, grouping
 // and links only: every figure arrives from the backend with its working, and nothing here calculates one
 // (CLAUDE.md rule 1).
 import type { ChipTone } from "@/components/shared/flag-chip";

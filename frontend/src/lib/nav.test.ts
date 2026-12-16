@@ -46,6 +46,31 @@ describe("nav config", () => {
     expect(labels("loss_mitigation")).not.toContain("Income analysis");
   });
 
+  it("keeps the Loan Processing menu to its working screens", () => {
+    expect(PILLARS.underwriting.nav.map((n) => n.label)).toEqual([
+      "Dashboard",
+      "Cases",
+      "Document intelligence",
+      "Income analysis",
+      "Assets and liabilities",
+      "Guideline assistant",
+      "Underwriting agent",
+    ]);
+  });
+
+  it("keeps the Loss Mitigation menu to its working screens", () => {
+    expect(PILLARS.loss_mitigation.nav.map((n) => n.label)).toEqual([
+      "Dashboard",
+      "Cases",
+      "Pipeline",
+      "Document intake",
+      "Hardship and budget",
+      "Guideline assistant",
+      "Recommendation",
+      "Communications",
+    ]);
+  });
+
   it("finds items by slug within their own pillar only", () => {
     expect(findNavItem("loss_mitigation", "hardship-budget")?.label).toBe("Hardship and budget");
     expect(findNavItem("underwriting", "hardship-budget")).toBeUndefined();

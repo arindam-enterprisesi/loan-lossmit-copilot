@@ -79,9 +79,9 @@ describe("UnderwritingCopilotWorkspace when something goes wrong", () => {
 
   it("when starting fails, says why and Try again starts again", async () => {
     latest.mockRejectedValue(new ApiError(404, "No report yet"));
-    start.mockRejectedValueOnce(new ApiError(404, "Starting the underwriting copilot is not available on this backend yet: the agents are still to come.")).mockResolvedValue(null);
+    start.mockRejectedValueOnce(new ApiError(404, "Starting the underwriting agent is not available on this backend yet: the agents are still to come.")).mockResolvedValue(null);
     renderScreen();
-    fireEvent.click(await screen.findByRole("button", { name: "Run copilot" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run agent" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("not available on this backend yet");
     latest.mockResolvedValue(working());
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -93,7 +93,7 @@ describe("UnderwritingCopilotWorkspace when something goes wrong", () => {
     latest.mockRejectedValueOnce(new ApiError(404, "No report yet")); // the first look, before any run
     start.mockResolvedValue(null);
     renderScreen();
-    fireEvent.click(await screen.findByRole("button", { name: "Run copilot" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run agent" }));
     latest.mockRejectedValueOnce(new ApiError(404, "Nothing written yet")).mockResolvedValueOnce(working()).mockResolvedValue(finished());
     expect(await screen.findByRole("heading", { name: "Case snapshot" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -104,10 +104,10 @@ describe("UnderwritingCopilotWorkspace when something goes wrong", () => {
     latest.mockRejectedValueOnce(new ApiError(404, "No report yet"));
     start.mockResolvedValue(null);
     renderScreen();
-    fireEvent.click(await screen.findByRole("button", { name: "Run copilot" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run agent" }));
     latest.mockRejectedValue(new ApiError(500, "Could not read the run"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the run");
-    expect(screen.getByRole("button", { name: "Run copilot" })).toBeEnabled(); // not stuck
+    expect(screen.getByRole("button", { name: "Run agent" })).toBeEnabled(); // not stuck
   });
 
   it("when accepting a condition fails, the screen stays as it was and a message offers Try again", async () => {

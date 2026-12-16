@@ -252,7 +252,7 @@ export interface StaffFile {
     agents: { agent: string; status: string }[];
     sign_offs: { by: string; stage: string; outcome: string; note: string | null; at: string }[];
   } | null;
-  /** The newest run of the underwriting copilot. */
+  /** The newest run of the underwriting agent. */
   agents_job: { status: string; stage: string | null; progress: number | null; error: string | null } | null;
   outcomes: { outcome: string; reasons: string; by: string; at: string }[];
   outcome_blockers: Record<string, string[]>;
@@ -289,21 +289,33 @@ export const staffApi = {
 
 // --- chat ---------------------------------------------------------------------------------------
 
-/** What an answer rests on: a case, or a rule of the personal loan policy. */
+/** What an answer rests on: a case, a rule of the personal loan policy, or a section of the process guide. */
 export type ChatCitation =
   | { type: "case"; id: string; case_ref: string }
-  | { type: "policy"; id: string; title: string; source: string; lines: string[] };
+  | { type: "policy" | "guide"; id: string; title: string; source: string; lines: string[] };
 
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   citations: ChatCitation[];
+  /** A2UI cards the server built from the look-ups behind the answer (see `lib/a2ui.ts`). Checked before they are drawn. */
+  surfaces?: unknown[];
   at: string;
 }
 
+/** A conversation as the "Earlier" list shows it. */
+export interface ChatSummary {
+  id: string;
+  title: string;
+  at: string;
+  pinned: boolean;
+}
+
 export const chatApi = {
-  conversations: () => send<{ items: { id: string; title: string; at: string }[] }>("GET", "/chat/conversations"),
+  conversations: () => send<{ items: ChatSummary[] }>("GET", "/chat/conversations"),
   conversation: (id: string) => send<{ id: string; messages: ChatMessage[] }>("GET", `/chat/conversations/${id}`),
+  pin: (id: string, pinned: boolean) => send<ChatSummary>("PATCH", `/chat/conversations/${id}`, { pinned }),
+  remove: (id: string) => send<{ id: string }>("DELETE", `/chat/conversations/${id}`),
   ask: (question: string, conversationId: string | null) =>
     send<{ conversation_id: string; answer: ChatMessage }>("POST", "/chat/messages", {
       question,

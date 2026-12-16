@@ -407,6 +407,8 @@ ENDPOINTS: tuple[Endpoint, ...] = (
     ep("POST", "/api/v1/chat/messages", special=CHAT),
     ep("GET", "/api/v1/chat/conversations", special=CHAT),
     ep("GET", "/api/v1/chat/conversations/{conversation_id}", special=CHAT),
+    ep("PATCH", "/api/v1/chat/conversations/{conversation_id}", special=CHAT),
+    ep("DELETE", "/api/v1/chat/conversations/{conversation_id}", special=CHAT),
     # The policy lab has no case. Its journey and access rules are in test_policy_lab_api.
     *(
         ep(

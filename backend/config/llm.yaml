@@ -88,6 +88,10 @@ tasks:
     max_tokens: 2048
     options:
       effort: low
+  chat_cards: # the staff chat: lays out the answer's card from blocks code made; checked in code
+    max_tokens: 3000
+    options:
+      effort: low
   policy_chat: # the policy lab chat: chooses look-ups and tests, then words the answer
     max_tokens: 2048
     options:

@@ -56,7 +56,7 @@ describe("the scan itself", () => {
   });
 });
 
-describe("decision wording on the Underwriting copilot", () => {
+describe("decision wording on the Underwriting agent", () => {
   it("shows none of the decision words in the report, the conditions, the windows or the sign-off", async () => {
     runCopilotMock("underwriting", DANIEL_CASE_ID, 0);
     runCopilotMock("underwriting", DANIEL_CASE_ID, 0); // a later run: every agent succeeds

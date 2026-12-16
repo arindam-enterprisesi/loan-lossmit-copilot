@@ -1,4 +1,4 @@
-// Types for the two agent screens: the Underwriting copilot (Feature Design 6) and the Loss Mitigation
+// Types for the two agent screens: the Underwriting agent (Feature Design 6) and the Loss Mitigation
 // recommendation (Feature Design 8).
 //
 // The read and review side of both is on `main` (backend/app/api/routers/underwriting.py and

@@ -235,9 +235,16 @@ describe("Personal Banking menu", () => {
     expect(screen.getByText("Personal Banking Copilot")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Affordability and policy" })).toHaveAttribute("href", "/personal-banking/affordability?case=c9");
     expect(screen.getByRole("link", { name: "Cases" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "Messages" })).toBeNull(); // messages are on the case page
     // One way back, not a second menu.
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("link", { name: "Loss mitigation" })).toBeNull();
+  });
+
+  it("stays in view while a long page scrolls", () => {
+    location.path = "/assistant";
+    render(<StaffSidebar user={null} />);
+    expect(screen.getByRole("navigation")).toHaveClass("sticky", "top-0", "h-screen", "overflow-y-auto");
   });
 
   it("leaves the general menu elsewhere", () => {
@@ -253,7 +260,7 @@ describe("Personal Banking menu", () => {
   });
 });
 
-describe("underwriting copilot", () => {
+describe("underwriting agent", () => {
   const report = {
     kind: "credit_memo",
     version: 1,

@@ -191,7 +191,7 @@ export function FileScreen({ caseId, view = "all" }: { caseId: string; view?: Ca
           {shows("checks") || shows("underwriting-copilot") ? <Points {...parts} /> : null}
         </>
       ) : null}
-      {file.application && shows("messages") ? <Contact {...parts} /> : null}
+      {file.application && view === "all" ? <Contact {...parts} /> : null}
       {!hardship && shows("underwriting-copilot") ? <Outcomes {...parts} /> : null}
     </div>
   );

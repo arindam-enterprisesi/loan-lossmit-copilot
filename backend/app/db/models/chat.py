@@ -22,6 +22,7 @@ class ChatConversation(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"), index=True)
     title: Mapped[str] = mapped_column(sa.String(200))
     created_at: Mapped[datetime] = created_at_column()
+    pinned_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ, nullable=True)
 
 
 class ChatMessage(Base):
@@ -34,6 +35,10 @@ class ChatMessage(Base):
     role: Mapped[ChatRole] = mapped_column(enum_type(ChatRole, "role"))
     content: Mapped[str] = mapped_column(sa.Text)
     citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # The A2UI cards shown under an answer, as they were shown (app/agents/a2ui_compose.py). A model
+    # lays them out, so they are kept: None on an older message, whose cards are rebuilt from its
+    # look-ups.
+    surfaces: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMPTZ, server_default=sa.func.clock_timestamp(), nullable=False
     )

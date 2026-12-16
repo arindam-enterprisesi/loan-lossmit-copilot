@@ -22,7 +22,7 @@ const call = (fetchMock: ReturnType<typeof vi.fn>, n = 0) => ({
   body: fetchMock.mock.calls[n][1]?.body ? JSON.parse(fetchMock.mock.calls[n][1].body) : undefined,
 });
 
-describe("the underwriting copilot, real mode", () => {
+describe("the underwriting agent, real mode", () => {
   it("starts a run with POST, and reads the latest report translated", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(reply(202, { job: { id: "j1" } })).mockResolvedValueOnce(reply(200, realDanielReport()));
     vi.stubGlobal("fetch", fetchMock);
@@ -43,7 +43,7 @@ describe("the underwriting copilot, real mode", () => {
       const { runUnderwritingReport } = await loadApi("false");
       await expect(runUnderwritingReport("c1")).rejects.toMatchObject({
         status,
-        message: expect.stringMatching(/Starting the underwriting copilot is not available on this backend yet/),
+        message: expect.stringMatching(/Starting the underwriting agent is not available on this backend yet/),
       });
     }
   });
@@ -201,7 +201,7 @@ describe("both screens on demo data", () => {
 
 
 describe("starting and re-running answer with the job to follow, real mode", () => {
-  it("returns the job's id from a start, for the underwriting copilot and the recommendation", async () => {
+  it("returns the job's id from a start, for the underwriting agent and the recommendation", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(reply(202, { job: { id: "j7", status: "queued" } }))));
     const { runUnderwritingReport, runLmRecommendation } = await loadApi("false");
 
