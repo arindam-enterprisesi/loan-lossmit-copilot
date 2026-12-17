@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     # Model routing (config/routing.yaml). Unset means the file's own ``enabled``.
     model_routing: bool | None = None
 
+    # Who reads uploaded documents (config/document_reader.yaml): "claude", or "d1" for the decision
+    # model, with Claude taking over when a d1 call fails. Unset means the file's own ``enabled``.
+    # Synthetic data only with "d1".
+    document_reader: Literal["claude", "d1"] | None = None
+
     # Which engine reads pages that have no text layer: "tesseract" (needs the tesseract program;
     # without it such pages fail with the DI-E301 flag) or "none" (tests, and machines without it).
     ocr_engine: Literal["tesseract", "none"] = "tesseract"
@@ -121,7 +126,7 @@ class Settings(BaseSettings):
             raise ValueError("APP_ENV=production: " + "; ".join(problems))
         return self
 
-    @field_validator("model_routing", mode="before")
+    @field_validator("model_routing", "document_reader", mode="before")
     @classmethod
     def _blank_routing_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():

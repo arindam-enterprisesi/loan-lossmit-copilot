@@ -1,0 +1,74 @@
+# Which reader reads uploaded documents (docs/d1-reader-plan.md). Read by app/llm/reader.py.
+# Demo values to be tuned, not agreed standards.
+#
+# SYNTHETIC DATA ONLY: Liquid's terms allow training on what it receives.
+version: "2026-12-17.1"
+label: illustrative
+
+enabled: false # server default; DOCUMENT_READER=d1 in .env turns it on
+
+url: https://api.liquid.ai/decisions/v1/systemone
+model: d1.3
+key_env: LIQUID_API_KEY
+timeout_seconds: 30
+retries: 1 # one more try when the service is busy or slow; then Claude reads the document
+max_pages_per_call: 4
+price_per_million_input_tokens: "0.02"
+
+# Document types d1 reads. Every other type is read by Claude.
+types:
+  - bank_statement
+  - tax_return_1040
+  - mortgage_statement
+  - hardship_letter
+  - w2
+  - mortgage_assistance_application
+  - pay_stub
+  - job_letter
+  - national_id
+  - proof_of_address
+
+# A type is applied only at or above this probability; below it a person picks the type.
+type_min_probability: 0.8
+
+# A yes-or-no "is part of this document missing" at or above this adds a signal.
+missing_min_probability: 0.5
+
+# d1's scores to the certainty shown on the review screen. `found`: is the value there;
+# `confidence`: is this the right text (single values only, table cells have no such score).
+certainty:
+  high_found: 0.9
+  high_confidence: 0.8
+  low_found: 0.7
+  low_confidence: 0.5
+
+# Tables whose cells code reads by their column heading, so d1 only says which lines are rows.
+# For each column: the headings that mean it.
+columns:
+  pay_stub:
+    earnings:
+      description: [earnings]
+      hours: [hours]
+      rate: [rate]
+      current: [current]
+      ytd: [year to date, ytd]
+    deductions:
+      description: [deductions]
+      current: [current]
+      ytd: [year to date, ytd]
+  bank_statement:
+    transactions:
+      date: [date]
+      description: [description]
+      amount: [amount, deposit, deposits, withdrawal, withdrawals, debit, debits, credit, credits]
+      balance: [balance]
+
+# A row whose description starts with one of these is a total, not a row.
+total_rows:
+  pay_stub: [total, subtotal, sub total, gross pay, net pay]
+  mortgage_assistance_application: [total, subtotal, sub total]
+
+# A description already listed on an earlier page, with no value in this column, is a repeat
+# (a summary page), not a new row.
+repeats_need:
+  pay_stub: current

@@ -50,3 +50,22 @@ def test_sends_model_key_and_image_and_reads_answers() -> None:
 def test_bad_replies_raise(response: httpx.Response) -> None:
     with pytest.raises(DeciderError):
         _ask(lambda request: response)
+
+
+@pytest.mark.parametrize(("status", "calls"), [(503, 2), (429, 2), (401, 1)])
+def test_only_a_busy_service_is_asked_again(status: int, calls: int) -> None:
+    seen: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(1)
+        return httpx.Response(status)
+
+    with pytest.raises(DeciderError, match=str(status)):
+        _ask(handler, retries=1, wait=0)
+    assert len(seen) == calls
+
+
+def test_a_retry_that_succeeds_gives_the_answers() -> None:
+    replies = [httpx.Response(503), httpx.Response(200, json={"answers": {"signed": {}}})]
+    answers, _ = _ask(lambda request: replies.pop(0), retries=1, wait=0)
+    assert answers == {"signed": {}}

@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
+from app.llm.reader import reader_enabled
 from app.services.classification import PipelineUnavailableError, llm_tasks
 from app.services.doc_lines import DocLine
 from app.services.document_config import DocumentFieldsConfig, get_document_fields
@@ -154,6 +155,11 @@ def get_extractor(mode: str | None = None) -> Extractor:
     if mode != "fake":
         tasks = llm_tasks()
         if tasks is not None and hasattr(tasks, "extract"):
+            if reader_enabled():
+                from app.services.d1_reader import D1Extractor  # it imports this module
+
+                logger.info("extract: using d1, with app.llm.tasks.extract as the fallback")
+                return D1Extractor(LlmExtractor())
             logger.info("extract: using the real task (app.llm.tasks.extract)")
             return LlmExtractor()
     logger.warning("extract: using the rule-based fake reader (PIPELINE_LLM=%s)", mode)

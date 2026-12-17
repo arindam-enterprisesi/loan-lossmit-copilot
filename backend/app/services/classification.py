@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Literal, Protocol
 
+from app.llm.reader import reader_enabled
 from app.services.doc_lines import DocLine
 from app.settings import get_settings
 
@@ -90,6 +91,11 @@ def get_classifier(mode: str | None = None) -> Classifier:
     if mode != "fake":
         tasks = llm_tasks()
         if tasks is not None and hasattr(tasks, "classify"):
+            if reader_enabled():
+                from app.services.d1_reader import D1Classifier  # it imports this module
+
+                logger.info("classify: using d1, with app.llm.tasks.classify as the fallback")
+                return D1Classifier(LlmClassifier())
             logger.info("classify: using the real task (app.llm.tasks.classify)")
             return LlmClassifier()
     logger.warning("classify: using the rule-based fake reader (PIPELINE_LLM=%s)", mode)

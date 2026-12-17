@@ -6,10 +6,14 @@ A decision model is sent a state and typed questions and returns probabilities, 
 from __future__ import annotations
 
 import base64
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx
+
+# Answers worth asking again for: too many requests, or the service or its gateway is busy.
+_BUSY = frozenset({429, 500, 502, 503, 504, 529})
 
 
 class DeciderError(RuntimeError):
@@ -26,8 +30,13 @@ def ask(
     jpegs: Sequence[bytes] = (),
     timeout: float = 3.0,
     transport: httpx.BaseTransport | None = None,
+    retries: int = 0,
+    wait: float = 1.0,
 ) -> tuple[dict[str, Any], int]:
-    """Return ``(answers by question name, input tokens)``."""
+    """Return ``(answers by question name, input tokens)``.
+
+    A busy or slow service is asked again up to ``retries`` times, ``wait`` seconds apart.
+    """
     body: dict[str, Any] = {"model": model, "state": state, "questions": dict(questions)}
     if jpegs:
         body["images"] = [
@@ -36,8 +45,18 @@ def ask(
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
         with httpx.Client(timeout=timeout, transport=transport) as client:
-            response = client.post(url, json=body, headers=headers)
-            response.raise_for_status()
+            for left in range(retries, -1, -1):
+                try:
+                    response = client.post(url, json=body, headers=headers)
+                    response.raise_for_status()
+                    break
+                except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+                    busy = not isinstance(exc, httpx.HTTPStatusError) or (
+                        exc.response.status_code in _BUSY
+                    )
+                    if not (busy and left):
+                        raise
+                    time.sleep(wait)
             reply = response.json()
         answers = dict(reply["answers"])
         if missing := set(questions) - set(answers):
