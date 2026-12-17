@@ -4,6 +4,7 @@ import { ArrowLeft, Banknote,Home, LayoutDashboard, Landmark, MessageSquare, typ
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { ModelRoutingToggle } from "@/components/shared/model-routing-toggle";
 import { ROLE_LABEL, type SessionUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { PB_NAV, pbHref } from "./pb-nav";
@@ -80,6 +81,7 @@ export function StaffSidebar({ user }: { user: SessionUser | null }) {
             <div className="truncate text-sm font-semibold text-navy">{user.name}</div>
             <div className="text-xs text-muted-foreground">{ROLE_LABEL[user.role]}</div>
           </div>
+          <ModelRoutingToggle />
           <SignOutButton />
         </div>
       ) : null}

@@ -1,4 +1,5 @@
 // The policy lab. Every figure arrives already formatted by the server; nothing is calculated here.
+import { routedBody } from "./model-routing";
 import { sessionEnded } from "./api";
 import { ApiError } from "./api-error";
 
@@ -396,7 +397,7 @@ export const policyLab = {
     send<PolicyDocument>("POST", `/documents/${id}/rules/${ruleId}/review`, body),
   documentChallenger: (id: string) => send<{ proposal: Proposal; locked: string[] }>("POST", `/documents/${id}/challenger`),
   ask: (body: { question: string; dataset_id: string; backtest_id?: string | null; earlier: { role: string; content: string }[] }) =>
-    send<ChatReply>("POST", "/chat", body),
+    send<ChatReply>("POST", "/chat", routedBody(body)),
 };
 
 /** Result groups, in the order they are shown. */

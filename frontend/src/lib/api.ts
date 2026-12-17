@@ -111,6 +111,7 @@ import { toSettings, type RealSettings } from "./settings-real";
 import type { Settings } from "./settings-types";
 import { componentRequest, toIncomeAnalysis, type RealIncomeAnalysis } from "./income-real";
 import { toGuidelinePassage, toGuidelineSource, type RealPassage, type RealSource } from "./guidelines-real";
+import { routedBody, routedPath } from "./model-routing";
 import type { FeedbackRating, GuidelineAnswer, GuidelinePassage, GuidelineSource, SourceSet } from "./guidelines-types";
 import type { BudgetAdjustmentRequest, HardshipAssessment, ProfileConfirmation } from "./hardship-types";
 import {
@@ -521,7 +522,7 @@ export async function askGuideline(question: string, sourceSet: SourceSet, caseI
   const clean = { question: question.trim(), source_set: sourceSet, case_id: caseId };
   if (USE_MOCKS) return askGuidelineMock(clean);
   try {
-    return await request<GuidelineAnswer>("/guidelines/ask", { method: "POST", body: JSON.stringify(clean) });
+    return await request<GuidelineAnswer>("/guidelines/ask", { method: "POST", body: JSON.stringify(routedBody(clean)) });
   } catch (e) {
     if (e instanceof ApiError && (e.status === 404 || e.status === 405)) {
       throw new ApiError(e.status, "The guideline assistant is not available on this backend yet: the question endpoint is still to come.");
@@ -571,7 +572,7 @@ export async function runUnderwritingReport(caseId: string): Promise<string | nu
     return null;
   }
   try {
-    return jobIdOf(await request<unknown>(`/cases/${caseId}/underwriting-report`, { method: "POST" }));
+    return jobIdOf(await request<unknown>(routedPath(`/cases/${caseId}/underwriting-report`), { method: "POST" }));
   } catch (e) {
     return agentsNotReady(e, "Starting the underwriting agent");
   }
@@ -590,7 +591,7 @@ export async function rerunUnderwritingAgent(caseId: string, agent: AgentName): 
     return null;
   }
   try {
-    return jobIdOf(await request<unknown>(`/cases/${caseId}/underwriting-report/latest/agents/${agent}/rerun`, { method: "POST" }));
+    return jobIdOf(await request<unknown>(routedPath(`/cases/${caseId}/underwriting-report/latest/agents/${agent}/rerun`), { method: "POST" }));
   } catch (e) {
     return agentsNotReady(e, "Re-running an agent");
   }
@@ -641,7 +642,7 @@ export async function runLmRecommendation(caseId: string): Promise<string | null
     return null;
   }
   try {
-    return jobIdOf(await request<unknown>(`/cases/${caseId}/lm-recommendation`, { method: "POST" }));
+    return jobIdOf(await request<unknown>(routedPath(`/cases/${caseId}/lm-recommendation`), { method: "POST" }));
   } catch (e) {
     return agentsNotReady(e, "Starting the recommendation");
   }
@@ -660,7 +661,7 @@ export async function rerunLmAgent(caseId: string, agent: AgentName): Promise<st
     return null;
   }
   try {
-    return jobIdOf(await request<unknown>(`/cases/${caseId}/lm-recommendation/latest/agents/${agent}/rerun`, { method: "POST" }));
+    return jobIdOf(await request<unknown>(routedPath(`/cases/${caseId}/lm-recommendation/latest/agents/${agent}/rerun`), { method: "POST" }));
   } catch (e) {
     return agentsNotReady(e, "Re-running an agent");
   }
@@ -718,7 +719,7 @@ export async function returnLmReview(caseId: string, reason: string): Promise<Lm
  */
 export async function startPipeline(caseId: string): Promise<Job> {
   if (USE_MOCKS) return startPipelineMock(caseId);
-  return (await request<{ job: Job }>(`/cases/${caseId}/lm-pipeline`, { method: "POST" })).job;
+  return (await request<{ job: Job }>(routedPath(`/cases/${caseId}/lm-pipeline`), { method: "POST" })).job;
 }
 
 /** GET /cases/{id}/intake: the investor and loan status with their source, the rule set and the dates. */

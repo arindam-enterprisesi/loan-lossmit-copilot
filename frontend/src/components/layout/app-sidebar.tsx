@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { ModelRoutingToggle } from "@/components/shared/model-routing-toggle";
 import { ROLE_LABEL, type SessionUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { PILLARS, PILLAR_SLUG, navHref } from "@/lib/nav";
@@ -97,6 +98,7 @@ export function AppSidebar({ pillar, user = null }: { pillar: Pillar; user?: Ses
             <div className="truncate text-sm font-semibold text-navy">{user.name}</div>
             <div className="text-xs text-muted-foreground">{ROLE_LABEL[user.role]}</div>
           </div>
+          <ModelRoutingToggle />
           <SignOutButton />
         </div>
       ) : null}

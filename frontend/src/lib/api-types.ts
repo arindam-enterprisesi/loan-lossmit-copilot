@@ -2774,6 +2774,8 @@ export interface components {
         };
         /** AskIn */
         AskIn: {
+            /** @description Use model routing for this request; unset keeps the server setting */
+            use_model_routing?: boolean | null;
             /** Question */
             question: string;
             /**
@@ -4819,6 +4821,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Use model routing for the run this starts. Unset keeps the server setting. */
+        UseModelRouting: boolean;
         CaseId: string;
         DocumentId: string;
     };
@@ -5967,7 +5971,10 @@ export interface operations {
     };
     startLmPipeline: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use model routing for the run this starts. Unset keeps the server setting. */
+                use_model_routing?: components["parameters"]["UseModelRouting"];
+            };
             header?: never;
             path: {
                 case_id: string;
@@ -6072,7 +6079,10 @@ export interface operations {
     };
     runLmRecommendation: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use model routing for the run this starts. Unset keeps the server setting. */
+                use_model_routing?: components["parameters"]["UseModelRouting"];
+            };
             header?: never;
             path: {
                 case_id: string;
@@ -6145,7 +6155,10 @@ export interface operations {
     };
     rerunLmAgent: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use model routing for the run this starts. Unset keeps the server setting. */
+                use_model_routing?: components["parameters"]["UseModelRouting"];
+            };
             header?: never;
             path: {
                 agent: components["schemas"]["AgentName"];
@@ -6481,7 +6494,10 @@ export interface operations {
     };
     runUnderwritingReport: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use model routing for the run this starts. Unset keeps the server setting. */
+                use_model_routing?: components["parameters"]["UseModelRouting"];
+            };
             header?: never;
             path: {
                 case_id: string;
@@ -6554,7 +6570,10 @@ export interface operations {
     };
     rerunUnderwritingAgent: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use model routing for the run this starts. Unset keeps the server setting. */
+                use_model_routing?: components["parameters"]["UseModelRouting"];
+            };
             header?: never;
             path: {
                 agent: components["schemas"]["AgentName"];
@@ -8542,7 +8561,10 @@ export interface operations {
     };
     draftCreditMemo: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use model routing for the run this starts. Unset keeps the server setting. */
+                use_model_routing?: components["parameters"]["UseModelRouting"];
+            };
             header?: never;
             path: {
                 case_id: string;
@@ -9095,6 +9117,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description Use model routing for this request; unset keeps the server setting */
+                    use_model_routing?: boolean | null;
                     question: string;
                     /** Format: uuid */
                     conversation_id?: string | null;
@@ -9930,6 +9954,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description Use model routing for this request; unset keeps the server setting */
+                    use_model_routing?: boolean | null;
                     question: string;
                     /** Format: uuid */
                     dataset_id: string;
