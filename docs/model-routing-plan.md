@@ -2,7 +2,7 @@
 
 **Status:** steps 1 to 5 built. Not yet tried with real answering models. **Date:** 17 Dec 2026.
 **Asked for by:** manager: a model router in the AI copilots, with a "Use model routing" toggle.
-**Feature Design:** routing is not covered in `feature-design.md` or `product-plan.md`. It needs a short section there.
+**Feature Design:** see the "Model routing" section at the end of `feature-design.md`. `product-plan.md` does not cover it.
 
 ## 1. What we are building
 

@@ -1730,3 +1730,58 @@ Retention. The retention period is configuration, and an administrator can delet
 whole case and its data, which is itself logged.
 AI Mortgage Copilot — Feature Design
 Page 48 of 48
+
+## Model routing (added 17 December 2026)
+
+This section was added after the sections above. The technical plan is
+`docs/model-routing-plan.md`.
+
+### Feature overview
+
+Staff can choose to have each piece of AI work done by a **Light** model (cheaper, faster) or a
+**Standard** model (stronger, costlier). The switch is off by default. With it off, the product
+behaves as it did before.
+
+Routing changes only which model does the work. Figures, rules, code checks and who records the
+outcome stay the same, and the same checks run on an answer from either model.
+
+### User interaction
+
+1. Turn on **Use model routing** in the sidebar. The choice is remembered in that browser.
+2. Ask a question in the staff chat, the policy lab chat or the guideline assistant, or run an
+   agent report.
+3. Read the result as before. The run record shows which model did the work and why.
+
+### Who chooses
+
+| Work | Who chooses | How |
+|---|---|---|
+| Research and what-if sub-agents | Code | Light first. Once more on Standard if the call fails, finds nothing, has something removed by the checks or runs out of steps. |
+| Staff chat, policy lab chat, guideline assistant | A decision model | It reads the question and the previous exchange before the answering model runs. Light only when it is sure enough; otherwise Standard. |
+
+The supervisor, the writers, the critic, document extraction and classification are not routed.
+
+If the decision model fails or is too slow, the question goes to Standard. An answer that the
+checks send back for rewriting is rewritten on Standard.
+
+### Settings
+
+The settings are in `backend/config/routing.yaml`, versioned and labelled **illustrative**: the two
+models, the work that is routed, how sure the decision model must be for Light (0.70), its time
+limit and which decision model is used. `MODEL_ROUTING` sets the server default.
+
+### Data
+
+A hosted decision model receives the text of the question. Use it with made-up data only until
+the provider's data terms are confirmed for real data. A local decision model keeps the question
+on the machine. Logs hold the tier, the reason and the time taken, never the question.
+
+### How it is checked
+
+The decision model is scored on 40 labelled questions. The pass marks are **illustrative**: it
+agrees with the labels at least 0.85 of the time, sends at most 0.10 of the hard questions to
+Light, does better than a keyword rule, and takes at most 2 seconds for 95 in 100 decisions.
+
+### Not covered yet
+
+Other model providers for the two tiers, and an installation in a customer's datacenter.
