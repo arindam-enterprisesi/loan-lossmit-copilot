@@ -55,7 +55,9 @@ class Scripted:
         return StepResult(text, calls, task, prompt_id, "fake", "fake", 0, 0, 0)
 
 
-async def test_an_answer_keeps_only_what_was_looked_up(session: AsyncSession) -> None:
+async def test_an_answer_keeps_only_what_was_looked_up(
+    session: AsyncSession, scored: list[tuple[str, dict[str, float]]]
+) -> None:
     await seed(session, "a-long-password")
     first = Scripted("There are 2 mortgage underwriting cases.")
     answer = await chat.ask(session, "How many?", "", gateway=first)  # type: ignore[arg-type]
@@ -69,6 +71,11 @@ async def test_an_answer_keeps_only_what_was_looked_up(session: AsyncSession) ->
     )
     answer = await chat.ask(session, "And?", "", gateway=Scripted(wrong, wrong))  # type: ignore[arg-type]
     assert answer.text == "Counting is done by code."
+    # Two wrong drafts, each with a case, a figure and a decision word that were not allowed.
+    assert scored[-1] == (
+        "work.portfolio_chat",
+        {"checks_removed": 6, "decision_wording": 2, "unverified_figures": 2, "agent_failed": 0},
+    )
     assert answer.citations == []
     assert [name for name, _, _ in answer.calls] == ["count_cases"]
 

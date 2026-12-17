@@ -274,7 +274,9 @@ async def test_a_gap_gets_one_follow_up_and_is_then_said_so(
 
 
 async def test_a_claim_about_an_unmet_option_is_returned_once_then_removed(
-    session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    scored: list[tuple[str, dict[str, float]]],
 ) -> None:
     claiming = draft(
         option_reasons=[
@@ -289,6 +291,8 @@ async def test_a_claim_about_an_unmet_option_is_returned_once_then_removed(
     assert len(model.asked("lm_writer")) == 2  # returned once, and only once
     assert report.guardrail_results["critic_returned_draft"] is True
     assert ("option_reasons[0]", "unsupported option claim") in removed(report)
+    ((_, scores),) = [s for s in scored if s[0] == "work.lm_recommendation"]
+    assert scores["checks_removed"] >= 1 and scores["agent_failed"] == 0
     options = options_of(report)
     assert options["forbearance"]["reason"] == "not available"
     assert options["forbearance"]["status"] == "not_met"  # written by code

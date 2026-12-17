@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.config import get_agents_config
 from app.agents.prerequisites import ensure_inputs
+from app.agents.scores import draft_scores, from_reasons
 from app.db.enums import (
     AgentName,
     AnalysisFeature,
@@ -39,6 +40,8 @@ from app.db.enums import (
     PipelineStage,
 )
 from app.db.models import AnalysisRun, Draft, Job
+from app.evaluation import judge
+from app.llm import tracing
 from app.llm.gateway import Gateway
 from app.llm.models import is_overridden
 from app.rag.store import RagStore
@@ -237,6 +240,8 @@ async def run_agents_job(
                 after={"version": report.version, "agent": agent or "all"},
             )
             await session.commit()
+            if kind == "personal_loan":  # after the commit: it grades what was saved
+                await judge.judge_live(session, report)
         except Exception as exc:
             await session.rollback()
             logger.warning("agents job failed job=%s: %s", job_id, type(exc).__name__)
@@ -368,15 +373,19 @@ async def run_draft_job(
         job.attempts += 1
         await session.commit()
         error: str | None = None
-        try:
-            await drafts.generate(
-                session, draft_id, user_id=user_id, section_id=section_id, gateway=gateway
-            )
-        except drafts.DrafterFailedError:
-            error = SECTION_FAILED
-        except Exception as exc:
-            logger.warning("draft job failed job=%s: %s", job_id, type(exc).__name__)
-            error = DRAFT_FAILED
+        with tracing.work_span("work.draft", metadata={"draft_id": str(draft_id)}) as work:
+            try:
+                version = await drafts.generate(
+                    session, draft_id, user_id=user_id, section_id=section_id, gateway=gateway
+                )
+                work.score(draft_scores(version.check_results))
+            except drafts.DrafterFailedError:
+                error = SECTION_FAILED
+            except Exception as exc:
+                logger.warning("draft job failed job=%s: %s", job_id, type(exc).__name__)
+                error = DRAFT_FAILED
+            if error:
+                work.score(from_reasons([], failed=True))
         await session.rollback()
         finished = await session.get(Job, job_id, populate_existing=True)
         if finished is None:

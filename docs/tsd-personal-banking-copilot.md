@@ -1,7 +1,7 @@
 # Personal Banking copilot: Technical Specification (TSD)
 
 **Covers:** Personal loan onboarding · Personal loan underwriting (Barbados, BBD)
-**Describes:** the code as built, 9 December 2026, branch `feat/authentication-and-authorization`
+**Describes:** the code as built, 9 December 2026. The agents folder, monitoring and evaluation were updated to 16 December 2026 (branch `feat/abhay/ai-monitoring`).
 **Functional behaviour:** [fsd-personal-banking-copilot.md](fsd-personal-banking-copilot.md)
 **Shared foundation:** [tsd-mortgage-copilot.md](tsd-mortgage-copilot.md) sections 3 and 4 (sign-in, tenants, jobs, storage, configuration, audit, the document pipeline). This document repeats only what the personal loan changes.
 **Not covered here:** the Policy lab, which reuses this product's rules engine: [tsd-policy-lab.md](tsd-policy-lab.md)
@@ -54,6 +54,8 @@ FastAPI ── routers: borrower · lending · cases · documents · jobs · cha
 | `agents/personal_banking/` (`run.py`, `graph.py`, `supervisor.py`, `tasks.py`, `policy_researcher.py`, `whatif_analyst.py`, `critic.py`, `case.py`) | The underwriting agent graph for personal loans; `case.py` has the dossier, findings, policy store and what-if tool |
 | `agents/common/` (`nodes.py`, `state.py`, `invoke.py`, `research.py`, `guardrails.py`, ...), `agents/middleware.py` | Shared with mortgage: the graph's tail, building and running an agent, the code checks, the middleware |
 | `agents/chat.py` | Staff chat, including the `loan_policy` look-up |
+| `agents/scores.py` | The four numbers the code checks report on each traced memo and chat answer |
+| `evaluation/pl_underwriting.py`, `pl_retrieval.py`, `judge.py` | The agent experiment, the policy search comparison and the AI quality judge (section 12) |
 | `api/routers/borrower.py`, `lending.py` | The two routers this product uses (plus `cases`, `documents`, `jobs`, `chat`, `audit`) |
 | `db/models/lending.py` | Tables for this product (section 10) |
 | `prompts/pl-*.md` | Prompts for the personal loan agents |
@@ -417,6 +419,8 @@ against `portfolio_exception_share_max`. Arrears and loss triggers read `Cannot 
 | `auth.yaml` | Permissions |
 | `agents.yaml`, `llm.yaml`, `skills.yaml` | Agent budgets and graph switches; models per task |
 | `thresholds.yaml`, `validation.yaml`, `ingestion.yaml`, `document_fields.yaml` | Shared document settings; field lists for the Barbados types |
+| `pl_rag.yaml` | The policy library's own limits on linked passages |
+| `evaluation.yaml` | The judge's agreement target (0.85 on 30 rated rows) and live sample rate (0, off) |
 
 ## 10. Database
 
@@ -478,8 +482,8 @@ Errors are `{code, message}`: `terms_blocked`, `invalid_terms`, `above_request`,
 
 ## 12. Evaluation and testing
 
-`uv run pytest tests/golden` (154 tests, all pass on 9 December 2026, about 4 seconds). The suite has 3,314 tests collected
-(43 live). The full suite was not re-run for this document.
+On 16 December 2026 `uv run pytest` passed: 3,601 passed, 9 skipped, 43 live tests not selected; the golden tests are part
+of that run. With `-m live`, 16 passed on Bedrock and 27 were skipped for lack of other providers' keys.
 
 | Area | Files (under `backend/tests`) |
 |---|---|
@@ -490,6 +494,7 @@ Errors are `{code, message}`: `terms_blocked`, `invalid_terms`, `above_request`,
 | Agents | `db/test_pl_underwriting_agents.py` |
 | Access | `db/test_endpoint_matrix.py`, `db/test_account_access.py`, `api/test_roles.py`, `db/test_row_level_security.py` |
 | Chat | `db/test_chat_api.py` |
+| Scores and evaluation | `llm/test_tracing.py`, `agents/test_scores.py`, `evaluation/test_judge.py`, `evaluation/test_pl_underwriting_eval.py` |
 | Contract | `api/test_contract_*.py` |
 | Gap | No test targets day-first date reading or `BDS$` amounts directly |
 | Frontend | `npm test`: portal, file, queue, dashboard, chat and the banned-wording test |
@@ -502,9 +507,21 @@ citations resolve, no decision words, no counted findings, figures are the calcu
 failed, each unrecorded check has a "Record the ... check" condition, and the Barbados AML summary is cited while the AML
 check is unrecorded. Two extra scores give the share passed and the number of things the code checks removed. Commands
 (run in the api container): `python -m app.evaluation.pl_underwriting sync | run | local` (`local` prints the grades and
-uploads nothing). Unit tests for the checks are in `tests/evaluation/`. Nothing here judges how good a sentence is: a model
-judge would need to be aligned with people's labels first. Because the models are not deterministic, compare experiments
-over several runs, not one.
+uploads nothing; `--no-judge` leaves the judge out; `run --summary <file>` appends the mean scores). `sync` adds missing
+examples and updates changed ones. Unit tests for the checks are in `tests/evaluation/`. Because the models are not
+deterministic, compare experiments over several runs, not one.
+
+**AI quality judge** (`evaluation/judge.py`, 16 December 2026). The code assertions do not say whether a sentence is
+good, so a second model (task `quality_judge`, Claude Sonnet 4.6, prompt `quality-judge@1`) reads the memo beside the facts it
+was written from and answers three pass or fail questions, one call each, with a reason: `judge_supported_by_facts`,
+`judge_clear_to_reader`, `judge_no_implied_outcome` (1 is a pass). Facts and memo are data to it, not instructions, and a
+reason containing a decision word is withheld. **Its grades have not been checked against a person**, so nothing alerts on
+them. `judge sheet` writes memos to rate, `judge agreement` compares the ratings with the judge; the first sheet of 30 is
+`data/evaluation/pl_memo_ratings.csv`, not yet rated. The worker can also judge a share of live memos after saving them
+(`judge_live`, `live_sample_rate`, off). Steps: [monitoring.md](monitoring.md).
+
+**In CI** (`.github/workflows/ai-eval.yml`): the live tests and this experiment, weekly and by hand, never on a pull
+request. It has not yet run on GitHub. There are only three demo cases, so the experiment covers little variety.
 
 **Search comparison.** `backend/app/evaluation/pl_retrieval.py` (`python -m app.evaluation.pl_retrieval`, in the api container) searches the policy library four ways (keyword, meaning, hybrid, hybrid with graph) on 18 questions with known passages. Vectors are held in memory, so nothing is written to `rag_chunks`. On 11 December 2026, after the addendum passages were given plain-language sentences, it found 6, 14, 15 and 15 (16 with two graph hops) of 16 answerable questions. The agents now use hybrid search: `prepare_policy_store` (`personal_banking/case.py`) attaches an in-memory `MeaningIndex` before the agents run and falls back to keywords if the embeddings model is unavailable. The library's own graph limits (2 hops, 3 passages) are in `config/pl_rag.yaml`, read by `personal_loan_rag_config`. After the Supervisor has run, `with_checks_task` adds a policy lookup, beyond `max_research_tasks`, for any unrecorded check no policy task covers (recorded as `added_for` in the plan).
 
@@ -524,7 +541,7 @@ inputs so any result can be replayed. A stored snapshot is compared against the 
 | Prompt injection | Prompts say document text is data; inputs cleaned; outputs checked by code |
 | Logs | IDs, task names, token counts, error classes only |
 | Not hardened | No rate limit, lockout, token revocation, email check or file scanning; synthetic data only |
-| Tracing | When `LANGSMITH_TRACING` is on, full prompts including document text go to the tracing service (see the mortgage TSD section 10.3) |
+| Tracing | When `LANGSMITH_TRACING` is on, full prompts including document text go to the tracing service (see the mortgage TSD section 10.3). The scores added to each trace are numbers only |
 
 ## 14. Running and releasing
 
@@ -552,6 +569,8 @@ make reset-demo ARGS="--upload --fake-reader"
 | Revised terms close on the next open, not a timer | A scheduled job |
 | Authority levels recorded, not enforced | A second staff role and a permission per level |
 | `refresh` reruns the whole evaluation on every read | Cache by input hash (the comparison is already done, the evaluation is not) |
+| The quality judge is unchecked and live judging is off | Rate the sheet, tune the prompt, then set a sample rate |
+| Three demo cases for evaluation | Add cases with other shapes |
 | Day-first dates and `BDS$` amounts have no direct test | Add tests in `tests/services/test_normalize.py` |
 | One staff role | Separate underwriter, credit officer and policy roles |
 | Salaried residents only | Income methods for other employment types |

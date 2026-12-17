@@ -273,6 +273,7 @@ async def test_suggestions_come_from_tested_candidates_and_the_words_are_checked
     session: AsyncSession,
     session_factory: async_sessionmaker[AsyncSession],
     fake_queue: FakeQueue,
+    scored: list[tuple[str, dict[str, float]]],
 ) -> None:
     dataset = await import_dataset(docs_client, rows=300)
     queued = await docs_client.post(f"{LAB}/datasets/{dataset['id']}/suggestions", headers=ADMIN)
@@ -303,6 +304,27 @@ async def test_suggestions_come_from_tested_candidates_and_the_words_are_checked
     run = await session.get(PolicyAiRun, run_id)
     assert run is not None and run.model == "fake-model" and run.failures
     assert "approv" not in adapter.requests[0].messages[0].content.lower()
+    ((work, scores),) = scored
+    assert work == "work.policy_advisor" and scores["agent_failed"] == 0
+    assert scores["checks_removed"] == len(run.failures) and scores["decision_wording"] >= 1
+
+
+async def test_a_failed_advisor_is_scored_as_a_failed_step(
+    docs_client: httpx.AsyncClient,
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    fake_queue: FakeQueue,
+    scored: list[tuple[str, dict[str, float]]],
+) -> None:
+    dataset = await import_dataset(docs_client, rows=300)
+    await docs_client.post(f"{LAB}/datasets/{dataset['id']}/suggestions", headers=ADMIN)
+    run_id = await latest_run(session, fake_queue)
+    wrong = AdapterResponse("not the shape that was asked for")
+    gateway, _ = scripted(wrong, wrong, wrong)
+
+    await run_policy_lab_job(session_factory, run_id, gateway=gateway)
+
+    assert [s["agent_failed"] for _, s in scored] == [1]
 
 
 def policy_pdf() -> bytes:

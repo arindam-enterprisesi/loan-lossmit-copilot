@@ -237,6 +237,7 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
     session_factory: async_sessionmaker[AsyncSession],
     s3_storage: Storage,
     fake_queue: FakeQueue,
+    scored: list[tuple[str, dict[str, float]]],
 ) -> None:
     case_id = await _submitted(docs_client, session, session_factory, s3_storage, fake_queue)
     admin = _staff("admin")
@@ -253,6 +254,7 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
         )
     job = await session.get(Job, uuid.UUID(args[0]), populate_existing=True)
     assert job is not None and job.status == JobStatus.SUCCEEDED, job
+    assert [name for name, _ in scored] == ["work.pl_memo"]
     file = await _ok(await docs_client.get(url, headers=admin))
     report = file["report"]
     assert report["current"] is True

@@ -1,6 +1,6 @@
 # Policy lab: Technical Specification (TSD)
 
-**Describes:** the code as built, 9 December 2026, branch `feat/authentication-and-authorization`
+**Describes:** the code as built, 9 December 2026. Monitoring was updated to 16 December 2026 (branch `feat/abhay/ai-monitoring`).
 **Functional behaviour:** [fsd-policy-lab.md](fsd-policy-lab.md) · **State machine:** [state-machines.md](state-machines.md) §18
 
 ## 1. Architecture
@@ -321,6 +321,15 @@ Limits: 6 loop steps, 5 tool calls per step. Figures are returned already format
 them. `test_change` computes in memory; no tool writes. Values it tested come back as a `challenger` citation that the
 screen turns into a draft.
 
+### 9.4 Monitoring
+
+Added 16 December 2026. While tracing is on, each job is a trace `work.policy_advisor`, `work.policy_report` or
+`work.policy_extraction`, and each copilot answer `work.policy_chat`, carrying the four scores of
+`agents/scores.py`: `checks_removed`, `decision_wording`, `unverified_figures`, `agent_failed` (numbers only). For a
+job, `agent_failed` is 1 when the job failed or the advice or summary was not available; with the model switched off
+nothing was tried, so it is 0. Copilot questions over imported data run inside
+`tracing.untraced()`, so they send neither a trace nor a score. Charts and alerts: [monitoring.md](monitoring.md).
+
 ## 10. Policy document pipeline
 
 1. Check PDF header and size; hash it; a file already read is returned.
@@ -386,6 +395,8 @@ Code checks are tested with a scripted model in the normal suite. `tests/db/test
 
 No pass mark is set for quality scores. Latest results: [policy-lab-ai-evaluation.md](policy-lab-ai-evaluation.md).
 
+The weekly CI run (`.github/workflows/ai-eval.yml`, not yet run on GitHub) includes this live test with `pytest -m live`.
+
 ## 13. Running and releasing
 
 - Apply migration `0045_policy_lab` (`alembic upgrade head`). The worker must be running for suggestions, report
@@ -405,4 +416,4 @@ No pass mark is set for quality scores. Latest results: [policy-lab-ai-evaluatio
 | Challenger drafts live in the browser | Save them as draft proposals |
 | Text-layer PDFs only; two-column quotes fail | Use the OCR and layout path already in document intelligence |
 | Several records in JSONB | Split out if they need querying |
-| No release controls | Shadow run, monitoring after release, revert |
+| No release controls for a policy change | Shadow run, watching the applied change after release, revert |

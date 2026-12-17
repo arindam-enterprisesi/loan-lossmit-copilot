@@ -13,6 +13,10 @@ Three layers, each instrumented once:
 - ``span`` wraps one gateway call (``run`` or ``step``) so a task shows as one named step with its
   prompt id, its result and its token counts.
 
+A unit of work (one report, draft, chat answer or lab job) is wrapped in ``work_span``, and what
+the code checks found is attached to that trace as numeric feedback. Online charts and alerts read
+those scores.
+
 Traces carry the prompts and answers. For anything that must not leave the machine, set
 ``LANGSMITH_HIDE_INPUTS=true`` and ``LANGSMITH_HIDE_OUTPUTS=true`` (the SDK then sends structure,
 names and token counts only) or leave ``LANGSMITH_TRACING`` off.
@@ -23,6 +27,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from app.llm.env import load_provider_env
@@ -45,6 +50,30 @@ class _NoSpan:
 
 
 _NO_SPAN = _NoSpan()
+
+
+class Work:
+    """One unit of work being traced. ``score`` attaches numbers to its trace."""
+
+    def __init__(self, run: Any = None) -> None:
+        self._run = run
+
+    def score(self, scores: Mapping[str, float]) -> None:
+        """Send each score as feedback. Numbers only, never text. Does nothing while tracing is
+        off, and a failure to send never reaches the work being scored."""
+        if self._run is None:
+            return
+        try:
+            for key, value in scores.items():
+                self._run.client.create_feedback(
+                    run_id=self._run.id,
+                    trace_id=self._run.trace_id,
+                    key=key,
+                    score=value,
+                    address=self._run.address,
+                )
+        except Exception as exc:
+            logger.warning("LangSmith score not sent: %s", type(exc).__name__)
 
 
 def tracing_enabled() -> bool:
@@ -112,6 +141,24 @@ def span(
     return ls.trace(
         name=name, run_type="chain", inputs=inputs, metadata=metadata, tags=["mortgage"]
     )
+
+
+@contextlib.contextmanager
+def work_span(name: str, *, metadata: dict[str, Any]) -> Iterator[Work]:
+    """One trace for a whole unit of work; the model calls inside it become its child runs.
+    ``metadata`` holds IDs only. Off, or inside ``untraced()``, nothing is sent."""
+    if not tracing_enabled():
+        yield Work()
+        return
+    import langsmith as ls
+
+    if ls.get_tracing_context().get("enabled") is False:
+        yield Work()
+        return
+    with ls.trace(
+        name=name, run_type="chain", inputs={}, metadata=metadata, tags=["mortgage", "work"]
+    ) as run:
+        yield Work(run)
 
 
 def untraced() -> contextlib.AbstractContextManager[Any]:

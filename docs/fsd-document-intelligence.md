@@ -5,6 +5,14 @@ _Converted from PDF (23 pages). Source: Copilots/Specs/Document Intelligence —
 > **Amended 7 December 2026** (see [product-plan.md](product-plan.md)): borrowers upload their own documents through
 > a portal, and the staff assistant answers read-only questions across cases. Where the text below disagrees, this
 > note applies.
+>
+> **Amended 8 December 2026** (added to this document on 16 December):
+> - **Tables are read with their columns.** Rows under a table heading keep their cells, so an empty cell no longer shifts
+>   the numbers. Stored line text and line IDs do not change; only extraction reads the column layout.
+> - **Borrowers are told about document problems before they send a loan application.** It cannot be sent while a required
+>   document is missing or a file is still being read. An unreadable file asks for a clearer copy, and a borrower can name
+>   the type of a file that was not recognised. A document that is too old or does not cover enough months warns, and the
+>   borrower may send it anyway for a person to check. Code decides; no model. Hardship requests are not assessed this way.
 
 <!-- page 1 -->
 Document Intelligence — Functional and

@@ -1,7 +1,7 @@
 # Mortgage copilot: Technical Specification (TSD)
 
 **Covers:** Mortgage onboarding · Mortgage underwriting · Mortgage loss mitigation
-**Describes:** the code as built, 9 December 2026, branch `feat/authentication-and-authorization`
+**Describes:** the code as built, 9 December 2026. The agents folder, the Neo4j copies and monitoring were updated to 16 December 2026 (branch `feat/abhay/ai-monitoring`).
 **Functional behaviour:** [fsd-mortgage-copilot.md](fsd-mortgage-copilot.md)
 **Related:** [architecture.md](architecture.md) · [database-schema.md](database-schema.md) · [state-machines.md](state-machines.md) · [underwriting-agent-architecture.md](underwriting-agent-architecture.md) · [loss-mitigation-agent-architecture.md](loss-mitigation-agent-architecture.md) · [rag-pipeline.md](rag-pipeline.md) · [tsd-personal-banking-copilot.md](tsd-personal-banking-copilot.md)
 
@@ -24,7 +24,8 @@ Next.js (frontend/)  ── /api/proxy adds the sign-in token ──►  FastAPI
                                                                   │
             Postgres + pgvector ◄─────────────────────────────────┤  tenant row-level security, audit_events
             Redis ◄── arq queue ──► worker (app/worker.py) ───────┤  document pipeline, analyses, agents, drafts
-            S3 (originals, page images) ◄─────────────────────────┘
+            S3 (originals, page images) ◄─────────────────────────┤
+            Neo4j (optional) ◄────────────────────────────────────┘  derived copies: guideline links, case trail
                                          llm.gateway ──► Claude API · Claude on Bedrock · Gemini · OpenAI
 ```
 
@@ -34,7 +35,7 @@ Next.js (frontend/)  ── /api/proxy adds the sign-in token ──►  FastAPI
 | Deterministic | Ingestion checks, validation, completeness, income, assets, credit, budget, the rules engine, the lender view, the compliance clock, every text check |
 | Agents | Supervisor, researchers, what-if analyst, writer, critic, drafter, chat. All read-only; all outputs checked by code |
 | Human review | Confirming document values, confirming the hardship items, overriding a condition, deciding conditions, signing off, second review, recording an outcome, reviewing a draft |
-| Monitoring | `audit_events`, `agent_runs`, `agent_tool_calls`, `analysis_runs`, `case_stage_records`, job rows, optional LangSmith traces |
+| Monitoring | `audit_events`, `agent_runs`, `agent_tool_calls`, `analysis_runs`, `case_stage_records`, job rows, optional LangSmith traces with check scores (10.3) |
 
 | Fixed rule | How it is enforced |
 |---|---|
@@ -60,10 +61,13 @@ Next.js (frontend/)  ── /api/proxy adds the sign-in token ──►  FastAPI
 | `services/portal.py`, `intake_checks.py`, `case_status.py`, `loan_match.py`, `lending_views.py` | Borrower side, status moves, loan match, staff and borrower views, dashboard |
 | `services/reports.py`, `report_writer.py`, `review_conditions.py`, `review.py` | Reports, findings, conditions, sign-off |
 | `services/guidelines.py`, `rag/` | Guideline library, retrieval, answer checks |
+| `services/graph/` | The derived Neo4j copies: guideline links and the case trail (section 3.7). The only code that imports the Neo4j driver |
+| `evaluation/` | Evaluations run by hand or by CI: personal loan agent experiment, AI quality judge, policy search comparison |
 | `services/audit.py`, `security.py`, `auth_config.py`, `queue.py`, `config_versions.py` | Audit, tokens, permission map, job queue, config version records |
 | `agents/underwriting/` (`run.py`, `graph.py`, `supervisor.py`, `subagent.py`, `guideline_researcher.py`, `whatif_analyst.py`, `critic.py`, `case.py`), `agents/prerequisites.py` | The underwriting agent graph and its agents |
 | `agents/loss_mitigation/` (`run.py`, `graph.py`, `pipeline.py`, `supervisor.py`, `subagent.py`, `guide_researcher.py`, `regulation_researcher.py`, `whatif_analyst.py`, `critic.py`, `state.py`, `case.py`, `checks.py`, `final_wording.py`), `agents/communications.py`, `agents/jobs.py` | The loss mitigation case graph, report graph and drafter |
 | `agents/common/` (`state.py`, `nodes.py`, `invoke.py`, `logged.py`, `runner.py`, `writer.py`, `draft.py`, `dossier.py`, `findings.py`, `research.py`, `guardrails.py`, `context.py`, `skills.py`, `classic.py`) | What the pillars share: the graph's state and tail, building and running an agent, the code checks |
+| `agents/scores.py` | The four numbers the code checks report on each traced unit of work |
 | `agents/tools/` | The agents' `@tool` functions (`guidelines`, `what_if`, `evidence`, `lm`), their `ToolContext` and `ToolOutput` |
 | `agents/middleware.py`, `checkpoint.py`, `config.py`, `chat.py` | The one middleware file (call log, tokens, safe errors, limits, tool audit), graph checkpoints, agent settings, staff chat |
 | `llm/gateway.py`, `models.py`, `tasks.py`, `checks.py`, `adapters/`, `config.py`, `tracing.py`, `embeddings.py` | The model gateway (non-agent calls), `get_model` (agents) and text checks |
@@ -151,6 +155,7 @@ Every file carries `version` and `label`; a run records the versions it used in 
 | `communications.yaml`, `templates/lm/` | Draft patterns and templates |
 | `agents.yaml`, `skills.yaml` | Agent budgets, priorities, graph switches; skills per agent |
 | `llm.yaml`, `rag.yaml` | Provider and model per task; retrieval settings |
+| `evaluation.yaml` | The AI quality judge: agreement target and live sample rate |
 
 ### 3.6 Audit
 
@@ -158,6 +163,20 @@ Every file carries `version` and `label`; a run records the versions it used in 
 entity_id, before, after, reason`. Every correction, override, review, sign-off, outcome, upload and question writes one.
 `GET /cases/{id}/audit` pages through them. The loss mitigation event log merges audit events, agent runs, tool calls and
 analysis runs read-only.
+
+### 3.7 Neo4j copies (derived, read-only)
+
+Added 10 December 2026. Postgres and the files stay the source of truth, nothing depends on Neo4j, and only
+`services/graph/` imports its driver. `make up` starts it (`neo4j:5-community`); it is used when `NEO4J_URI` is set.
+
+| Copy | Holds | Used by | Rebuild |
+|---|---|---|---|
+| Guideline links | Passages, concepts and the links between them, from `data/sources` | Guideline retrieval (6.2); memory answers if Neo4j is off or slow | `python -m app.services.graph.rebuild --rulebook` |
+| Case trail | What one case's results rest on: IDs, versions, timestamps and codes only, never a figure, name, document text or free text | The `services.graph.trace` command line: `why` (what a result rests on) and `impact` (which cases relied on a passage, rule set, prompt or policy pack) | `python -m app.services.graph.rebuild --case <ref>` or `--all-cases` |
+
+Neither copy is rebuilt automatically. The case trail has no screen and no API route, and no tenant isolation of its
+own. Design and limits: [case-trail-graph.md](case-trail-graph.md), [rag-pipeline.md](rag-pipeline.md). Tests:
+`tests/graph/`, `tests/rag/test_graph_expansion.py`.
 
 ## 4. The document pipeline (shared by all three parts)
 
@@ -280,6 +299,13 @@ a changed passage re-embeds; an advisory lock stops two processes doing it toget
 result is exactly the keyword result and the record says `keyword_only` with one reason (`disabled`, `not_prepared`,
 `preparing`, `service_error`, `timeout`, `model_mismatch`). Only the question is ever embedded, never a case fact.
 Everything that answers a question calls `RagStore.retrieve()` (kept so by `tests/rag/test_search_callers.py`).
+
+**Aliases and linked passages** (10 December 2026, switched by `alias_expand` and `graph_expand` in `rag.yaml`). Before
+searching, an alias from `data/sources/concepts.yaml` is replaced by the phrase the guides use (plain string matching).
+After ranking, passages that a hit `overrides`, `implements`, `refers_to` or `supersedes`, its parent, and the passages
+of a matched concept are added, up to `expand_limit` (6) within `max_hops` (3), only from the source set asked and never
+when search found nothing. The links come from Neo4j or, failing that, from memory (the retrieval record says which).
+Both settings are illustrative and not tuned.
 
 **Answer** (`POST /guidelines/ask`): retrieve → model (`answer@3`) writes short sentences with citations → code removes any
 sentence whose citation, quote or figure fails. No passage → "no supporting passage found" and no model call. Feedback goes
@@ -549,7 +575,7 @@ other-pillar case; never a hint about another borrower's data), 409 (`file_locke
 `app.llm.gateway.run(task, prompt_id, variables, output_model)` is the one entry for every call that is not an agent; the
 agents get a LangChain chat model from `app.llm.models.get_model(task)` with the same `llm.yaml` settings (Bedrock through
 the Converse API). Provider and model per task are in
-`config/llm.yaml` (version `2026-12-09.1`): default provider Bedrock (Claude Haiku 4.5 inference profile), with Claude API
+`config/llm.yaml` (version `2026-12-16.1`): default provider Bedrock (Claude Haiku 4.5 inference profile), with Claude API
 (Opus 5.5), Gemini and OpenAI configured. Output is validated against a strict schema with **one retry carrying the
 validation error**. Prompts live in
 `prompts/<name>@<version>.md`; each says its inputs are data and `clean_text` stops any input closing the tag it sits in
@@ -567,6 +593,7 @@ validation error**. Prompts live in
 | `lm_writer` | 6,000 | medium |
 | `critic`, `supervisor`, `guideline_researcher`, `regulation_researcher`, `communications_drafter`, `portfolio_chat` | 2,048 to 4,096 | low |
 | `whatif_analyst` | 3,000 | low |
+| `quality_judge` (Claude Sonnet 4.6; evaluation, see 10.4) | 2,048 | low |
 
 Haiku 4.5 takes no effort setting; the adapter does not send it.
 
@@ -576,6 +603,21 @@ Haiku 4.5 takes no effort setting; the adapter does not send it.
 a child run; traces go by agent (`LANGSMITH_AGENT_ID`). **Traces carry full prompts and answers**, so document text leaves
 the machine. This is a deliberate exception to "logs hold IDs only", decided 6 December 2026, acceptable for synthetic
 data. For real data set `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true` or leave tracing off. Tests force it off.
+
+**Work traces and scores** (16 December 2026). Each report, draft, staff chat answer and policy lab job is one trace tagged
+`work` (`work_span`), with the model calls inside it. The code checks attach four numbers to it (`agents/scores.py`):
+`checks_removed`, `decision_wording`, `unverified_figures`, `agent_failed`. Lower is better; only numbers and IDs are
+added. A model step that fails is caught so the job finishes, so it shows in `agent_failed`, not as a LangSmith error.
+A failure to send a score never reaches the job. Document classification and extraction, the hardship letter reader,
+income explanations and the guideline assistant are traced but not scored.
+
+### 10.4 Monitoring and evaluation
+
+| Piece | State |
+|---|---|
+| Dashboard `Copilot quality` and four alerts | Set up by hand in LangSmith from [monitoring.md](monitoring.md); thresholds illustrative. Not held in the repository |
+| AI quality judge | Grades personal loan memos only ([Personal Banking TSD](tsd-personal-banking-copilot.md) section 12). Not used on mortgage output |
+| Evaluations in CI | `.github/workflows/ai-eval.yml`, section 12 |
 
 ## 11. Security and guardrails
 
@@ -596,8 +638,9 @@ data. For real data set `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS
 
 ## 12. Evaluation and testing
 
-The suite has 3,314 tests collected (43 live-provider tests are skipped unless `-m live`). `uv run pytest tests/golden`
-(154 tests) passed on 9 December 2026 and takes seconds. The full suite was not re-run for this document.
+On 16 December 2026 `uv run pytest` passed: 3,601 passed, 9 skipped, 43 live-provider tests not selected (they need
+`-m live`). The golden tests (`tests/golden`) are part of that run. With `-m live`, 16 passed on Bedrock and 27 were
+skipped for lack of other providers' keys.
 
 | Area | Files (under `backend/tests`) |
 |---|---|
@@ -609,6 +652,8 @@ The suite has 3,314 tests collected (43 live-provider tests are skipped unless `
 | Guidelines | `rag/`, `db/test_guideline_ask_api.py`, `test_rag_chunks.py` |
 | Access and contract | `db/test_endpoint_matrix.py` (every endpoint against 401, 403, other-pillar 404 and 422), `api/test_contract_*`, `api/test_roles.py`, `db/test_row_level_security.py`, `db/test_account_access.py` |
 | Stories | `db/test_demo_stories.py` (both stories over HTTP), `db/test_lending_journey.py` |
+| Monitoring | `llm/test_tracing.py`, `agents/test_scores.py` |
+| Graph copies | `graph/`, `rag/test_graph_expansion.py` |
 | Isolation rules | `llm/test_provider_isolation.py`, `db/test_audit_append_only.py`, `db/test_status_columns.py`, `db/test_foreign_key_indexes.py`, `db/test_currency_codes.py` |
 | Live providers | `-m live` (each provider skips without credentials): `agents/test_live_research.py`, `db/test_agent_research_live.py`, `db/test_lm_pipeline_live.py` |
 | Frontend | `npm test` in `frontend/` (screens, banned-wording test, API client) |
@@ -616,6 +661,10 @@ The suite has 3,314 tests collected (43 live-provider tests are skipped unless `
 Provider evaluation (6 checks each on Claude API and Bedrock) is in [provider-evaluation.md](provider-evaluation.md).
 Guideline retrieval is evaluated with `python -m app.rag.evaluate` (16 fixed questions, plus a reworded set that has not
 been reviewed by a person; hybrid search is therefore not yet shown to meet its stated conditions).
+
+**In CI** (`.github/workflows/ai-eval.yml`): weekly and by hand, never on a pull request. It runs `pytest -m live`, loads
+the demo cases on the runner (with a local S3 stand-in) and runs the personal loan agent experiment. It needs AWS and
+LangSmith secrets and only appears once the file is on `main`; it has not yet run on GitHub.
 
 ## 13. Running and releasing
 
@@ -648,6 +697,8 @@ cd frontend && npm run dev     # http://localhost:3000, NEXT_PUBLIC_USE_MOCKS=fa
 | `llm_calls` table never built; the gateway only logs | Build it, or keep logs and traces |
 | Hybrid retrieval not yet shown to meet its conditions | A person reviews the reworded question set, then tune `min_similarity` |
 | Portal not hardened for the public | Rate limit, lockout, email verification, token revocation, file scanning |
+| Neo4j copies are rebuilt by hand, and the case trail has no screen | Rebuild after runs and sign-offs from the worker; add a screen |
+| Extraction, hardship reading, income explanations and guideline answers are not scored | Score them from their own checks |
 | Compliance clock covers three sample rules and two years of holidays | Compliance review, more rules, more years |
 | The tracing service receives full prompts | Hide inputs and outputs, or stay off, for real data |
 | Letters are copied out by hand | A delivery integration needs its own design and a compliance ruling |

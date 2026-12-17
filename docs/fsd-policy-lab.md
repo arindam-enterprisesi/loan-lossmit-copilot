@@ -2,7 +2,7 @@
 
 **Product:** AI Copilot for Personal Banking, unsecured personal loan
 **Use case:** AI-powered credit policy optimisation and backtesting
-**Describes:** what is built, as of 9 December 2026
+**Describes:** what is built, as of 9 December 2026. Monitoring was added on 16 December 2026.
 **Technical design:** [tsd-policy-lab.md](tsd-policy-lab.md) · **One-page summary:** [policy-lab.md](policy-lab.md)
 
 All policy values are illustrative demo values. All applications and repayment results in the demo are synthetic.
@@ -312,6 +312,9 @@ Rules for all AI text:
 - Text inside documents, files and reviewer notes is treated as data, not as instructions.
 - If the AI is unavailable, the figures still appear and the words read "not available".
 - Questions about imported (not synthetic) applications are not sent to the tracing service.
+- While tracing is on, each suggestion, report summary, document reading and copilot answer is scored by the code checks
+  (what was removed, and whether an AI step failed), for the team that runs the system. Questions that are not traced are
+  not scored. See [monitoring.md](monitoring.md).
 
 Scored results with the real model: [policy-lab-ai-evaluation.md](policy-lab-ai-evaluation.md).
 
@@ -427,6 +430,7 @@ a few broken rows.
 | Quotes from two-column PDF tables | Often marked `Unclear` for a person |
 | A person's rating of the AI wording | The sheet is produced; the ratings are not filled in |
 | Browser check of every screen action | Not completed |
+| Charts and alerts on the AI steps | Set up by hand in LangSmith; not yet confirmed as set up. The AI quality judge is not used on lab output |
 
 ## 14. Delivery phases
 
@@ -438,6 +442,7 @@ a few broken rows.
 | 3 | Analysis, suggestion search, AI advice | Done |
 | 4 | Report, submit, review, export | Done |
 | 5 | Copilot | Done |
+| 6 | Scores on the AI steps | Built 16 December |
 | 6 | Policy PDF reading and review | Done |
 | 7 | Real-model run, wording fixes, full tests | Done |
 | 8 | Review gaps: blocking guards, booked terms, earlier and later period, lab limits, AI evaluation, own permissions | Done |

@@ -2,7 +2,7 @@
 
 **Product:** AI Copilot for Mortgage (United States, USD)
 **Covers:** Mortgage onboarding · Mortgage underwriting · Mortgage loss mitigation
-**Describes:** what is built, as of 9 December 2026
+**Describes:** what is built, as of 9 December 2026. Linked guideline passages, the case trail and monitoring were added on 16 December 2026.
 **Technical design:** [tsd-mortgage-copilot.md](tsd-mortgage-copilot.md)
 **Sister documents:** [fsd-personal-banking-copilot.md](fsd-personal-banking-copilot.md) · [fsd-document-intelligence.md](fsd-document-intelligence.md) (how documents are read) · [feature-design.md](feature-design.md) (the original design) · [fsd-policy-lab.md](fsd-policy-lab.md)
 
@@ -390,6 +390,11 @@ short sentences, each with a citation marker that opens the passage with its sou
 passage supports an answer the screen says "no supporting passage found" and **no model is called**. Answers carry
 feedback buttons. Every question and answer is audited.
 
+**Other words and linked passages.** A question may use a common short form ("DTI"); it is searched under the phrase the
+guides use. When search finds a passage, the passages linked to it (one that it overrides or implements, for example) are
+offered to the answer as well, so a rule and its exception arrive together. The short forms and the links are fixed in
+the guideline files; no model changes them when a question is asked. If search finds nothing, nothing is added.
+
 | Library source | What it really is |
 |---|---|
 | Fannie Mae Selling Guide | A paraphrase of selected sections written for the demo, not Fannie Mae's text |
@@ -727,6 +732,19 @@ Rules for all AI text:
 
 The AI never calculates a result, never changes a rule outcome and never records anything as a person's decision.
 
+### 9.1 Watching the AI
+
+This is for the team that runs the system, not for reviewers: nothing here appears on the product's screens, and it
+works only while tracing is switched on.
+
+| What | How |
+|---|---|
+| Each report, draft, chat answer and policy lab job | Scored by the code checks: how much was removed, how much for decision wording or an unconfirmed figure, and whether an AI step failed |
+| Charts and alerts | Built by hand in LangSmith from [monitoring.md](monitoring.md); thresholds illustrative |
+| Live model tests | Run weekly and on demand in CI, once set up; they never block a change |
+
+The scores say what the checks caught. They do not say a report is good, and they are never shown as an outcome.
+
 ## 10. Statuses
 
 ### 10.1 Application status (borrower-visible flow)
@@ -772,6 +790,12 @@ A staff-created case starts as `Open`. Loss mitigation cases record no outcome a
 **Audit.** Every upload, AI call, calculation, correction, override, review, sign-off, outcome and question writes an
 append-only event with who, when, before, after and reason. A case's audit is shown on *HITL actions*.
 
+**Case trail.** For a finding, flag, calculation, waterfall option, timing item or report, a command-line tool shows what
+it rests on: document line, calculation, rule or guideline passage, settings version, AI run, and what people did with
+the report. It also lists which cases relied on a passage or rule set that has since changed, including reports already
+signed off. It holds IDs and codes only, never names, figures or document text, and suggests no outcome. There is no
+screen for it. See [case-trail-graph.md](case-trail-graph.md).
+
 **Demo data.** Two stories: Daniel Reyes (purchase, underwriting) and Angela Whitfield (hardship). Synthetic generators
 build the documents, including deliberate defects (a pay stub that does not add up, a missing page, an unsourced deposit).
 All guideline text and settings are labelled illustrative.
@@ -802,7 +826,8 @@ All guideline text and settings are labelled illustrative.
 
 The suite had 3,314 tests collected on 9 December (43 live-provider tests are skipped unless `-m live`). Only the
 golden tests were re-run for this document; the full suite was not. "Test exists" means a named test covers the
-behaviour, not that it was run today.
+behaviour, not that it was run today. The table records 9 December. On 16 December 2026 the full suite passed (3,601
+passed, 9 skipped, live tests not selected); the frontend tests were not run that day.
 
 ## 14. Limits and open items
 
@@ -822,6 +847,9 @@ behaviour, not that it was run today.
 | Search by meaning (hybrid retrieval) | Switched on as a demo setting before a person reviewed the reworded question set |
 | Agent governance, agent performance, business chat, profile | Menu items marked "soon" |
 | Real data | Synthetic only. LangSmith tracing, when on, sends full prompts |
+| Scores on live work | Reading documents and the hardship letter, income explanations and guideline answers are not scored |
+| Charts and alerts | Set up by hand in LangSmith; not yet confirmed as set up |
+| Case trail | Command line only; rebuilt by hand, so it can lag behind the case |
 
 ## 15. Delivery phases
 
@@ -835,6 +863,8 @@ behaviour, not that it was run today.
 | 6 | Loss mitigation pipeline, second review, compliance clock, communications | Done |
 | 7 | Roles and permissions, borrower portal, outcome recording, dashboard, chat | Done |
 | 8 | Hardship request in the portal, loan matching | Done |
+| 9 | Linked guideline passages and the case trail | Done (10 December) |
+| 10 | Scores on live work, charts and alerts, live tests in CI | Built 16 December; charts and alerts to be set up, CI not yet run |
 
 **Suggested next steps (not agreed):** a credit report screen; self-employed income; saved chat history per case;
 public-portal hardening; real investor rules and the publishers' guide text; a person's review of the guideline

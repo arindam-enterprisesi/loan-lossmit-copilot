@@ -1,0 +1,13 @@
+# The AI quality judge (app/evaluation/judge.py). Demo values, not agreed standards.
+version: '2026-12-16.1'
+label: illustrative
+
+judge:
+  # Share of rated rows on which the judge and the person must give the same grade, for each
+  # criterion, before that criterion's scores are relied on or alerted on.
+  min_agreement: "0.85"
+  # Rated rows needed before the share means anything.
+  min_rated_rows: 30
+  # Share of live personal loan memos the worker judges. Keep at 0 until the judge has reached
+  # min_agreement on every criterion: its grades are unchecked until then.
+  live_sample_rate: "0"

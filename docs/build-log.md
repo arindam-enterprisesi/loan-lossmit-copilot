@@ -870,3 +870,26 @@ produced an error that did not echo the request text. Gemini, OpenAI and the Cla
 
 The plan expected no contract change and no migration (`agent_runs` and `agent_tool_calls` keep their shape); this entry
 does not check that against the diff. The rewritten agent tests are in `tests/agents/`.
+
+### 2026-12-16: scores on live work (monitoring, phases 1 and 2)
+
+- Each report, draft, chat answer and policy lab job is now one LangSmith trace tagged `work`, with four numbers on it
+  from the code checks: `checks_removed`, `decision_wording`, `unverified_figures`, `agent_failed`
+  (`app/agents/scores.py`). Numbers only; nothing is sent while tracing is off or inside `untraced()`.
+- Checked once against LangSmith with a scripted trace: the four scores were read back. No real model run has been
+  scored yet.
+- Charts and alerts are set up by hand from `docs/monitoring.md`. Their thresholds are illustrative.
+- **Not done:** extraction, hardship reading, income explanations and the guideline assistant are traced but not
+  scored.
+
+### 2026-12-16: AI quality judge and evaluations in CI (monitoring, phases 3 and 4)
+
+- A judge (`quality-judge@1`, task `quality_judge`) grades a personal loan memo on three pass/fail criteria. It adds
+  `judge_*` scores to the `pl_underwriting` experiment. Judging live memos is built but off
+  (`live_sample_rate: "0"`), because **its grades have not been checked against a person**. The rating sheet for that
+  is `data/evaluation/pl_memo_ratings.csv`; steps are in `docs/monitoring.md`.
+- `.github/workflows/ai-eval.yml` runs the live tests and the experiment weekly and on demand, without blocking pull
+  requests. CI traces use the `development` environment, since LangSmith has only four environment names.
+  **It has not run on GitHub yet**: it needs to be on `main` and needs the secrets.
+- Two faults in `pl_underwriting` found while rehearsing the workflow, both fixed: `sync` failed once the examples
+  existed, and `sync` and `run` did not read `.env` when started on a host.

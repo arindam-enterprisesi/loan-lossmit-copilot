@@ -236,6 +236,7 @@ async def test_a_failing_section_is_written_once_more_and_then_flagged(
     session: AsyncSession,
     session_factory: Factory,
     fake_queue: FakeQueue,
+    scored: list[tuple[str, dict[str, float]]],
 ) -> None:
     await before_the_report(session, session_factory)
     model = Drafter({"why_needed": [PROMISE]})
@@ -250,6 +251,9 @@ async def test_a_failing_section_is_written_once_more_and_then_flagged(
     assert (await act(docs_client, found, "review", 1)).status_code == 200
     refused = await act(docs_client, found, "release", 1)
     assert (refused.status_code, refused.json()["code"]) == (409, "failed_checks")
+    assert [s for n, s in scored if n == "work.draft"] == [
+        {"checks_removed": 1, "decision_wording": 0, "unverified_figures": 0, "agent_failed": 0}
+    ]
 
 
 async def test_a_section_that_passes_the_second_time_is_noted_but_not_flagged(
@@ -257,6 +261,7 @@ async def test_a_section_that_passes_the_second_time_is_noted_but_not_flagged(
     session: AsyncSession,
     session_factory: Factory,
     fake_queue: FakeQueue,
+    scored: list[tuple[str, dict[str, float]]],
 ) -> None:
     await before_the_report(session, session_factory)
     model = Drafter({"why_needed": ["Send 7 statements.", GOOD["why_needed"]]})
@@ -267,6 +272,7 @@ async def test_a_section_that_passes_the_second_time_is_noted_but_not_flagged(
         ("unmatched_figure", True, False)
     ]
     assert found["release_blockers"] == ["not_reviewed"]
+    assert [s["unverified_figures"] for n, s in scored if n == "work.draft"] == [1]
 
 
 async def test_with_no_drafter_the_free_sections_read_not_available_and_hold_the_release(
@@ -274,6 +280,7 @@ async def test_with_no_drafter_the_free_sections_read_not_available_and_hold_the
     session: AsyncSession,
     session_factory: Factory,
     fake_queue: FakeQueue,
+    scored: list[tuple[str, dict[str, float]]],
 ) -> None:
     await before_the_report(session, session_factory)
     found = await draft(docs_client, session_factory, fake_queue, MISSING, Drafter(down=True))
@@ -282,6 +289,7 @@ async def test_with_no_drafter_the_free_sections_read_not_available_and_hold_the
     assert "Missing: August 2026." in text_of(found, "outstanding")  # code's part is there
     assert {c["check"] for c in found["check_results"]} == {"not_written"}
     assert found["release_blockers"] == ["not_reviewed", "failed_checks"]
+    assert [s["agent_failed"] for n, s in scored if n == "work.draft"] == [1]
 
 
 # --- edit, review, release -----------------------------------------------------------------------

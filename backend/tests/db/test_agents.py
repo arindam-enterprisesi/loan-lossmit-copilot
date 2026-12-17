@@ -219,7 +219,9 @@ async def test_underwriting_report_from_the_agents(session: AsyncSession) -> Non
     assert report.source.value == "agents"
 
 
-async def test_whatever_still_fails_is_removed(session: AsyncSession) -> None:
+async def test_whatever_still_fails_is_removed(
+    session: AsyncSession, scored: list[tuple[str, dict[str, float]]]
+) -> None:
     await stored_assets(session)
     team = writing(BAD_DRAFT)  # the Writer repeats its mistakes
 
@@ -232,11 +234,24 @@ async def test_whatever_still_fails_is_removed(session: AsyncSession) -> None:
         "conditions[1]": "decision wording",
     }
     assert report.sections["potential_risks"] == []
+    assert scored == [
+        (
+            "work.underwriting_report",
+            {
+                "checks_removed": 2,
+                "decision_wording": 1,
+                "unverified_figures": 1,
+                "agent_failed": 0,
+            },
+        )
+    ]
     text = json.dumps(report.sections).lower()
     assert "eligible" not in text and "12,345.67" not in text
 
 
-async def test_a_failed_writer_still_completes_the_report(session: AsyncSession) -> None:
+async def test_a_failed_writer_still_completes_the_report(
+    session: AsyncSession, scored: list[tuple[str, dict[str, float]]]
+) -> None:
     await stored_assets(session)
     team = writing(GOOD_DRAFT, fail={"writer"})
 
@@ -246,6 +261,7 @@ async def test_a_failed_writer_still_completes_the_report(session: AsyncSession)
 
     assert report.sections["potential_risks"] == ["not available"]
     assert view.findings  # the code-built findings are still there
+    assert [s["agent_failed"] for _, s in scored] == [1]
     assert any(a.agent == AgentName.WRITER and a.status.value == "failed" for a in view.agent_runs)
 
 

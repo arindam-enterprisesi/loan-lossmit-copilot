@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from app.evaluation import pl_underwriting
 from app.evaluation.pl_underwriting import (
     CASES,
     CHECKS,
@@ -171,3 +173,49 @@ def test_a_sentence_may_repeat_a_figure_from_a_checked_policy_summary() -> None:
         {"passage_id": "bb-addendum.BB-18", "summary": "Arrears of 60 days within 24 months."}
     )
     assert scores(outputs)["figures_are_the_calculators"] == 1
+
+
+def test_the_env_file_is_loaded_before_a_command_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The LangSmith client reads ``os.environ``; a run on the host only has ``.env``."""
+    done: list[str] = []
+    monkeypatch.setattr(pl_underwriting, "load_provider_env", lambda: done.append("env"))
+    monkeypatch.setattr(pl_underwriting, "sync_dataset", lambda: done.append("sync") or "ok")
+    monkeypatch.setattr("sys.argv", ["pl_underwriting", "sync"])
+
+    pl_underwriting.main()
+
+    assert done == ["env", "sync"]
+
+
+def test_sync_adds_what_is_missing_and_updates_only_what_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    same, stale, missing = pl_underwriting.examples()
+    held = [
+        SimpleNamespace(id=same["id"], inputs=same["inputs"], outputs=same["outputs"]),
+        SimpleNamespace(id=stale["id"], inputs=stale["inputs"], outputs={"assertions": []}),
+    ]
+    sent: dict[str, list[str]] = {}
+
+    class FakeClient:
+        def has_dataset(self, **_: Any) -> bool:
+            return True
+
+        def read_dataset(self, **_: Any) -> Any:
+            return SimpleNamespace(id="dataset")
+
+        def list_examples(self, **_: Any) -> list[Any]:
+            return held
+
+        def create_examples(self, *, examples: list[dict[str, Any]], **_: Any) -> None:
+            sent["added"] = [e["id"] for e in examples]
+
+        def update_examples(self, *, updates: list[dict[str, Any]], **_: Any) -> None:
+            sent["updated"] = [e["id"] for e in updates]
+
+    monkeypatch.setattr("langsmith.Client", FakeClient)
+
+    said = pl_underwriting.sync_dataset()
+
+    assert sent == {"added": [missing["id"]], "updated": [stale["id"]]}
+    assert said.endswith("3 examples, 1 added, 1 updated")

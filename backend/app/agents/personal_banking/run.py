@@ -32,8 +32,10 @@ from app.agents.personal_banking.case import (
 )
 from app.agents.personal_banking.critic import critic_work
 from app.agents.personal_banking.graph import build_graph
+from app.agents.scores import report_scores
 from app.db.enums import AnalysisFeature, AnalysisStatus, ReviewPriority
 from app.db.models import Case, Report
+from app.llm import tracing
 from app.llm.models import is_overridden
 from app.prompts.schemas.reports import PlDraft
 from app.services import pl_memo, pl_underwriting, report_writer
@@ -181,13 +183,17 @@ async def run_pl_underwriting(
             dossier=dossier,
             progress=progress,
         )
-        final = await run_report(
-            functools.partial(build_graph, agent_case),
-            ctx,
-            initial_state(None, {}),
-            max_concurrency=config.graph.research_concurrency,
-        )
-        report_id = uuid.UUID(str(final["report_id"]))
+        with tracing.work_span("work.pl_memo", metadata={"case_id": str(case_id)}) as work:
+            final = await run_report(
+                functools.partial(build_graph, agent_case),
+                ctx,
+                initial_state(None, {}),
+                max_concurrency=config.graph.research_concurrency,
+            )
+            report_id = uuid.UUID(str(final["report_id"]))
+            written = await session.get(Report, report_id)
+            assert written is not None  # written above
+            work.score(report_scores(written.guardrail_results))
     report = await session.get(Report, report_id)
     assert report is not None  # written above
     return report

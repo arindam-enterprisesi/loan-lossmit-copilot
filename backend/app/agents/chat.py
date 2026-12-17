@@ -25,6 +25,7 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.scores import from_reasons
 from app.db.enums import CaseStatus, EvaluationMode, FlagStatus, PipelineStage, RequestStatus
 from app.db.models import (
     Application,
@@ -40,6 +41,7 @@ from app.db.models import (
     VerificationCheck,
 )
 from app.db.models import Field as DocumentField
+from app.llm import tracing
 from app.llm.checks import check_figures, decision_words, numbers_in
 from app.llm.gateway import Gateway, get_gateway
 from app.llm.tasks import clean_text
@@ -641,6 +643,35 @@ async def ask(
 ) -> Answer:
     """One answer. The policy lab passes its own look-ups, prompt and citations; the loop and
     the checks on the words are the same."""
+    found: list[str] = []  # what the checks found in the model's words
+    with tracing.work_span(f"work.{task}", metadata={}) as work:
+        answer = await _answer(
+            session,
+            question,
+            earlier,
+            gateway=gateway,
+            tools=tools,
+            task=task,
+            prompt=prompt,
+            cite=cite,
+            found=found,
+        )
+        work.score(from_reasons(found, failed=answer.text == FAILED))
+    return answer
+
+
+async def _answer(
+    session: AsyncSession,
+    question: str,
+    earlier: str,
+    *,
+    gateway: Gateway | None,
+    tools: Tools | None,
+    task: str,
+    prompt: str,
+    cite: Cite | None,
+    found: list[str],
+) -> Answer:
     if gateway is None:
         if get_settings().pipeline_llm == "fake":
             return Answer(OFF)
@@ -680,6 +711,7 @@ async def ask(
                 continue
             answer.text = plain_text(turn.text)
             wrong = problems(answer.text, "\n".join(looked_up), cite_all=from_guide(answer))
+            found += wrong
             if not wrong or corrected:
                 break
             corrected = True

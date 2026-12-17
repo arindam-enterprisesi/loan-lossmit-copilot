@@ -11,8 +11,10 @@ How it works:
 * The target runs the agent in-process on the case, reads the memo it wrote, then rolls the
   database back, so an experiment adds no memo version to the demo data.
 * Every assertion is graded by code (``CHECKS``), never by a model: a required passage, a
-  forbidden word, a figure the calculator did not produce. Nothing here judges how good a
-  sentence is. A model judge would need to be aligned with people's labels first.
+  forbidden word, a figure the calculator did not produce.
+* How good the writing is, code cannot decide. A model judge (``app.evaluation.judge``) adds
+  ``judge_*`` scores beside the assertions; they are unchecked until the judge agrees with a
+  person's ratings often enough. ``--no-judge`` leaves them out.
 * The agent itself is unchanged: figures, rules and findings are made by code, and this only
   scores what the agents wrote around them (CLAUDE.md rules 1 to 3).
 
@@ -29,11 +31,14 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from app.agents.personal_banking.case import CHECK_NAMES, build_dossier, policy_store
 from app.agents.personal_banking.run import without_counts
+from app.evaluation import judge
 from app.llm.checks import check_figures, decision_words, numbers_in
+from app.llm.env import load_provider_env
 
 DATASET = "pb-underwriting-agent"
 _NAMESPACE = uuid.UUID("6d1c9a0e-52f4-4b6e-9c1e-1f0a7a0c5b21")
@@ -291,6 +296,7 @@ async def run_case(inputs: dict[str, Any]) -> dict[str, Any]:
                 "lane": sections.get("lane"),
                 "narrative": sections.get("narrative") or {},
                 "narrative_state": guardrails.get("narrative"),
+                "judge_facts": judge.memo_facts(sections, assessment.evaluation.pending_checks),
                 "conditions": [c.text for c in conditions],
                 "condition_decisions": [
                     str(getattr(c.decision, "value", c.decision)) for c in conditions
@@ -345,11 +351,50 @@ def sync_dataset() -> str:
             description="Personal Banking underwriting agent: one example per demo case, graded by "
             "code assertions. Inputs are case references only.",
         )
-    client.create_examples(dataset_id=dataset.id, examples=examples())
-    return f"{DATASET}: {len(CASES)} examples"
+    # creating an example that is already there is refused, so new and changed go apart
+    held = {str(e.id): e for e in client.list_examples(dataset_id=dataset.id)}
+    new = [e for e in examples() if e["id"] not in held]
+    changed = [
+        e
+        for e in examples()
+        if (old := held.get(e["id"])) is not None
+        and (old.inputs, old.outputs) != (e["inputs"], e["outputs"])
+    ]
+    if new:
+        client.create_examples(dataset_id=dataset.id, examples=new)
+    if changed:
+        client.update_examples(dataset_id=dataset.id, updates=changed)
+    return f"{DATASET}: {len(CASES)} examples, {len(new)} added, {len(changed)} updated"
 
 
-async def run_experiment(prefix: str, change: str, repetitions: int = 1) -> str:
+def evaluators(with_judge: bool) -> list[Callable[..., Any]]:
+    return [*EVALUATORS, judge.judged] if with_judge else list(EVALUATORS)
+
+
+def summary_table(results: list[dict[str, Any]], errors: int) -> str:
+    """One line per score: its mean over the runs that have it. ``results`` are all the score
+    records of an experiment."""
+    scores: dict[str, list[Decimal]] = {}
+    for result in results:
+        if result.get("score") is not None:
+            scores.setdefault(result["key"], []).append(Decimal(str(result["score"])))
+    lines = ["| Score | Mean | Runs |", "| --- | --- | --- |"]
+    for key in sorted(scores):
+        values = scores[key]
+        mean = (sum(values, Decimal(0)) / len(values)).quantize(Decimal("0.001"))
+        lines.append(f"| {key} | {mean} | {len(values)} |")
+    lines.append(f"\nRuns that failed with an error: {errors}")
+    return "\n".join(lines) + "\n"
+
+
+async def run_experiment(
+    prefix: str,
+    change: str,
+    repetitions: int = 1,
+    *,
+    with_judge: bool = True,
+    summary: Path | None = None,
+) -> str:
     from langsmith import Client
 
     from app.agents.config import get_agents_config
@@ -361,7 +406,7 @@ async def run_experiment(prefix: str, change: str, repetitions: int = 1) -> str:
     results = await client.aevaluate(
         run_case,
         data=DATASET,
-        evaluators=EVALUATORS,
+        evaluators=evaluators(with_judge),
         experiment_prefix=prefix,
         max_concurrency=1,
         num_repetitions=repetitions,
@@ -374,6 +419,7 @@ async def run_experiment(prefix: str, change: str, repetitions: int = 1) -> str:
                 "pl-writer@1",
                 "pl-critic@3",
             ],
+            "judge": judge.PROMPT if with_judge else None,
             "search": {
                 "retrieval": config_rag.retrieval,
                 "graph_hops": config_rag.max_hops,
@@ -382,10 +428,22 @@ async def run_experiment(prefix: str, change: str, repetitions: int = 1) -> str:
             "change": change,
         },
     )
-    return f"experiment {results.experiment_name}"
+    scored: list[dict[str, Any]] = []
+    errors = 0
+    async for row in results:
+        errors += bool(row["run"].error)
+        for result in row["evaluation_results"]["results"]:
+            scored.append({"key": result.key, "score": result.score})
+    table = summary_table(scored, errors)
+    if summary is not None:
+        with summary.open("a", encoding="utf-8") as out:
+            out.write(f"### {results.experiment_name}\n\n{table}")
+    if errors:
+        raise SystemExit(f"{errors} runs failed in {results.experiment_name}\n{table}")
+    return f"experiment {results.experiment_name}\n{table}"
 
 
-async def run_local(only: list[str]) -> list[dict[str, Any]]:
+async def run_local(only: list[str], *, with_judge: bool = True) -> list[dict[str, Any]]:
     """Run and grade here, upload nothing."""
     rows = []
     for ex in examples():
@@ -393,6 +451,8 @@ async def run_local(only: list[str]) -> list[dict[str, Any]]:
             continue
         outputs = await run_case(ex["inputs"])
         graded = grade_assertions(outputs, ex["outputs"])["results"]
+        if with_judge:
+            graded += (await judge.judged(outputs))["results"]
         rows.append({"case_ref": ex["inputs"]["case_ref"], "outputs": outputs, "graded": graded})
     return rows
 
@@ -406,13 +466,26 @@ def main() -> None:
     parser.add_argument("--change", default="", help="what is different in this version")
     parser.add_argument("--repetitions", type=int, default=1, help="run: times to run each case")
     parser.add_argument("--case", action="append", default=[], help="local only: one case ref")
+    parser.add_argument("--no-judge", action="store_true", help="code assertions only")
+    parser.add_argument("--summary", type=Path, help="run: append the mean scores to this file")
     args = parser.parse_args()
+    load_provider_env()  # the LangSmith client reads os.environ, not Settings
     if args.command == "sync":
         print(sync_dataset())
     elif args.command == "run":
-        print(asyncio.run(run_experiment(args.prefix, args.change, args.repetitions)))
+        print(
+            asyncio.run(
+                run_experiment(
+                    args.prefix,
+                    args.change,
+                    args.repetitions,
+                    with_judge=not args.no_judge,
+                    summary=args.summary,
+                )
+            )
+        )
     else:
-        for row in asyncio.run(run_local(args.case)):
+        for row in asyncio.run(run_local(args.case, with_judge=not args.no_judge)):
             print(f"\n== {row['case_ref']}")
             for r in row["graded"]:
                 print(f"  {r['score']!s:>5}  {r['key']}  {r.get('comment', '')}")

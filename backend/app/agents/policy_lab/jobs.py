@@ -14,8 +14,10 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.policy_lab import steps
+from app.agents.scores import from_reasons
 from app.db.enums import PolicyAiUse, PolicyWorkStatus
 from app.db.models import PolicyAiRun, PolicyDocument, PolicyProposal
+from app.llm import tracing
 from app.llm.gateway import Gateway, get_gateway
 from app.services.credit_policy import get_pack
 from app.services.policy_lab import analysis, documents, engine, optimiser, service
@@ -109,6 +111,17 @@ def _finish(
     run.output, run.error = output, error
 
 
+def _scores(run: PolicyAiRun, gateway: Gateway | None) -> dict[str, int]:
+    """What the checks removed, and whether a model step did not complete. With the model
+    switched off nothing was tried, so nothing failed."""
+    failed = gateway is not None and (
+        run.status == PolicyWorkStatus.FAILED
+        or "advice_unavailable" in run.output
+        or run.output.get("narrative") == "not_available"
+    )
+    return from_reasons(run.failures, failed=failed)
+
+
 async def run_policy_lab_job(
     factory: async_sessionmaker[AsyncSession], run_id: uuid.UUID, *, gateway: Gateway | None = None
 ) -> None:
@@ -124,8 +137,17 @@ async def run_policy_lab_job(
                 PolicyAiUse.REPORT: _report,
                 PolicyAiUse.EXTRACTION: _extraction,
             }[run.use]
-            await handler(session, run, _gateway(gateway))
-            await session.commit()
+            model = _gateway(gateway)
+            with tracing.work_span(
+                f"work.policy_{run.use.value}", metadata={"run_id": str(run_id)}
+            ) as work:
+                try:
+                    await handler(session, run, model)
+                    work.score(_scores(run, model))
+                    await session.commit()
+                except Exception:
+                    work.score(from_reasons([], failed=True))
+                    raise
         except Exception as exc:
             logger.exception("policy lab job %s failed: %s", run_id, type(exc).__name__)
             await session.rollback()

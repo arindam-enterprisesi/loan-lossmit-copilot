@@ -2,7 +2,7 @@
 
 **Product:** AI Copilot for Personal Banking, unsecured personal loan (Barbados, BBD)
 **Covers:** Personal loan onboarding · Personal loan underwriting
-**Describes:** what is built, as of 9 December 2026
+**Describes:** what is built, as of 9 December 2026. Monitoring and the quality judge were added on 16 December 2026.
 **Technical design:** [tsd-personal-banking-copilot.md](tsd-personal-banking-copilot.md)
 **Sister documents:** [fsd-policy-lab.md](fsd-policy-lab.md) (testing a change to this policy; **not repeated here**) · [fsd-mortgage-copilot.md](fsd-mortgage-copilot.md) · [product-plan.md](product-plan.md) (decisions and the Barbados addendum) · [state-machines.md](state-machines.md)
 
@@ -555,6 +555,20 @@ Rules for all AI text:
 The AI never calculates a result, never changes a rule result, never picks terms and never records anything as a person's
 decision.
 
+### 8.1 Watching the AI
+
+This is for the team that runs the system. Nothing here appears to the credit officer or the borrower.
+
+| What | How |
+|---|---|
+| Each memo and chat answer | While tracing is on, scored by the code checks: how much was removed, how much for decision wording or an unconfirmed figure, and whether an AI step failed |
+| Charts and alerts | Built by hand in LangSmith from [monitoring.md](monitoring.md); thresholds illustrative |
+| Memo wording | A second model passes or fails three things: supported by the facts, clear to the reader, no implied outcome. Used in evaluations only |
+| Checking that second model | A person rates 30 memos and the system reports how often the two agree (target 85%, illustrative) |
+
+The second model's grades are **not yet checked against a person**. It does not change a memo, is not shown with one and
+is switched off for live memos.
+
 ## 9. Statuses
 
 | From | To | When |
@@ -617,7 +631,9 @@ decision.
 | 11 | Known portfolio questions are answered with figures matching the database | `db/test_chat_api.py` | Test exists; not re-run |
 | 12 | A Barbados-format date (day first) and a `BDS$` amount are read correctly | The code exists (`services/normalize.py`, used when the case market is Barbados). **No test targets day-first dates directly**; the personal loan journey tests read generated Barbados documents | **Gap:** add a direct test |
 
-The suite had 3,314 tests collected on 9 December. Only the golden tests were re-run for this document.
+The suite had 3,314 tests collected on 9 December. Only the golden tests were re-run for this document; the table records
+that day. On 16 December 2026 the full suite passed (3,601 passed, 9 skipped, live tests not selected); the frontend tests
+were not run that day.
 
 ## 12. Limits and open items
 
@@ -639,6 +655,8 @@ The suite had 3,314 tests collected on 9 December. Only the golden tests were re
 | Quoting policy on screen | Clause lines with words the product may not show are counted but not displayed |
 | Day-first date reading | Built, with no direct test (acceptance criterion 12) |
 | Real data | Synthetic only; LangSmith tracing, when on, sends full prompts |
+| Memo quality grades | Not yet checked against a person; the rating sheet is produced and not filled in |
+| Charts and alerts | Set up by hand in LangSmith; not yet confirmed as set up |
 
 ## 13. Delivery phases
 
@@ -651,6 +669,7 @@ The suite had 3,314 tests collected on 9 December. Only the golden tests were re
 | 5 | Review gaps: document ages, comparisons, notes before `Proceed`, debts paid off, corrections, expiry, withdrawal | Done (7 December) |
 | 6 | Chat and its policy look-up | Done |
 | 7 | Policy lab | Done (8 and 9 December); see its own documents |
+| 8 | Scores on live work, charts and alerts, memo quality judge, live evaluations in CI | Built 16 December; charts, ratings and first CI run still to do |
 
 **Suggested next steps (not agreed):** supply fees and the bank's real values; a real bureau and verification services;
 emails; non-salaried income; enforced authority levels; public-portal hardening.

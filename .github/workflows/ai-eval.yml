@@ -1,0 +1,105 @@
+name: AI evaluation
+
+# Real model calls, which cost money and vary from run to run, so this never runs on a pull request
+# and never blocks one. GitHub offers manual and scheduled runs only for workflows on main.
+# Setup (secrets and what each step does): docs/monitoring.md.
+on:
+  workflow_dispatch:
+    inputs:
+      repetitions:
+        description: Times to run each demo case
+        default: "1"
+  schedule:
+    - cron: "0 3 * * 1" # Mondays 03:00 UTC
+
+permissions:
+  contents: read
+  id-token: write # to assume an AWS role, when AWS_ROLE_ARN is used
+
+concurrency:
+  group: ai-evaluation
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h localhost -U copilot -d copilot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://copilot:copilot@localhost:5432/copilot
+      DATABASE_URL: postgresql+asyncpg://copilot:copilot@localhost:5432/copilot
+      # A stand-in for S3 on the runner, so no bucket is needed. Only S3 calls go there.
+      AWS_ENDPOINT_URL_S3: http://127.0.0.1:5000
+      S3_BUCKET: copilot-eval
+      S3_PREFIX: ci/
+      LANGSMITH_ENDPOINT: ${{ vars.LANGSMITH_ENDPOINT || 'https://api.smith.langchain.com' }}
+      LANGSMITH_AGENT_ID: mortgage
+      # LangSmith has four environment names; this keeps CI traces apart from a developer's.
+      LANGSMITH_AGENT_ENVIRONMENT: development
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      # Without this the live tests would skip themselves and the run would look green.
+      - name: check credentials
+        env:
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+        run: |
+          aws sts get-caller-identity > /dev/null
+          test -n "$LANGSMITH_API_KEY" || { echo "::error::LANGSMITH_API_KEY is not set"; exit 1; }
+      - name: tesseract
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+
+      - name: live model tests
+        run: uv run pytest -m live
+
+      - name: start the S3 stand-in
+        if: ${{ !cancelled() }}
+        run: |
+          nohup uv run --with 'moto[server]>=5,<6' moto_server -H 127.0.0.1 -p 5000 > /tmp/s3.log 2>&1 &
+          timeout 120 bash -c 'until curl -s http://127.0.0.1:5000 > /dev/null; do sleep 2; done'
+          uv run python -c "
+          import os, boto3
+          region = os.environ['AWS_REGION']
+          where = {} if region == 'us-east-1' else {'CreateBucketConfiguration': {'LocationConstraint': region}}
+          boto3.client('s3').create_bucket(Bucket=os.environ['S3_BUCKET'], **where)
+          "
+      - name: demo data
+        if: ${{ !cancelled() }}
+        run: |
+          make -C .. data
+          uv run python -m app.db.reset_demo --yes --personal-loans --fake-reader
+      - name: experiment
+        if: ${{ !cancelled() }}
+        env:
+          LANGSMITH_TRACING: "true"
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          REPETITIONS: ${{ inputs.repetitions || '1' }}
+        run: |
+          uv run python -m app.evaluation.pl_underwriting sync
+          uv run python -m app.evaluation.pl_underwriting run \
+            --prefix ci --change "$GITHUB_REF_NAME@${GITHUB_SHA::7}" \
+            --repetitions "$REPETITIONS" --summary "$GITHUB_STEP_SUMMARY"

@@ -56,6 +56,7 @@ from app.agents.loss_mitigation.final_wording import (
 )
 from app.agents.loss_mitigation.graph import build_graph
 from app.agents.loss_mitigation.state import LmContext
+from app.agents.scores import report_scores
 from app.agents.tools.lm import hardship_categories, hardship_lines
 from app.db.enums import (
     AgentName,
@@ -67,6 +68,7 @@ from app.db.enums import (
     WaterfallStatus,
 )
 from app.db.models import AgentRun, AnalysisRun, LoanRecord, Report
+from app.llm import tracing
 from app.llm.checks import numbers_in
 from app.llm.tasks import clean_text
 from app.prompts.schemas.reports import LmDraftV2
@@ -449,14 +451,16 @@ async def run_lm_agents(
         classic=classic,
     )
     state = None if resume else initial_state(rerun, previous, fingerprints=fingerprints)
-    final = await run_report(
-        build_graph,
-        ctx,
-        state,
-        resume=resume,
-        commit=True,
-        max_concurrency=config.graph.research_concurrency,
-    )
-    report = await session.get(Report, uuid.UUID(str(final["report_id"])))
-    assert report is not None  # finalize wrote it
+    with tracing.work_span("work.lm_recommendation", metadata={"run_id": str(run.id)}) as work:
+        final = await run_report(
+            build_graph,
+            ctx,
+            state,
+            resume=resume,
+            commit=True,
+            max_concurrency=config.graph.research_concurrency,
+        )
+        report = await session.get(Report, uuid.UUID(str(final["report_id"])))
+        assert report is not None  # finalize wrote it
+        work.score(report_scores(report.guardrail_results))
     return report

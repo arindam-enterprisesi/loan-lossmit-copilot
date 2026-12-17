@@ -13,6 +13,8 @@ os.environ.setdefault("OCR_ENGINE", "none")
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
+import contextlib
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,6 +40,31 @@ def search_without_alias_or_graph_steps(monkeypatch: pytest.MonkeyPatch) -> None
     off = get_rag_config().model_copy(update={"alias_expand": False, "graph_expand": False})
     monkeypatch.setattr("app.rag.store.get_rag_config", lambda: off)
     monkeypatch.setattr(get_rag_store(), "config", off)
+
+
+Scored = list[tuple[str, dict[str, float]]]
+
+
+@pytest.fixture
+def scored(monkeypatch: pytest.MonkeyPatch) -> Scored:
+    """The scores each unit of work would send to LangSmith, as (work name, scores)."""
+    from app.llm import tracing
+
+    seen: Scored = []
+
+    class Work:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def score(self, scores: Mapping[str, float]) -> None:
+            seen.append((self.name, dict(scores)))
+
+    @contextlib.contextmanager
+    def work_span(name: str, *, metadata: dict[str, Any]) -> Iterator[Work]:
+        yield Work(name)
+
+    monkeypatch.setattr(tracing, "work_span", work_span)
+    return seen
 
 
 @dataclass(frozen=True)

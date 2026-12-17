@@ -65,6 +65,78 @@ def test_off_means_the_client_is_returned_untouched() -> None:
     assert tracing.wrap_client(client) is client
 
 
+class FakeFeedback:
+    def __init__(self, broken: bool = False) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.broken = broken
+
+    def create_feedback(self, **kwargs: Any) -> None:
+        if self.broken:
+            raise ConnectionError("unreachable " + SECRET)
+        self.sent.append(kwargs)
+
+
+def traced_run(monkeypatch: pytest.MonkeyPatch, client: FakeFeedback) -> list[str]:
+    """Tracing on, with ``langsmith.trace`` replaced so that nothing leaves the machine."""
+    import langsmith
+
+    opened: list[str] = []
+    run = SimpleNamespace(id="run-1", trace_id="trace-1", address={"id": "a"}, client=client)
+
+    @contextlib.contextmanager
+    def trace(**kwargs: Any) -> Iterator[Any]:
+        opened.append(kwargs["name"])
+        yield run
+
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setattr(langsmith, "trace", trace)
+    return opened
+
+
+def test_off_means_work_is_not_traced_or_scored() -> None:
+    with tracing.work_span("work.x", metadata={}) as work:
+        work.score({"checks_removed": 1})  # no error, nothing sent
+
+
+def test_scores_are_attached_to_the_works_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = FakeFeedback()
+    opened = traced_run(monkeypatch, client)
+
+    with tracing.work_span("work.x", metadata={"case_id": "c"}) as work:
+        work.score({"checks_removed": 2, "agent_failed": 0})
+
+    assert opened == ["work.x"]
+    assert [(s["key"], s["score"]) for s in client.sent] == [
+        ("checks_removed", 2),
+        ("agent_failed", 0),
+    ]
+    assert client.sent[0]["run_id"] == "run-1" and client.sent[0]["address"] == {"id": "a"}
+    assert not {"comment", "value", "correction"} & set(client.sent[0])  # numbers only
+
+
+def test_a_score_that_cannot_be_sent_never_reaches_the_work(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    traced_run(monkeypatch, FakeFeedback(broken=True))
+
+    with tracing.work_span("work.x", metadata={}) as work:
+        work.score({"checks_removed": 1})
+
+    assert "ConnectionError" in caplog.text and SECRET not in caplog.text
+
+
+def test_work_inside_untraced_is_neither_traced_nor_scored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeFeedback()
+    opened = traced_run(monkeypatch, client)
+
+    with tracing.untraced(), tracing.work_span("work.x", metadata={}) as work:
+        work.score({"checks_removed": 1})
+
+    assert opened == [] and client.sent == []
+
+
 def test_off_means_the_span_does_nothing() -> None:
     with tracing.span("x", inputs={"a": 1}, metadata={}) as run:
         run.end(outputs={"b": 2})  # no error, nothing sent

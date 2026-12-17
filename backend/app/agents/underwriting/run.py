@@ -30,6 +30,7 @@ from app.agents.common.state import (
 )
 from app.agents.common.writer import classic_critic_work
 from app.agents.config import AgentsConfig, get_agents_config
+from app.agents.scores import report_scores
 from app.agents.underwriting.case import findings_of, questions, sections, spec_for
 from app.agents.underwriting.critic import critic_work
 from app.agents.underwriting.graph import build_graph
@@ -42,6 +43,7 @@ from app.db.enums import (
     ReviewPriority,
 )
 from app.db.models import AgentRun, AnalysisRun, Report
+from app.llm import tracing
 from app.llm.gateway import Gateway
 from app.rag.store import RagStore, get_rag_store
 from app.services import report_writer
@@ -161,12 +163,14 @@ async def run_underwriting(
         dossier=dossier,
         progress=progress,
     )
-    final = await run_report(
-        partial(build_graph, classic=fixed_questions),
-        ctx,
-        None if resume else initial_state(rerun, previous),
-        resume=resume,
-    )
-    report = await session.get(Report, uuid.UUID(str(final["report_id"])))
-    assert report is not None  # finalize wrote it
+    with tracing.work_span("work.underwriting_report", metadata={"case_id": str(case_id)}) as work:
+        final = await run_report(
+            partial(build_graph, classic=fixed_questions),
+            ctx,
+            None if resume else initial_state(rerun, previous),
+            resume=resume,
+        )
+        report = await session.get(Report, uuid.UUID(str(final["report_id"])))
+        assert report is not None  # finalize wrote it
+        work.score(report_scores(report.guardrail_results))
     return report
