@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     # cards), "fixed" always uses the fixed templates.
     chat_cards: Literal["model", "fixed"] = "model"
 
+    # Model routing (config/routing.yaml). Unset means the file's own ``enabled``.
+    model_routing: bool | None = None
+
     # Which engine reads pages that have no text layer: "tesseract" (needs the tesseract program;
     # without it such pages fail with the DI-E301 flag) or "none" (tests, and machines without it).
     ocr_engine: Literal["tesseract", "none"] = "tesseract"
@@ -117,6 +120,13 @@ class Settings(BaseSettings):
         if problems:
             raise ValueError("APP_ENV=production: " + "; ".join(problems))
         return self
+
+    @field_validator("model_routing", mode="before")
+    @classmethod
+    def _blank_routing_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("supabase_url", "publishable_key", mode="before")
     @classmethod

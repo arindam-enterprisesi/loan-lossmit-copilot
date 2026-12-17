@@ -18,6 +18,7 @@ sentence is removed, the answer becomes "no supporting passage found".
 
 from __future__ import annotations
 
+import asyncio
 import difflib
 import re
 import uuid
@@ -28,6 +29,14 @@ from typing import Any
 
 from app.llm.checks import check_figures, decision_words, normalise, numbers_in
 from app.llm.gateway import Gateway, get_gateway
+from app.llm.routing import (
+    LIGHT,
+    STANDARD,
+    Tier,
+    load_routing_config,
+    route_question,
+    routing_enabled,
+)
 from app.llm.tasks import clean_text
 from app.prompts.schemas.guidelines import GuidelineAnswerResult
 from app.rag.links import PHRASES
@@ -240,35 +249,47 @@ async def ask(
         return answer  # Feature Design 5.5: no passage, no model call
 
     facts = "\n".join(f"- {clean_text(f)}" for f in case_facts) or "(no case attached)"
-    call = await (gateway or get_gateway()).run(
-        TASK,
-        PROMPT_ID,
-        {
-            "question": clean_text(question),
-            "passages": format_passages(hits),
-            "case_facts": facts,
-            "max_quote_chars": cfg.max_quote_chars,
-        },
-        GuidelineAnswerResult,
-        provider=provider,
-    )
-    out = call.output
-    answer.model = {
-        "provider": call.provider,
-        "model": call.model,
-        "prompt_id": call.prompt_id,
-        "input_tokens": call.input_tokens,
-        "output_tokens": call.output_tokens,
-    }
-
+    tier: Tier | None = None
+    if routing_enabled() and provider is None and TASK in load_routing_config().assistants.tasks:
+        tier = (await asyncio.to_thread(route_question, question)).tier
     used: list[int] = []
-    for sentence in out.sentences if out.status == "answered" else []:
-        markers, reason = _check_sentence(sentence, hits, cfg.max_quote_chars)
-        if reason:
-            answer.removed.append({"text": sentence.text, "reason": reason})
-            continue
-        answer.sentences.append({"text": sentence.text, "citations": markers})
-        used.extend(m for m in markers if m not in used)
+    tokens = [0, 0]
+    while True:
+        call = await (gateway or get_gateway()).run(
+            TASK,
+            PROMPT_ID,
+            {
+                "question": clean_text(question),
+                "passages": format_passages(hits),
+                "case_facts": facts,
+                "max_quote_chars": cfg.max_quote_chars,
+            },
+            GuidelineAnswerResult,
+            provider=provider,
+            tier=tier,
+        )
+        out = call.output
+        tokens = [tokens[0] + call.input_tokens, tokens[1] + call.output_tokens]
+        answer.model = {
+            "provider": call.provider,
+            "model": call.model,
+            "prompt_id": call.prompt_id,
+            "input_tokens": tokens[0],
+            "output_tokens": tokens[1],
+        }
+
+        answer.removed = []
+        for sentence in out.sentences if out.status == "answered" else []:
+            markers, reason = _check_sentence(sentence, hits, cfg.max_quote_chars)
+            if reason:
+                answer.removed.append({"text": sentence.text, "reason": reason})
+                continue
+            answer.sentences.append({"text": sentence.text, "citations": markers})
+            used.extend(m for m in markers if m not in used)
+        # The checks left a light answer with nothing: try the stronger model once.
+        if tier != LIGHT or answer.sentences or not answer.removed:
+            break
+        tier = STANDARD
     answer.removed_sentences = len(answer.removed)
     if not answer.sentences:
         return answer

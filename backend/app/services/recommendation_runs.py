@@ -51,6 +51,7 @@ from app.db.models import (
     LoanRecord,
     WaterfallResult,
 )
+from app.llm.routing import routing_args, routing_audit
 from app.services import audit, budget_runs, hardship, hardship_runs, lender_views, report_writer
 from app.services.calculations import Calc, Evidence, cents
 from app.services.case_facts import DocFacts, load_case_documents
@@ -337,7 +338,12 @@ async def run_recommendation_rules(
 
 
 async def start_recommendation(
-    session: AsyncSession, queue: JobQueue, user: CurrentUser, case_id: uuid.UUID
+    session: AsyncSession,
+    queue: JobQueue,
+    user: CurrentUser,
+    case_id: uuid.UUID,
+    *,
+    use_model_routing: bool | None = None,
 ) -> Job:
     """Record the request, then queue it. Commits, because the job is queued only after the rows."""
     job = Job(kind=RECOMMENDATION_JOB_KIND, case_id=case_id, status=JobStatus.QUEUED)
@@ -351,10 +357,17 @@ async def start_recommendation(
         entity_type="job",
         entity_id=job.id,
         case_id=case_id,
+        after=routing_audit(use_model_routing) or None,
     )
     await session.commit()
     try:
-        await queue.enqueue(RECOMMENDATION_FUNCTION, str(job.id), user.id, job_id=str(job.id))
+        await queue.enqueue(
+            RECOMMENDATION_FUNCTION,
+            str(job.id),
+            user.id,
+            *routing_args(use_model_routing),
+            job_id=str(job.id),
+        )
     except Exception as exc:
         logger.warning("queueing job %s failed: %s", job.id, type(exc).__name__)
         job.status = JobStatus.FAILED

@@ -56,6 +56,7 @@ async def policy_work(
         },
         [search_passages, get_passage],
         GuidelineResearchNote,
+        tier=ctx.tier,
         max_steps=tools.steps_for(TASK),
         max_calls_per_turn=tools.max_calls_per_step,
     )

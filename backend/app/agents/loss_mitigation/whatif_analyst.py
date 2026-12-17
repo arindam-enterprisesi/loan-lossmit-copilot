@@ -55,6 +55,7 @@ async def whatif_work(ctx: LmToolContext, task: dict[str, Any]) -> AgentResult:
         },
         [rules_what_if, get_waterfall_option],
         WhatIfNote,
+        tier=ctx.tier,
         max_steps=ctx.config.tools.steps_for("whatif_analyst"),
         max_calls_per_turn=ctx.config.tools.max_calls_per_step,
         require_tool="rules_what_if",

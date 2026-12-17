@@ -7,6 +7,7 @@ checked. Nothing here writes to a case.
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import logging
@@ -44,6 +45,7 @@ from app.db.models import Field as DocumentField
 from app.llm import tracing
 from app.llm.checks import check_figures, decision_words, numbers_in
 from app.llm.gateway import Gateway, get_gateway
+from app.llm.routing import STANDARD, Tier, load_routing_config, route_question, routing_enabled
 from app.llm.tasks import clean_text
 from app.llm.types import Message, ToolCall, ToolResult, ToolSpec
 from app.services import case_stages, lending_views, pl_underwriting
@@ -691,9 +693,12 @@ async def _answer(
     history: list[Message] = []
     looked_up = [question, earlier, variables["today"]]
     corrected = False
+    tier: Tier | None = None  # chosen once per question; every step of the loop uses it
+    if routing_enabled() and task in load_routing_config().assistants.tasks:
+        tier = (await asyncio.to_thread(route_question, question, earlier)).tier
     try:
         for _ in range(MAX_STEPS):
-            turn = await gateway.step(task, prompt, variables, specs, history=history)
+            turn = await gateway.step(task, prompt, variables, specs, history=history, tier=tier)
             if turn.tool_calls:
                 results = []
                 for index, call in enumerate(turn.tool_calls):
@@ -715,6 +720,7 @@ async def _answer(
             if not wrong or corrected:
                 break
             corrected = True
+            tier = STANDARD if tier else None  # a rewrite is hard work
             history = [
                 *turn.extend(history, []),
                 Message("user", "Rewrite the answer without these problems:\n" + "\n".join(wrong)),

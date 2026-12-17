@@ -23,6 +23,7 @@ from app.agents.common.dossier import Dossier
 from app.agents.config import AgentsConfig
 from app.db.enums import AgentRunName
 from app.db.models import AnalysisRun
+from app.llm.routing import Tier, routing_enabled
 from app.rag.store import RagStore
 
 
@@ -62,6 +63,9 @@ class ToolContext:
     agent: AgentRunName | None = None
     scope: str | None = None  # the findings or items this task covers
     prompt_id: str = ""
+    # Model routing: whether it is on for this run, and the tier this agent runs on.
+    routing: bool = field(default_factory=routing_enabled)
+    tier: Tier | None = None
     usage: Usage = field(default_factory=Usage)
     # What the supervisor's sub-agent tools produced (each already checked by code), in call order.
     # Code merges them into the Researcher's report once the supervisor has finished.

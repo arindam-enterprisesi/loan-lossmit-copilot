@@ -1,0 +1,23 @@
+# Small test of two page questions on a decision model (app/evaluation/d1_pages.py).
+# Demo values, not agreed standards.
+version: "2026-12-17.2"
+label: illustrative
+
+url: https://api.liquid.ai/decisions/v1/systemone
+model: d1.3
+key_env: LIQUID_API_KEY
+timeout_seconds: 30
+price_per_million_input_tokens: "0.02"
+
+page_width_px: 1200
+blur_radius: 5.0        # the "unclear" copies
+jpeg_quality: 60
+
+harder:                 # --set harder
+  faint_ink_grey: 185   # 0 black, 255 white
+  photo:
+    margin_px: 70       # table around the page; also the most a corner moves
+    table_grey: 110
+    shade: 0.6          # light on the darker side
+    blur_radius: 1.0
+    noise: 7

@@ -60,7 +60,11 @@ async def _visible(session: AsyncSession, user: CurrentUser, case_id: uuid.UUID)
 
 @router.post("", status_code=202, response_model=PipelineAccepted, operation_id="startLmPipeline")
 async def start_lm_pipeline(
-    case_id: CaseIdPath, user: User, session: Session, queue: Queue
+    case_id: CaseIdPath,
+    user: User,
+    session: Session,
+    queue: Queue,
+    use_model_routing: bool | None = None,
 ) -> PipelineAccepted:
     """Start the case's pipeline, or continue it. It runs what code can, stops where a person must
     act and never confirms a judgement. A second start while one is queued or running is answered
@@ -70,7 +74,9 @@ async def start_lm_pipeline(
         raise forbidden()
     await require_may_change(session, case_id, user)
     try:
-        job = await start_pipeline(session, queue, user, case_id)
+        job = await start_pipeline(
+            session, queue, user, case_id, use_model_routing=use_model_routing
+        )
     except UploadFailedError as exc:
         raise ApiError(503, exc.kind, exc.message) from None
     return PipelineAccepted(job=JobOut.model_validate(job))

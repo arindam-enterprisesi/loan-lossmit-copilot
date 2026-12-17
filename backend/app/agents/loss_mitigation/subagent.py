@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any, Literal
 
-from app.agents.common.logged import logged
+from app.agents.common.escalate import run_routed
 from app.agents.common.research import WHATIF
 from app.agents.common.state import AgentResult
 from app.agents.loss_mitigation.case import validate_lm_plan
@@ -21,6 +21,7 @@ from app.agents.loss_mitigation.state import LmToolContext
 from app.agents.tools.context import Usage
 from app.agents.tools.output import ToolError
 from app.db.enums import AgentRunName
+from app.llm.routing import Tier
 from app.prompts.schemas.research import LmResearchTask, LmSupervisorDecision
 
 Work = Callable[[LmToolContext, dict[str, Any]], Awaitable[AgentResult]]
@@ -62,27 +63,33 @@ async def run_task(ctx: LmToolContext, task: dict[str, Any], work: Work) -> dict
     assert ctx.run is not None
     agent = AgentRunName(task["agent"])
     label = label_of(task)
-    mine = replace(
-        ctx,
-        agent=agent,
-        scope=",".join(task["findings"]),
-        prompt_id="",
-        usage=Usage(),
-        retrieved=set(),
-        computed_numbers=set(),
-        allowed_numbers=set(ctx.allowed_numbers),
-        sources=None,
-        task_results=[],
-        claimed=set(),
-    )
+
+    def mine(tier: Tier | None) -> LmToolContext:
+        return replace(
+            ctx,
+            agent=agent,
+            scope=",".join(task["findings"]),
+            prompt_id="",
+            usage=Usage(),
+            retrieved=set(),
+            computed_numbers=set(),
+            allowed_numbers=set(ctx.allowed_numbers),
+            sources=None,
+            task_results=[],
+            claimed=set(),
+            tier=tier,
+        )
+
     failed: dict[str, str] = {}
     async with ctx.slots:
-        output = await logged(
+        output = await run_routed(
             ctx.session,
             ctx.run,
             agent,
-            lambda: work(mine, task),
-            failed,
+            routing=ctx.routing,
+            context=mine,
+            work=lambda own: work(own, task),
+            failed=failed,
             label=label,
             lock=ctx.lock,
         )

@@ -45,6 +45,7 @@ async def guide_work(ctx: LmToolContext, task: dict[str, Any]) -> AgentResult:
         },
         [search_passages, get_passage, get_waterfall_option],
         GuidelineResearchNote,
+        tier=ctx.tier,
         max_steps=ctx.config.tools.steps_for("guideline_researcher"),
         max_calls_per_turn=ctx.config.tools.max_calls_per_step,
     )

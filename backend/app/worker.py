@@ -12,9 +12,15 @@ from typing import Any, ClassVar, cast
 
 from arq.connections import RedisSettings
 
-from app.agents.jobs import Kind, run_agents_job, run_draft_job, run_pipeline_job_lm
+from app.agents.jobs import (
+    Kind,
+    run_agents_job,
+    run_draft_job,
+    run_pipeline_job_lm,
+)
 from app.agents.policy_lab.jobs import run_policy_lab_job
 from app.db.session import get_sessionmaker
+from app.llm.routing import routing_choice, routing_wanted
 from app.llm.tracing import configure_tracing
 from app.rag import meaning
 from app.services import portal
@@ -117,38 +123,50 @@ async def run_credit_analysis(ctx: dict[str, Any], job_id: str, run_id: str) -> 
     )
 
 
-async def run_recommendation_rules(ctx: dict[str, Any], job_id: str, user_id: str) -> None:
+async def run_recommendation_rules(
+    ctx: dict[str, Any], job_id: str, user_id: str, routing: str | None = None
+) -> None:
     """Apply the investor's rule set to a case and store the waterfall and lender view."""
-    await run_recommendation_job(
-        ctx.get("session_factory") or get_sessionmaker(),
-        uuid.UUID(job_id),
-        uuid.UUID(user_id),
-        rule_set=ctx.get("rule_set"),
-    )
+    with routing_choice(routing_wanted(routing)):  # the agents run straight after the rules
+        await run_recommendation_job(
+            ctx.get("session_factory") or get_sessionmaker(),
+            uuid.UUID(job_id),
+            uuid.UUID(user_id),
+            rule_set=ctx.get("rule_set"),
+        )
 
 
 async def run_agents(
-    ctx: dict[str, Any], job_id: str, user_id: str, kind: str, agent: str | None
+    ctx: dict[str, Any],
+    job_id: str,
+    user_id: str,
+    kind: str,
+    agent: str | None,
+    routing: str | None = None,
 ) -> None:
     """Run one pillar's agents (or one of them again) and write the next report."""
-    await run_agents_job(
-        ctx.get("session_factory") or get_sessionmaker(),
-        uuid.UUID(job_id),
-        uuid.UUID(user_id) if user_id else None,
-        cast(Kind, kind),
-        agent,
-    )
+    with routing_choice(routing_wanted(routing)):
+        await run_agents_job(
+            ctx.get("session_factory") or get_sessionmaker(),
+            uuid.UUID(job_id),
+            uuid.UUID(user_id) if user_id else None,
+            cast(Kind, kind),
+            agent,
+        )
 
 
-async def run_lm_pipeline(ctx: dict[str, Any], job_id: str, user_id: str) -> None:
+async def run_lm_pipeline(
+    ctx: dict[str, Any], job_id: str, user_id: str, routing: str | None = None
+) -> None:
     """Run a loss mitigation case's pipeline until it pauses for a person or ends."""
-    await run_pipeline_job_lm(
-        ctx.get("session_factory") or get_sessionmaker(),
-        uuid.UUID(job_id),
-        uuid.UUID(user_id),
-        reader=ctx.get("hardship_reader"),
-        labeller=ctx.get("labeller"),
-    )
+    with routing_choice(routing_wanted(routing)):
+        await run_pipeline_job_lm(
+            ctx.get("session_factory") or get_sessionmaker(),
+            uuid.UUID(job_id),
+            uuid.UUID(user_id),
+            reader=ctx.get("hardship_reader"),
+            labeller=ctx.get("labeller"),
+        )
 
 
 async def run_lm_draft(

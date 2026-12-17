@@ -338,6 +338,7 @@ async def draft_memo(
     user: Reviewer,
     session: Session,
     queue: Annotated[JobQueue, Depends(get_queue)],
+    use_model_routing: bool | None = None,
 ) -> dict[str, Any]:
     """Start the underwriting copilot. The memo is on the file when its job ends."""
     case = await _personal(session, user, case_id)
@@ -348,7 +349,14 @@ async def draft_memo(
 
     await _act(session, user, case, ready)
     try:
-        await agent_jobs.start_agents(session, queue, user, case.id, "personal_loan")
+        await agent_jobs.start_agents(
+            session,
+            queue,
+            user,
+            case.id,
+            "personal_loan",
+            use_model_routing=use_model_routing,
+        )
     except UploadFailedError as exc:
         raise ApiError(503, exc.kind, exc.message) from None
     await session.refresh(case)

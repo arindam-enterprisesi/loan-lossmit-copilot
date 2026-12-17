@@ -1,0 +1,41 @@
+id,split,surface,question,previous_exchange,expected_tier
+R01,tune,portfolio_chat,What is the status of PL-0001?,,light
+R02,tune,portfolio_chat,How many cases are waiting on us?,,light
+R03,tune,portfolio_chat,Which documents are on LM-0001?,,light
+R04,tune,portfolio_chat,List the personal loan cases in the Information missing lane.,,light
+R05,score,portfolio_chat,What amount and term did PL-0002 ask for?,,light
+R06,score,portfolio_chat,Show me Angela Whitfield's case.,,light
+R07,score,portfolio_chat,What are we waiting on the borrower for in PL-0003?,,light
+R08,score,portfolio_chat,And how many of those are loss mitigation?,"Q: How many cases are waiting on us? A: 6 cases are waiting on us.",light
+R09,tune,portfolio_chat,Why is PL-0003 outside policy and what is still missing from it?,,standard
+R10,tune,portfolio_chat,Compare the open flags on PL-0001 and PL-0002.,,standard
+R11,tune,portfolio_chat,Which of the cases waiting on us have both open flags and a missing document?,,standard
+R12,tune,portfolio_chat,Summarise everything a reviewer should look at on LM-0001 before picking it up.,,standard
+R13,score,portfolio_chat,How do the affordability figures on PL-0002 relate to the rules it is not within?,,standard
+R14,score,portfolio_chat,Why does the second one have more flags than the first?,"Q: Which personal loan cases are waiting on us? A: PL-0001 and PL-0003.",standard
+R15,score,portfolio_chat,Go through the personal loan cases waiting on us and say what is holding up each one.,,standard
+R16,score,portfolio_chat,Do the recorded checks on PL-0001 agree with its documents and open flags?,,standard
+R17,tune,policy_chat,What is the debt service ratio limit in the policy?,,light
+R18,tune,policy_chat,How many past applications are in the dataset?,,light
+R19,score,policy_chat,What does rule POL-DSR-EXCEPTION say?,,light
+R20,score,policy_chat,Which policy version is selected?,,light
+R21,score,policy_chat,And what is the figure for the exception band?,"Q: What is the debt service ratio limit? A: The limit is shown in the policy rule for debt service ratio.",light
+R22,tune,policy_chat,"If the debt service ratio limit were 42%, what would change and which guards would not pass?",,standard
+R23,tune,policy_chat,Which rule stops the most applications and how many of those miss it narrowly?,,standard
+R24,tune,policy_chat,Compare the proposed policy with the current one and explain the differences in results.,,standard
+R25,score,policy_chat,Is there enough evidence in the past applications to say anything about loosening the job tenure rule?,,standard
+R26,score,policy_chat,Why does that guard not pass?,"Q: Test a debt service ratio of 45%. A: The change did not pass the arrears guard.",standard
+R27,score,policy_chat,"Test limits of 40%, 42% and 45% and set the results side by side.",,standard
+R28,tune,guideline_answer,What is the minimum credit score for a manually underwritten loan?,,light
+R29,tune,guideline_answer,How many days does a servicer have to acknowledge a loss mitigation application?,,light
+R30,tune,guideline_answer,What is a trial period plan?,,light
+R31,tune,guideline_answer,How old can a pay stub be?,,light
+R32,score,guideline_answer,What is the maximum loan-to-value ratio for a primary residence purchase?,,light
+R33,score,guideline_answer,How many months of reserves are needed for an investment property?,,light
+R34,score,guideline_answer,What does a notice of error have to include?,,light
+R35,tune,guideline_answer,"How do Fannie Mae and Freddie Mac differ on counting overtime income, and what documents does each need?",,standard
+R36,tune,guideline_answer,"A borrower is 90 days late and has sent an incomplete application 20 days before a foreclosure sale. What must the servicer do, and by when?",,standard
+R37,score,guideline_answer,When does the lender overlay add to the agency rule on debt-to-income?,,standard
+R38,score,guideline_answer,"If the income is from self-employment that fell last year, how should it be calculated and what else has to be checked?",,standard
+R39,score,guideline_answer,Explain how a repayment plan differs from a payment deferral and when each one is considered.,,standard
+R40,score,guideline_answer,And what if the property is a second home instead?,"Q: What are the reserve requirements for a primary residence? A: The guide sets them by transaction and unit count.",standard

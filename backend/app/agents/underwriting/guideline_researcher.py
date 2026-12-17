@@ -45,6 +45,7 @@ async def guideline_work(ctx: ToolContext, task: dict[str, Any]) -> AgentResult:
         },
         [search_passages, get_passage],
         GuidelineResearchNote,
+        tier=ctx.tier,
         max_steps=ctx.config.tools.steps_for(AGENT.value),
         max_calls_per_turn=ctx.config.tools.max_calls_per_step,
     )

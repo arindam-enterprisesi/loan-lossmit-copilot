@@ -14,7 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.agents.common.logged import logged
+from app.agents.common.escalate import run_routed
 from app.agents.common.research import MAX_ASK_CHARS
 from app.agents.tools.context import ToolContext, Usage
 from app.agents.tools.output import ToolError, ToolOutput
@@ -121,9 +121,16 @@ async def execute_task(
     assert base.run is not None  # a run always has its analysis run
     label = f"{agent.value}:{','.join(task['findings'])}"
     failed: dict[str, str] = {}
-    own = own_context(base, agent, task)
-    output = await logged(
-        base.session, base.run, agent, lambda: work(own, task), failed, label=label, lock=base.lock
+    output = await run_routed(
+        base.session,
+        base.run,
+        agent,
+        routing=base.routing,
+        context=lambda tier: replace(own_context(base, agent, task), tier=tier),
+        work=lambda own: work(own, task),
+        failed=failed,
+        label=label,
+        lock=base.lock,
     )
     return {
         "task": task,

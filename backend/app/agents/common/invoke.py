@@ -27,6 +27,7 @@ from pydantic import BaseModel
 
 from app.agents.middleware import AgentModelError, agent_middleware, identify
 from app.agents.tools.context import ToolContext, Usage
+from app.llm.routing import Tier
 
 # One model turn and its tool turn are two graph steps; the middleware ends a run after
 # ``max_steps`` tool turns, one answer turn and at most one reminder and one re-ask, so this is
@@ -61,6 +62,7 @@ def make_agent(
     response_format: Any = None,
     *,
     model: BaseChatModel | None = None,
+    tier: Tier | None = None,
     max_steps: int,
     max_calls_per_turn: int,
     require_tool: str | None = None,
@@ -69,15 +71,16 @@ def make_agent(
     """``(agent, user_message)``: the agent is ``create_agent`` with the task's model, the prompt's
     system text and the middleware; the user message is the prompt's user text, for ``run_agent``.
 
-    ``task`` picks the model in ``config/llm.yaml``. ``model`` replaces it (tests pass a scripted
+    ``task`` picks the model in ``config/llm.yaml``, and ``tier`` the one ``config/routing.yaml``
+    names instead. ``model`` replaces it (tests pass a scripted
     one). ``response_format`` is a Pydantic class, or a ``ProviderStrategy``/``ToolStrategy``.
     """
     from app.llm.models import describe_model, get_model, render_prompt
 
     system, user = render_prompt(prompt_id, variables)
     if model is None:
-        model = get_model(task)
-        provider, model_id = describe_model(task)
+        model = get_model(task, tier=tier)
+        provider, model_id = describe_model(task, tier=tier)
     else:
         provider, model_id = identify(model)
     graph = create_agent(

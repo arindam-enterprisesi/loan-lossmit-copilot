@@ -70,7 +70,11 @@ async def _visible(session: AsyncSession, user: CurrentUser, case_id: uuid.UUID)
     dependencies=[Reviewer],
 )
 async def run_lm_recommendation(
-    case_id: CaseIdPath, user: User, session: Session, queue: Queue
+    case_id: CaseIdPath,
+    user: User,
+    session: Session,
+    queue: Queue,
+    use_model_routing: bool | None = None,
 ) -> RecommendationRunAccepted:
     """Apply the investor's rule set to the case, in code: each option's conditions, the waterfall
     and the lender view. Poll the job, then read ``/latest``. A judgement nobody has confirmed
@@ -80,7 +84,9 @@ async def run_lm_recommendation(
     await require_may_change(session, case_id, user)
     try:
         await recommendation_runs.rule_set_for_case(session, case_id)  # before anything is queued
-        job = await recommendation_runs.start_recommendation(session, queue, user, case_id)
+        job = await recommendation_runs.start_recommendation(
+            session, queue, user, case_id, use_model_routing=use_model_routing
+        )
     except recommendation_runs.RuleSetError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from None
     except UploadFailedError as exc:
@@ -96,13 +102,20 @@ async def run_lm_recommendation(
     dependencies=[Reviewer],
 )
 async def rerun_lm_agent(
-    case_id: CaseIdPath, agent: AgentName, user: User, session: Session, queue: Queue
+    case_id: CaseIdPath,
+    agent: AgentName,
+    user: User,
+    session: Session,
+    queue: Queue,
+    use_model_routing: bool | None = None,
 ) -> RecommendationRunAccepted:
     """Run one agent again on the newest waterfall, from the others' stored outputs."""
     await _visible(session, user, case_id)
     await require_may_change(session, case_id, user)
     try:
-        job = await start_agents(session, queue, user, case_id, "lm", agent)
+        job = await start_agents(
+            session, queue, user, case_id, "lm", agent, use_model_routing=use_model_routing
+        )
     except NothingToRerunError:
         raise ApiError(404, "not_found", "No recommendation has been made for this case") from None
     except UploadFailedError as exc:

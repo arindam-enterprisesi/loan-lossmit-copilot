@@ -29,6 +29,7 @@ from app.llm.adapters.anthropic import NO_EFFORT_MODELS
 from app.llm.config import ConfigError, TaskConfig, load_llm_config
 from app.llm.env import load_provider_env
 from app.llm.prompts import PromptError, load_prompt
+from app.llm.routing import Tier, apply_tier
 
 __all__ = [
     "ModelFactory",
@@ -77,9 +78,11 @@ def is_overridden() -> bool:
     return _override is not None
 
 
-def describe_model(task: str, provider: str | None = None) -> tuple[str, str]:
+def describe_model(
+    task: str, provider: str | None = None, *, tier: Tier | None = None
+) -> tuple[str, str]:
     """(provider, model id) the task runs on, for the run log. No model is built."""
-    cfg = load_llm_config().for_task(task, provider)
+    cfg = apply_tier(load_llm_config().for_task(task, provider), tier)
     return cfg.provider, cfg.model
 
 
@@ -148,12 +151,13 @@ _KWARGS: dict[str, Callable[[TaskConfig], dict[str, Any]]] = {
 }
 
 
-def get_model(task: str, provider: str | None = None) -> BaseChatModel:
-    """The chat model for a task as llm.yaml sets it up. ``provider`` overrides the task's own."""
+def get_model(task: str, provider: str | None = None, *, tier: Tier | None = None) -> BaseChatModel:
+    """The chat model for a task as llm.yaml sets it up. ``provider`` overrides the task's own;
+    ``tier`` picks the model routing.yaml names for it."""
     if _override is not None:
         return _override(task, provider)
     load_provider_env()  # a host-run script gets its keys from .env, as the gateway's adapters do
-    cfg = load_llm_config().for_task(task, provider)
+    cfg = apply_tier(load_llm_config().for_task(task, provider), tier)
     if cfg.provider not in _KWARGS:
         raise ConfigError(f"provider '{cfg.provider}' is not supported for agent models")
     model: BaseChatModel = init_chat_model(

@@ -54,6 +54,7 @@ async def whatif_work(
         {"task": clean_text(task["ask"]), "finding": case.slice(task["findings"])},
         [case.what_if],
         WhatIfNote,
+        tier=ctx.tier,
         max_steps=tools.steps_for(TASK),
         max_calls_per_turn=tools.max_calls_per_step,
     )

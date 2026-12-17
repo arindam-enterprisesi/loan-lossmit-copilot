@@ -8,6 +8,8 @@ import os
 os.environ.setdefault("PIPELINE_LLM", "fake")
 # Nor does any test need the tesseract program: OCR tests build the adapter themselves.
 os.environ.setdefault("OCR_ENGINE", "none")
+# Model routing is off unless a test turns it on, whatever the developer's .env says.
+os.environ["MODEL_ROUTING"] = "false"
 # No test sends a trace to LangSmith, even when the developer's .env turns tracing on. Plain
 # assignment, not setdefault: a value already in the shell must not switch it on either.
 os.environ["LANGSMITH_TRACING"] = "false"

@@ -35,19 +35,25 @@ async def count_characters(word: str, runtime: ToolRuntime[ToolContext]) -> tupl
 @pytest.fixture
 def fake_models(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """A stand-in for ``app.llm.models`` that records what it was asked for."""
-    seen = SimpleNamespace(rendered=[], models=[], described=[], model=script())
+    seen = SimpleNamespace(rendered=[], models=[], described=[], tiers=[], model=script())
     module = ModuleType("app.llm.models")
 
     def render_prompt(prompt_id: str, variables: dict[str, Any]) -> tuple[str, str]:
         seen.rendered.append((prompt_id, variables))
         return f"SYSTEM for {prompt_id}", f"USER {variables['task']}"
 
-    def get_model(task: str, provider: str | None = None) -> ScriptedChatModel:
+    def get_model(
+        task: str, provider: str | None = None, *, tier: str | None = None
+    ) -> ScriptedChatModel:
         seen.models.append((task, provider))
+        seen.tiers.append(tier)
         return seen.model  # type: ignore[no-any-return]
 
-    def describe_model(task: str, provider: str | None = None) -> tuple[str, str]:
+    def describe_model(
+        task: str, provider: str | None = None, *, tier: str | None = None
+    ) -> tuple[str, str]:
         seen.described.append(task)
+        seen.tiers.append(tier)
         return "bedrock", "claude-test"
 
     module.render_prompt = render_prompt  # type: ignore[attr-defined]
@@ -195,3 +201,16 @@ def test_a_bare_schema_becomes_an_explicit_strategy() -> None:
     assert isinstance(strategy, ToolStrategy) and strategy.handle_errors is False
     explicit = ProviderStrategy(Said)
     assert _strategy(explicit, script()) is explicit
+
+
+def test_a_tier_reaches_the_model_and_the_run_log(fake_models: SimpleNamespace) -> None:
+    make_agent(
+        "echo",
+        "echo@1",
+        {"task": "x"},
+        [],
+        tier="standard",
+        max_steps=1,
+        max_calls_per_turn=1,
+    )
+    assert fake_models.tiers == ["standard", "standard"]

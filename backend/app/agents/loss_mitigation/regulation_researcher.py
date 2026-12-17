@@ -45,6 +45,7 @@ async def regulation_work(ctx: LmToolContext, task: dict[str, Any]) -> AgentResu
         },
         [search_passages, get_passage, get_case_facts],
         GuidelineResearchNote,
+        tier=ctx.tier,
         max_steps=ctx.config.tools.steps_for("regulation_researcher"),
         max_calls_per_turn=ctx.config.tools.max_calls_per_step,
     )

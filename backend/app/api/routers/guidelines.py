@@ -23,6 +23,7 @@ from app.api.errors import ApiError
 from app.db.enums import Permission
 from app.db.models import AuditEvent
 from app.db.session import get_session
+from app.llm.routing import routing_choice
 from app.services import audit
 from app.services.guidelines import SEEDED_NOTICE, PassageStore, get_passage_store
 from app.services.security import CurrentUser
@@ -88,6 +89,7 @@ class AskIn(BaseModel):
     question: str = Field(min_length=3, max_length=1000)
     source_set: Literal["guidelines", "regulation_x", "all"] = "all"
     case_id: uuid.UUID | None = None
+    use_model_routing: bool | None = None  # unset: the server's setting
 
 
 class AnswerSentenceOut(BaseModel):
@@ -156,13 +158,14 @@ async def ask_guideline(body: AskIn, user: User, session: Session) -> GuidelineA
         except CaseNotVisibleError:
             raise case_not_found() from None
     try:
-        answer = await ask(
-            body.question.strip(),
-            body.source_set,
-            case_id=str(body.case_id) if body.case_id else None,
-            case_facts=facts,
-            case_names=names,
-        )
+        with routing_choice(body.use_model_routing):
+            answer = await ask(
+                body.question.strip(),
+                body.source_set,
+                case_id=str(body.case_id) if body.case_id else None,
+                case_facts=facts,
+                case_names=names,
+            )
     except GatewayError:
         raise ApiError(
             503, "model_unavailable", "The guideline assistant could not reach its model"
@@ -179,6 +182,11 @@ async def ask_guideline(body: AskIn, user: User, session: Session) -> GuidelineA
             "question": answer.question,
             "source_set": answer.source_set,
             "status": answer.status,
+            **(
+                {}
+                if body.use_model_routing is None
+                else {"use_model_routing": body.use_model_routing}
+            ),
             "retrieved": answer.retrieved,
             # How the search ran; the passages it found are in "retrieved".
             "search": {k: v for k, v in (answer.search or {}).items() if k != "passages"},

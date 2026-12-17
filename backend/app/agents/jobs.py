@@ -44,6 +44,7 @@ from app.evaluation import judge
 from app.llm import tracing
 from app.llm.gateway import Gateway
 from app.llm.models import is_overridden
+from app.llm.routing import routing_args, routing_audit
 from app.rag.store import RagStore
 from app.services import audit, case_pipeline, drafts, hardship, hardship_runs, report_writer
 from app.services.analysis_config import AnalysisConfig
@@ -99,6 +100,8 @@ async def start_agents(
     case_id: uuid.UUID,
     kind: Kind,
     agent: AgentName | None = None,
+    *,
+    use_model_routing: bool | None = None,
 ) -> Job:
     """Record the request and queue it. Commits, because the job is queued only after the rows."""
     if agent is not None:
@@ -116,11 +119,18 @@ async def start_agents(
         entity_type="job",
         entity_id=job.id,
         case_id=case_id,
-        after={"agent": agent.value if agent else "all"},
+        after={"agent": agent.value if agent else "all", **routing_audit(use_model_routing)},
     )
     await session.commit()
     return await _enqueue(
-        session, queue, job, AGENTS_FUNCTION, user.id, kind, agent.value if agent else None
+        session,
+        queue,
+        job,
+        AGENTS_FUNCTION,
+        user.id,
+        kind,
+        agent.value if agent else None,
+        *routing_args(use_model_routing),
     )
 
 
@@ -408,6 +418,7 @@ async def start_pipeline(
     case_id: uuid.UUID,
     *,
     action: str = "lm.pipeline_requested",
+    use_model_routing: bool | None = None,
 ) -> Job:
     """Start the case's pipeline, or continue it. One job is queued or running for a case at a
     time: a second request is answered with that job. Commits."""
@@ -426,9 +437,12 @@ async def start_pipeline(
         entity_type="job",
         entity_id=job.id,
         case_id=case_id,
+        after=routing_audit(use_model_routing) or None,
     )
     await session.commit()
-    return await _enqueue(session, queue, job, PIPELINE_FUNCTION, user.id)
+    return await _enqueue(
+        session, queue, job, PIPELINE_FUNCTION, user.id, *routing_args(use_model_routing)
+    )
 
 
 async def latest_pipeline_job(session: AsyncSession, case_id: uuid.UUID) -> tuple[Job | None, bool]:

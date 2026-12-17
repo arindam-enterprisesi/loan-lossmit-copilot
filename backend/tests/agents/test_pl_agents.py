@@ -24,7 +24,6 @@ from app.agents.common.findings import CodedFinding
 from app.agents.common.state import ReportContext, initial_state
 from app.agents.config import get_agents_config
 from app.agents.personal_banking import supervisor as supervisor_module
-from app.agents.personal_banking import tasks as tasks_module
 from app.agents.personal_banking.case import PlCase, build_case, policy_store
 from app.agents.personal_banking.critic import critic_work
 from app.agents.personal_banking.policy_researcher import policy_work
@@ -237,7 +236,7 @@ def no_database(monkeypatch: pytest.MonkeyPatch) -> None:
     async def nothing(*args: Any, **kwargs: Any) -> None:
         return None
 
-    monkeypatch.setattr(tasks_module, "logged", plain)
+    monkeypatch.setattr("app.agents.common.escalate.logged", plain)
     monkeypatch.setattr(supervisor_module, "logged", plain)
     monkeypatch.setattr("app.agents.middleware.report_writer.record_tool_call", nothing)
 

@@ -71,14 +71,20 @@ def _fail(exc: review_conditions.ReviewError) -> ApiError:
     dependencies=[Reviewer],
 )
 async def run_underwriting_report(
-    case_id: CaseIdPath, user: User, session: Session, queue: Queue
+    case_id: CaseIdPath,
+    user: User,
+    session: Session,
+    queue: Queue,
+    use_model_routing: bool | None = None,
 ) -> RecommendationRunAccepted:
     """Start the Researcher, Writer and Critic on the case's stored results. Poll the job, then
     read ``/latest``. The report is a draft for the underwriter's review."""
     await _visible(session, user, case_id)
     await require_open_file(session, case_id)
     try:
-        job = await start_agents(session, queue, user, case_id, "underwriting")
+        job = await start_agents(
+            session, queue, user, case_id, "underwriting", use_model_routing=use_model_routing
+        )
     except UploadFailedError as exc:
         raise ApiError(503, exc.kind, exc.message) from None
     return RecommendationRunAccepted(job=JobOut.model_validate(job))
@@ -92,13 +98,26 @@ async def run_underwriting_report(
     dependencies=[Reviewer],
 )
 async def rerun_underwriting_agent(
-    case_id: CaseIdPath, agent: AgentName, user: User, session: Session, queue: Queue
+    case_id: CaseIdPath,
+    agent: AgentName,
+    user: User,
+    session: Session,
+    queue: Queue,
+    use_model_routing: bool | None = None,
 ) -> RecommendationRunAccepted:
     """Run one agent again (and the steps after it) from the others' stored outputs."""
     await _visible(session, user, case_id)
     await require_open_file(session, case_id)
     try:
-        job = await start_agents(session, queue, user, case_id, "underwriting", agent)
+        job = await start_agents(
+            session,
+            queue,
+            user,
+            case_id,
+            "underwriting",
+            agent,
+            use_model_routing=use_model_routing,
+        )
     except NothingToRerunError:
         raise ApiError(
             404, "not_found", "No underwriting report has been made for this case"

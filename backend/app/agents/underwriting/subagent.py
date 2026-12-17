@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import Any
 
 from app.agents.common.dossier import Dossier
-from app.agents.common.logged import logged
+from app.agents.common.escalate import run_routed
 from app.agents.common.research import MAX_ASK_CHARS
 from app.agents.common.state import AgentResult
 from app.agents.tools.context import ToolContext, Usage
@@ -95,14 +95,15 @@ async def run_task(
         "output": None,
     }
     parent.task_results.append(result)
-    own = sub_context(parent, agent, task["findings"])
     failed: dict[str, str] = {}
-    output = await logged(
+    output = await run_routed(
         parent.session,
         parent.run,
         agent,
-        lambda: work(own, task),
-        failed,
+        routing=parent.routing,
+        context=lambda tier: replace(sub_context(parent, agent, task["findings"]), tier=tier),
+        work=lambda own: work(own, task),
+        failed=failed,
         label=label,
         lock=parent.lock,
     )

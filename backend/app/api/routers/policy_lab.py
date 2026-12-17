@@ -26,6 +26,7 @@ from app.db.enums import (
 )
 from app.db.models import PolicyAiRun
 from app.db.session import get_session
+from app.llm.routing import routing_choice
 from app.services.policy_lab import csv_data, documents, service
 from app.services.policy_lab.settings import get_settings
 from app.services.queue import POLICY_LAB_FUNCTION, JobQueue, get_queue
@@ -107,6 +108,7 @@ class Question(BaseModel):
     dataset_id: uuid.UUID
     backtest_id: uuid.UUID | None = None
     earlier: list[Turn] = Field(default_factory=list, max_length=6)
+    use_model_routing: bool | None = None  # unset: the server's setting
 
 
 def _dump(changes: list[ChangeIn]) -> list[dict[str, Any]]:
@@ -469,9 +471,10 @@ async def ask(body: Question, session: Session) -> dict[str, Any]:
     """Not stored: the screen sends the last few turns back with each question."""
     await service.ready_dataset(session, body.dataset_id)
     earlier = "\n".join(f"{t.role}: {t.content}" for t in body.earlier)
-    answer = await copilot.ask(
-        session, body.question.strip(), earlier, body.dataset_id, body.backtest_id
-    )
+    with routing_choice(body.use_model_routing):
+        answer = await copilot.ask(
+            session, body.question.strip(), earlier, body.dataset_id, body.backtest_id
+        )
     await session.commit()
     return {
         "answer": answer.text,

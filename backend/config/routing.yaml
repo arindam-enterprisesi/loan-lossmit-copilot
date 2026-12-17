@@ -1,0 +1,49 @@
+# Model routing (docs/model-routing-plan.md). Read by app/llm/routing.py.
+# Demo values to be tuned, not agreed standards.
+version: "2026-12-17.1"
+label: illustrative
+
+enabled: false # server default; MODEL_ROUTING=true in .env turns it on
+
+tiers: # by the provider the task runs on; a provider not listed is not routed
+  bedrock:
+    light:
+      model: global.anthropic.claude-haiku-4-5-20251001-v1:0
+    standard:
+      model: global.anthropic.claude-sonnet-4-6
+      options:
+        effort: low
+
+subagents: # run on light; redone once on standard when one of redo_on happens
+  tasks: [guideline_researcher, regulation_researcher, whatif_analyst]
+  redo_on: [error, nothing_found, removed_by_checks, budget_spent]
+
+assistants: # a decision model reads the question and picks the tier
+  tasks: [portfolio_chat, policy_chat, guideline_answer]
+  light_min_probability: 0.7 # below this, use the fallback tier
+  fallback_tier: standard
+  instructions: Which model should answer this request?
+  criteria:
+    light: "a look-up: a status, a count, a list, or one fact from one record or passage"
+    standard: "explains why, compares, combines several records or rules, or depends on earlier answers"
+
+decider:
+  use: d1_hosted # which option below
+  timeout_seconds: 3
+  options: # all serve POST /v1/systemone
+    d1_hosted: # synthetic data only: Liquid's terms allow training on what it receives
+      url: https://api.liquid.ai/decisions/v1/systemone
+      model: d1.3
+      key_env: LIQUID_API_KEY
+    d1_local:
+      url: http://127.0.0.1:8011/v1/systemone
+      model: d1-omni-600m
+    vela_local:
+      url: http://127.0.0.1:8010/v1/systemone
+      model: vela3.1-pico-150m
+      key_env: DECIDER_API_KEY
+
+pass_marks: # app/evaluation/router_eval.py
+  min_agreement: "0.85"
+  max_hard_to_light: "0.10"
+  max_p95_seconds: "2"

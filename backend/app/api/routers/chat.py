@@ -17,6 +17,7 @@ from app.api.errors import ApiError
 from app.db.enums import ChatRole, Permission
 from app.db.models import ChatConversation, ChatMessage, ChatToolCall
 from app.db.session import get_session
+from app.llm.routing import routing_choice
 from app.services.security import CurrentUser
 
 router = APIRouter(
@@ -33,6 +34,7 @@ REMEMBERED = 6
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
     conversation_id: uuid.UUID | None = None
+    use_model_routing: bool | None = None  # unset: the server's setting
 
 
 class Pin(BaseModel):
@@ -100,7 +102,8 @@ async def ask(body: Question, user: User, session: Session) -> dict[str, Any]:
         )
     )
     await session.flush()
-    answer = await chat.ask(session, question, earlier)
+    with routing_choice(body.use_model_routing):
+        answer = await chat.ask(session, question, earlier)
     shown = answer.text not in (chat.OFF, chat.FAILED) and bool(answer.calls)
     surfaces = (
         await a2ui_compose.compose(

@@ -25,6 +25,7 @@ from app.llm import tracing
 from app.llm.config import ConfigError, EmbeddingConfig, LLMConfig, TaskConfig, load_llm_config
 from app.llm.embeddings import Embedder, EmbeddingResult
 from app.llm.prompts import PromptError, load_prompt
+from app.llm.routing import Tier, apply_tier
 from app.llm.types import (
     AdapterRequest,
     AdapterResponse,
@@ -136,8 +137,8 @@ class Gateway:
     def config(self) -> LLMConfig:
         return self._config() if callable(self._config) else self._config
 
-    def _task_config(self, task: str, provider: str | None) -> TaskConfig:
-        return self.config.for_task(task, provider)
+    def _task_config(self, task: str, provider: str | None, tier: Tier | None) -> TaskConfig:
+        return apply_tier(self.config.for_task(task, provider), tier)
 
     def _log(self, **fields: Any) -> None:
         call_log.info(json.dumps(fields, sort_keys=True), extra={"llm_call": fields})
@@ -194,14 +195,18 @@ class Gateway:
         output_model: type[T],
         *,
         provider: str | None = None,
+        tier: Tier | None = None,
     ) -> GatewayResult[T]:
-        """Run one call. ``provider`` overrides the configured provider (smoke, evaluation)."""
+        """Run one call. ``provider`` overrides the configured provider (smoke, evaluation);
+        ``tier`` picks the model routing.yaml names for it."""
         with tracing.span(
             f"llm.{task}",
             inputs={"prompt_id": prompt_id, "variables": variables},
             metadata={"task": task, "prompt_id": prompt_id},
         ) as traced:
-            result = await self._run(task, prompt_id, variables, output_model, provider=provider)
+            result = await self._run(
+                task, prompt_id, variables, output_model, provider=provider, tier=tier
+            )
             traced.end(
                 outputs={
                     "output": result.output.model_dump(mode="json"),
@@ -222,6 +227,7 @@ class Gateway:
         output_model: type[T],
         *,
         provider: str | None = None,
+        tier: Tier | None = None,
     ) -> GatewayResult[T]:
         try:
             rendered = load_prompt(prompt_id, self._prompts_dir).render(variables)
@@ -229,7 +235,7 @@ class Gateway:
             raise GatewayError(task, prompt_id, str(exc)) from exc
 
         try:
-            settings = self._task_config(task, provider)
+            settings = self._task_config(task, provider, tier)
         except ConfigError as exc:
             raise GatewayError(task, prompt_id, str(exc)) from exc
         adapter = self._adapters.get(settings.provider)
@@ -324,6 +330,7 @@ class Gateway:
         *,
         history: Sequence[Message] = (),
         provider: str | None = None,
+        tier: Tier | None = None,
     ) -> StepResult:
         """Run one turn of a tool conversation.
 
@@ -343,7 +350,7 @@ class Gateway:
             metadata={"task": task, "prompt_id": prompt_id},
         ) as traced:
             result = await self._step(
-                task, prompt_id, variables, tools, history=history, provider=provider
+                task, prompt_id, variables, tools, history=history, provider=provider, tier=tier
             )
             traced.end(
                 outputs={
@@ -366,13 +373,14 @@ class Gateway:
         *,
         history: Sequence[Message] = (),
         provider: str | None = None,
+        tier: Tier | None = None,
     ) -> StepResult:
         try:
             rendered = load_prompt(prompt_id, self._prompts_dir).render(variables)
         except PromptError as exc:
             raise GatewayError(task, prompt_id, str(exc)) from exc
         try:
-            settings = self._task_config(task, provider)
+            settings = self._task_config(task, provider, tier)
         except ConfigError as exc:
             raise GatewayError(task, prompt_id, str(exc)) from exc
         adapter = self._adapters.get(settings.provider)
