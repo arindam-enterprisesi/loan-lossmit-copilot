@@ -1,6 +1,6 @@
 # Model routing: implementation plan
 
-**Status:** steps 1 to 5 built. Not yet tried with real answering models. **Date:** 17 Dec 2026.
+**Status:** steps 1 to 5 built and tried once with real answering models. **Date:** 17 Dec 2026.
 **Asked for by:** manager: a model router in the AI copilots, with a "Use model routing" toggle.
 **Feature Design:** see the "Model routing" section at the end of `feature-design.md`. `product-plan.md` does not cover it.
 
@@ -217,7 +217,18 @@ Run the personal loan memo experiment (`app/evaluation/pl_underwriting.py`) thre
 
 ### Results so far (17 Dec 2026)
 
-Hosted d1.3 passed. Score half (21 questions): agreement 1.00, no hard question sent to Light, 95th percentile 0.86 s, against 0.67 for the keyword rule. Tune half: 19 of 19, so the wording was not changed. The questions and labels are not yet checked by a second person, and some hard questions reached 0.63 of the 0.70 needed for Light. Sub-agent redos are not yet measured with a real model.
+Hosted d1.3 passed. Score half (21 questions): agreement 1.00, no hard question sent to Light, 95th percentile 0.86 s, against 0.67 for the keyword rule. Tune half: 19 of 19, so the wording was not changed. The questions and labels are not yet checked by a second person, and some hard questions reached 0.63 of the 0.70 needed for Light.
+
+### Real run (17 Dec 2026)
+
+Real Claude models on Bedrock, a separate test database, synthetic data. One run of each, so it shows the flow works, not how often it goes right.
+
+- **Questions, toggle on (9, across the three assistants):** all got an answer and a tier. Light for two counts or statuses in staff chat and one in policy lab chat; Standard for the other six, including a short guideline question ("How is overtime income evaluated?", p(light) 0.61).
+- **Toggle off:** every answer came from Haiku and the decision model was not called.
+- **Personal loan memo, toggle on:** of three guideline lookups, one passed on Light and two were redone on Standard (checks removed something; step budget spent). The what-if task passed on Light. Supervisor, writer and critic stayed on Haiku.
+- **Cost:** that memo used about 2.5 times the list-price cost of the unrouted one (about $0.19 against $0.08, estimated from tokens).
+- **Browser:** the toggle stayed ticked after a reload and a question was routed. The policy lab screen once failed to load with server errors (database connection dropped on a loaded laptop; cause not confirmed).
+- **Not done:** the three-way retry measurement.
 
 ### Local models (17 Dec 2026)
 
