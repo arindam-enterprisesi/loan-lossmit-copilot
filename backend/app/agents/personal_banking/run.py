@@ -32,6 +32,7 @@ from app.agents.personal_banking.case import (
 )
 from app.agents.personal_banking.critic import critic_work
 from app.agents.personal_banking.graph import build_graph
+from app.agents.personal_banking.wording import MemoWording
 from app.agents.scores import report_scores
 from app.db.enums import AnalysisFeature, AnalysisStatus, ReviewPriority
 from app.db.models import Case, Report
@@ -62,6 +63,10 @@ def _narrative(draft: dict[str, Any]) -> dict[str, Any]:
     return {"summary": without_counts(draft["summary"]), **lists}
 
 
+def _open_checks(findings: list[CodedFinding]) -> frozenset[str]:
+    return frozenset(f.code.removeprefix("check.") for f in findings if f.code.startswith("check."))
+
+
 def spec_for(
     dossier: Dossier, findings: list[CodedFinding], research_output: dict[str, Any] | None
 ) -> DraftSpec:
@@ -81,13 +86,14 @@ def spec_for(
 
     return DraftSpec(
         task="underwriting_writer",
-        prompt_id="pl-writer@1",
+        prompt_id="pl-writer@2",
         output_model=PlDraft,
         variables=variables,
         evidence=f"{dossier_text}\n\nFindings:\n{rendered}\n\nGuidance:\n{guidance}",
         allowed=dossier.allowed_numbers(rendered, guidance),
         known_refs=dossier.refs() | {f.id for f in findings},
         known_findings={f.id for f in findings},
+        pillar=MemoWording(_open_checks(findings)),
     )
 
 

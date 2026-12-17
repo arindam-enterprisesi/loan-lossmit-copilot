@@ -97,3 +97,41 @@ def test_a_document_dated_after_the_application_says_so() -> None:
     result = _evaluate(document_dates=(("pay_stub", "2026-12-12"),))
     detail = next(r.detail for r in result.results if r.rule_id == "R-DOC-PAYSLIP")
     assert "after the application was made" in detail and "-5" not in detail
+
+
+# The wording beside each figure is read by officers and by the memo's writer, which once took
+# the total for the existing borrowing and the policy estimate for what the borrower declared.
+
+
+def _working(result: Evaluation, name: str) -> str:
+    return next(f.working for f in result.figures if f.name == name)
+
+
+def test_the_unsecured_figure_says_it_includes_this_loan() -> None:
+    result = _evaluate()
+
+    assert _working(result, "unsecured_exposure") == (
+        "13,700.00 already owed + 15,000.00 this loan: the total including this loan"
+    )
+    detail = next(r.detail for r in result.results if r.rule_id == "R-EXPOSURE")
+    assert detail.startswith("BBD 28,700.00 in total including this loan, against a limit of ")
+
+
+def test_the_living_cost_figure_says_whose_number_it_is() -> None:
+    estimated = _working(_evaluate(), "living_costs_used")
+    declared = _working(_evaluate(living_costs=Decimal("2000")), "living_costs_used")
+
+    assert estimated.startswith("policy estimate 642.52 x 1 used")
+    assert estimated.endswith("the borrower declared 0.00")
+    assert declared.startswith("2,000.00 declared by the borrower")
+    assert "policy estimate of 642.52 x 1" in declared
+
+
+def test_the_rate_band_is_not_worded_as_the_credit_score_result() -> None:
+    # 585 is outside policy, yet the rate still comes from the elevated band.
+    result = _evaluate(credit_score=585)
+
+    assert _working(result, "annual_rate") == (
+        "interest rate band: elevated, rate sheet RS-03; sets the rate only, "
+        "not the credit score result"
+    )

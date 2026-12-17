@@ -69,6 +69,9 @@ async def test_the_documents_are_checked_for_age_name_and_salary(
     compared = {c["key"]: c["status"] for c in file["assessment"]["comparisons"]}
     for key in ("payslip_name", "letter_name", "statement_name", "salary_in_account"):
         assert compared[key] == "matches", file["assessment"]["comparisons"]
+    labels = {c["key"]: c["label"] for c in file["assessment"]["comparisons"]}
+    assert labels["income"] == "Gross monthly income (payslips)"
+    assert labels["debts"] == "Monthly debt payments (credit report)"
     assert file["points"] == []
 
 

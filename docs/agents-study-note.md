@@ -304,7 +304,7 @@ database writes. The default tasks run up to `graph.research_concurrency: 3` at 
 
 The older prompt versions (`supervisor@1`, `guideline-researcher@1`, `critic@2`, and so on) stay in the folder but no
 agent uses them. Personal banking has its own prompts (`pl-supervisor@3`, `pl-researcher@3`, `pl-whatif-analyst@2`,
-`pl-critic@4`; the Writer is `pl-writer@1`).
+`pl-critic@4`; the Writer is `pl-writer@2`).
 
 "Each agent has only its own tools" (Feature Design 6.5) holds because an agent gets exactly the list its file passes to
 `make_agent`; no registry hands out tools by name any more.

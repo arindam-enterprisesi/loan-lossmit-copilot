@@ -175,7 +175,7 @@ async def test_the_what_if_tool_answers_a_call_with_no_change_as_an_error_the_mo
 async def test_the_critic_cannot_overrule_the_code_checks() -> None:
     spec = DraftSpec(
         task="underwriting_writer",
-        prompt_id="pl-writer@1",
+        prompt_id="pl-writer@2",
         output_model=PlDraft,
         variables=lambda fixes: {},
         evidence="- pl.debt_service_ratio | 38.00%",

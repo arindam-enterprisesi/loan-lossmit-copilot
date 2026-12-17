@@ -356,7 +356,7 @@ passage. One sentence was removed for decision wording. In the memo step, the Cr
 | The tools | `backend/app/agents/tools/` (and `loan_what_if` in `personal_banking/case.py`) |
 | What runs around every model and tool call (log, token count, limits, audit) | `backend/app/agents/middleware.py` |
 | Draft checks and the final filter | `backend/app/agents/common/guardrails.py`, `common/nodes.py` |
-| The five prompts (current) | `backend/app/prompts/pl-supervisor@3.md`, `pl-researcher@3.md`, `pl-whatif-analyst@2.md`, `pl-writer@1.md`, `pl-critic@4.md` |
+| The five prompts (current) | `backend/app/prompts/pl-supervisor@3.md`, `pl-researcher@3.md`, `pl-whatif-analyst@2.md`, `pl-writer@2.md`, `pl-critic@4.md` |
 | The Barbados rule summaries | `backend/config/credit_policy/barbados/*.md`, loaded by `barbados_sources()` in `personal_banking/case.py` |
 | Their tests | `backend/tests/agents/test_pl_barbados_sources.py`, `backend/tests/llm/test_prompts_and_config.py` |
 | Saving the memo | `backend/app/services/pl_memo.py` |

@@ -541,7 +541,7 @@ async def gather(session: AsyncSession, case: Case) -> FileFacts:
     comparisons.append(
         _compare(
             "income",
-            "Gross monthly income",
+            "Gross monthly income (payslips)",
             declared_gross,
             None if gross is None else gross + variable,
             pay_evidence,
@@ -551,7 +551,7 @@ async def gather(session: AsyncSession, case: Case) -> FileFacts:
     comparisons.append(
         _compare(
             "debts",
-            "Monthly debt payments",
+            "Monthly debt payments (credit report)",
             declared_payments,
             bureau_payments if record else None,
             sources.get("credit_score", []),

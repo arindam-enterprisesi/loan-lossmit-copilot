@@ -416,7 +416,7 @@ async def run_experiment(
                 "pl-supervisor@2",
                 "pl-researcher@2",
                 "pl-whatif-analyst@1",
-                "pl-writer@1",
+                "pl-writer@2",
                 "pl-critic@3",
             ],
             "judge": judge.PROMPT if with_judge else None,

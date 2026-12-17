@@ -341,10 +341,15 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
                    "net income, costs, household size or the benchmarks")  # fmt: skip
     else:
         benchmark = per_member * i.household_size
+        estimate = f"{money(per_member)} x {i.household_size}"
+        source = (
+            f"{money(i.living_costs)} declared by the borrower; not below the policy "
+            f"estimate of {estimate}"
+            if i.living_costs >= benchmark
+            else f"policy estimate {estimate} used; the borrower declared {money(i.living_costs)}"
+        )
         living = run.figure(
-            "living_costs_used", max(benchmark, i.living_costs), "bbd",
-            f"higher of {money(i.living_costs)} declared and {money(per_member)} x "
-            f"{i.household_size}",
+            "living_costs_used", max(benchmark, i.living_costs), "bbd", source
         )  # fmt: skip
         left = run.figure(
             "residual_income",
@@ -362,11 +367,13 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
         run.cannot("R-EXPOSURE", title, "v0.9 s9.3", "verified net income or the multiple")
     else:
         exposure = run.figure("unsecured_exposure", unsecured + i.amount, "bbd",
-                              f"{money(unsecured)} + {money(i.amount)}")  # fmt: skip
+                              f"{money(unsecured)} already owed + {money(i.amount)} this loan: "
+                              "the total including this loan")  # fmt: skip
         monthly = net if net is not None else i.net_income
         ceiling = monthly * multiple
         run.add("R-EXPOSURE", title, WITHIN if exposure <= ceiling else EXCEPTION,
-                f"BBD {money(exposure)} against a limit of {money(ceiling)} "
+                f"BBD {money(exposure)} in total including this loan, against a limit of "
+                f"{money(ceiling)} "
                 f"({multiple} x net monthly income of {money(monthly)}).",
                 "v0.9 s9.3", money(exposure), money(ceiling),
                 (x_id,))  # fmt: skip
@@ -487,7 +494,11 @@ def evaluate(pack: PolicyPack, inputs: Inputs) -> Evaluation:
     if rate is None:
         run.cannot("R-RATE", "Interest rate", "rate sheet", rate_id)
     else:
-        run.figure("annual_rate", rate, "percent", f"{grade} risk, rate sheet {rate_id}")
+        run.figure(
+            "annual_rate", rate, "percent",
+            f"interest rate band: {grade}, rate sheet {rate_id}; sets the rate only, "
+            "not the credit score result",
+        )  # fmt: skip
 
     _applicant_rules(run)
     instalment, total = _affordability(run, rate)

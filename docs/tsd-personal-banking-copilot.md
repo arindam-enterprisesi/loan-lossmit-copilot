@@ -389,7 +389,7 @@ sub-agents, wrapped as tools, and a code-only `coverage` tool), then `write`, `c
 | Supervisor | `supervisor` | `pl-supervisor@3` | `ask_policy_researcher`, `ask_whatif_analyst`, `coverage` (the first two are the sub-agents, wrapped as tools) |
 | Policy researcher | `guideline_researcher` | `pl-researcher@3` | search and read policy passages |
 | What-if analyst | `whatif_analyst` | `pl-whatif-analyst@2` | the what-if tool |
-| Writer | `underwriting_writer` | `pl-writer@1` | none |
+| Writer | `underwriting_writer` | `pl-writer@2` | none |
 | Critic | `critic` | `pl-critic@4` | look up a stored result, check wording |
 
 The memo narrative has four parts: `summary`, `strengths`, `points_to_review`, `questions`. Run configuration (the agents'
