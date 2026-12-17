@@ -217,7 +217,23 @@ Run the personal loan memo experiment (`app/evaluation/pl_underwriting.py`) thre
 
 ### Results so far (17 Dec 2026)
 
-Hosted d1.3 passed. Score half (21 questions): agreement 1.00, no hard question sent to Light, 95th percentile 0.86 s, against 0.67 for the keyword rule. Tune half: 19 of 19, so the wording was not changed. The questions and labels are not yet checked by a second person, and some hard questions reached 0.63 of the 0.70 needed for Light. The local models are not tested. Sub-agent redos are not yet measured with a real model.
+Hosted d1.3 passed. Score half (21 questions): agreement 1.00, no hard question sent to Light, 95th percentile 0.86 s, against 0.67 for the keyword rule. Tune half: 19 of 19, so the wording was not changed. The questions and labels are not yet checked by a second person, and some hard questions reached 0.63 of the 0.70 needed for Light. Sub-agent redos are not yet measured with a real model.
+
+### Local models (17 Dec 2026)
+
+Both local models **failed** the pass marks. Same wording and 0.70 threshold, on a loaded laptop.
+
+| Model, half | Agreement | Hard sent to Light | p95 | Keyword rule's agreement |
+|---|---|---|---|---|
+| d1-omni-600M, tune (19) | 0.68 | 0.22 | 1.76 s | 0.79 |
+| d1-omni-600M, score (21) | 0.62 | 0.09 | 1.13 s | 0.67 |
+| vela pico, tune (19) | 0.74 | 0.11 | 1.34 s | 0.79 |
+| vela pico, score (21) | 0.76 | 0.09 | 0.88 s | 0.67 |
+
+- Most mistakes send easy questions to Standard, which costs money but not quality. Moving the threshold alone is unlikely to fix it.
+- A cold vela model misses the 3 s limit: the first call took 23.6 s, and the container took about 6 minutes to be ready. Real use would need a warm-up call at start.
+- The d1-omni download is about 670 MB, not 407 MB (it also pulls a second file). llama-server runs it without an API key.
+- Stay with hosted d1.3 for made-up data. No local choice is good enough yet.
 
 ### How it was built where it differs from above
 
