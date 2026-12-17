@@ -1187,6 +1187,7 @@ paths:
       security:
       - bearerAuth: []
       parameters:
+      - $ref: '#/components/parameters/UseModelRouting'
       - name: case_id
         in: path
         required: true
@@ -1339,6 +1340,7 @@ paths:
       security:
       - bearerAuth: []
       parameters:
+      - $ref: '#/components/parameters/UseModelRouting'
       - name: case_id
         in: path
         required: true
@@ -1409,6 +1411,7 @@ paths:
       security:
       - bearerAuth: []
       parameters:
+      - $ref: '#/components/parameters/UseModelRouting'
       - name: agent
         in: path
         required: true
@@ -1732,6 +1735,7 @@ paths:
       security:
       - bearerAuth: []
       parameters:
+      - $ref: '#/components/parameters/UseModelRouting'
       - name: case_id
         in: path
         required: true
@@ -1803,6 +1807,7 @@ paths:
       security:
       - bearerAuth: []
       parameters:
+      - $ref: '#/components/parameters/UseModelRouting'
       - name: agent
         in: path
         required: true
@@ -3715,6 +3720,7 @@ paths:
       security:
       - bearerAuth: []
       parameters:
+      - $ref: '#/components/parameters/UseModelRouting'
       - name: case_id
         in: path
         required: true
@@ -4264,6 +4270,7 @@ paths:
               required:
               - question
               properties:
+                use_model_routing: {type: [boolean, 'null'], description: 'Use model routing for this request; unset keeps the server setting'}
                 question:
                   type: string
                   minLength: 1
@@ -4809,6 +4816,7 @@ paths:
               type: object
               required: [question, dataset_id]
               properties:
+                use_model_routing: {type: [boolean, 'null'], description: 'Use model routing for this request; unset keeps the server setting'}
                 question: {type: string, minLength: 1, maxLength: 1000}
                 dataset_id: {type: string, format: uuid}
                 backtest_id: {type: [string, 'null'], format: uuid}
@@ -4833,6 +4841,12 @@ components:
       bearerFormat: JWT
 
   parameters:
+    UseModelRouting:
+      name: use_model_routing
+      in: query
+      required: false
+      description: Use model routing for the run this starts. Unset keeps the server setting.
+      schema: {type: boolean}
     CaseId:
       name: case_id
       in: path
@@ -5836,6 +5850,7 @@ components:
       title: AnswerSentenceOut
     AskIn:
       properties:
+        use_model_routing: {type: [boolean, 'null'], description: 'Use model routing for this request; unset keeps the server setting'}
         question:
           type: string
           maxLength: 1000
