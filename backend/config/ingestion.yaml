@@ -1,6 +1,6 @@
 # Settings for document upload and ingestion. Read by app/services/ingestion_config.py.
 # Every setting is versioned and labelled; change the version when you change a value.
-version: "2026-12-08.1"
+version: "2026-12-17.1"
 label: illustrative
 
 # Largest single file the upload endpoint accepts, in MiB (1 MiB = 1,048,576 bytes).
@@ -15,6 +15,10 @@ render_dpi: 200
 ocr:
   # A page whose text layer holds fewer characters than this is treated as an image and read by OCR.
   min_text_chars: 20
+  # A page whose lines Tesseract is this sure of on average, or less, is too poor to read: the
+  # document is flagged and a clearer copy is asked for. Set from two poor made-up scans (0.24 and
+  # 0.29) against readable pages (0.77 and up); try it on more scans before relying on it.
+  min_page_confidence: 0.50
   # The page image is scaled to about this resolution before reading (from render_dpi).
   target_dpi: 300
   # Pages are straightened when tilted, up to this many degrees either way.

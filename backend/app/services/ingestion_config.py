@@ -19,6 +19,7 @@ class OcrSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     min_text_chars: int = Field(ge=1)
+    min_page_confidence: float = Field(ge=0, le=1)
     target_dpi: int = Field(gt=0)
     max_skew_degrees: float = Field(ge=0, le=45)
     denoise_kernel: int = Field(ge=1)

@@ -561,3 +561,55 @@ async def test_nothing_is_recorded_about_ocr_for_a_document_read_from_its_text_l
 
     [event] = await audit_of(session, "document.ingested")
     assert "ocr" not in event.after
+
+
+# --- a scan too poor to read --------------------------------------------------------------------
+
+
+class UnsureOcr(FakeOcr):
+    """Sure or unsure of each page in turn."""
+
+    def __init__(self, *scores: float) -> None:
+        super().__init__()
+        self.scores = list(scores)
+
+    def read_page(self, png: bytes, width: int, height: int) -> list[OcrLine]:
+        return [OcrLine("Net pay", BBox(0.1, 0.2, 0.5, 0.25), self.scores.pop(0))]
+
+
+async def poor_scan_flags(session: AsyncSession, document_id: str) -> list[Any]:
+    return await rows(
+        session,
+        "SELECT code, status, severity, message, evidence FROM flags "
+        "WHERE entity_id = :d AND code IN ('DI-W702', 'DI-W703') ORDER BY code",
+        d=document_id,
+    )
+
+
+async def test_a_scan_too_poor_to_read_is_flagged_and_still_processed(
+    docs_client: httpx.AsyncClient,
+    session: AsyncSession,
+    s3_storage: Storage,
+    session_factory: async_sessionmaker[AsyncSession],
+    rendered: Rendered,
+) -> None:
+    body = await upload_files(docs_client, rendered, [PHOTO])  # two pages
+    [doc] = body["documents"]
+
+    async def read_with(*scores: float) -> list[Any]:
+        ocr = UnsureOcr(*scores)
+        await run_job(body, s3_storage, session_factory, config=DPI_200, ocr=ocr)
+        return await poor_scan_flags(session, doc["id"])
+
+    [flag] = await read_with(0.9, 0.2)
+    assert (flag.code, flag.status, flag.severity) == ("DI-W702", "open", "warning")
+    assert flag.message == "Too poor to read: page 2. Upload a clearer copy."
+    assert (flag.evidence["page"], flag.evidence["line_ids"]) == (2, ["p2-L1"])
+
+    some, whole = await read_with(0.2, 0.3)
+    assert (some.status, whole.status) == ("resolved", "open")
+    assert whole.message == "This scan is too poor to read. Upload a clearer copy."
+    assert whole.evidence["line_ids"] == ["p1-L1", "p2-L1"]
+    assert (await job_row(session, body)).status == "succeeded"
+
+    assert [f.status for f in await read_with(0.9, 0.9)] == ["resolved", "resolved"]

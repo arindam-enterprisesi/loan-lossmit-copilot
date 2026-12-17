@@ -1,7 +1,7 @@
 # Settings and flag messages for the checks that run in code on extracted documents
 # (FSD 4.3, 4.4). Read by app/services/document_config.py.
 # Every setting is versioned and labelled; change the version when you change a value.
-version: "2026-11-18.1"
+version: "2026-12-17.1"
 label: illustrative
 
 # The largest difference that still counts as "equal" in an arithmetic check, in currency units.
@@ -65,6 +65,13 @@ flags:
   "DI-W701:signal":
     severity: warning
     message: "This document may be incomplete: {signal}."
+  # Some pages of a scan or photo cannot be read; the whole file cannot.
+  DI-W702:
+    severity: warning
+    message: "Too poor to read: {pages}. Upload a clearer copy."
+  DI-W703:
+    severity: warning
+    message: "This scan is too poor to read. Upload a clearer copy."
   DI-E201:
     severity: error
     message: "We couldn't use this file: {reason}."

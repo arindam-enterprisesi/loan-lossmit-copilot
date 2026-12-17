@@ -109,7 +109,8 @@ def test_the_net_pay_message_matches_the_contracts_example() -> None:
 
 @pytest.mark.parametrize(
     "code",
-    ["DI-CHK-0" + str(n) for n in range(1, 9)] + ["DI-W601", "DI-W604", "DI-W605", "DI-W701"],
+    ["DI-CHK-0" + str(n) for n in range(1, 9)]
+    + ["DI-W601", "DI-W604", "DI-W605", "DI-W701", "DI-W702", "DI-W703"],
 )
 def test_check_and_warning_messages_are_warnings(code: str) -> None:
     assert RULES.severity(code) == "warning"

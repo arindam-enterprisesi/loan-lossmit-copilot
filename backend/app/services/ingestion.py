@@ -269,6 +269,7 @@ FAILURE_FLAG = {
     "no_text": "DI-E301",
 }
 INGEST_FLAGS = ("DI-E201", "DI-E301")
+POOR_SCAN_SOME, POOR_SCAN_ALL = "DI-W702", "DI-W703"  # some pages, or every page
 
 
 def _pages_phrase(pages: Sequence[int]) -> str:
@@ -306,6 +307,58 @@ async def _fail(
     )
     logger.info("ingest failed document=%s code=%s", document.id, code)
     return IngestResult(document.id, document.file_name, False, code, reason, page_count)
+
+
+def poor_pages(pages: Sequence[ParsedPage], limit: float) -> list[int]:
+    """The pages OCR is too unsure of to trust (FSD FR-DI04, "flag low-legibility pages").
+
+    A page is judged by the average confidence of its OCR lines. A text layer has none.
+    """
+    poor = []
+    for page in pages:
+        scores = [line.confidence for line in page.lines if line.confidence is not None]
+        if scores and sum(scores) / len(scores) <= limit:
+            poor.append(page.page_no)
+    return poor
+
+
+async def _flag_poor_scan(
+    session: AsyncSession, document: Document, pages: Sequence[ParsedPage]
+) -> None:
+    """Warn that some or all of a scan cannot be read. The document is still processed."""
+    poor = poor_pages(pages, get_ingestion_config().ocr.min_page_confidence)
+    code = None
+    if poor:
+        code = POOR_SCAN_ALL if len(poor) == len(pages) else POOR_SCAN_SOME
+        named = "page " if len(poor) == 1 else "pages "
+        severity, message = get_validation_config().flag(
+            code, pages=named + ", ".join(str(n) for n in poor)
+        )
+        refs = [
+            f"p{page.page_no}-L{n}"
+            for page in pages
+            if page.page_no in poor
+            for n in range(1, len(page.lines) + 1)
+        ]
+        meta = await flags.load_line_meta(session, document.id)
+        await flags.raise_flag(
+            session,
+            case_id=document.case_id,
+            entity_type="document",
+            entity_id=document.id,
+            code=code,
+            severity=severity,
+            message=message,
+            evidence=flags.build_evidence(document.id, refs, meta),
+        )
+    await flags.close_flags(
+        session,
+        entity_type="document",
+        entity_ids=[document.id],
+        codes=[c for c in (POOR_SCAN_SOME, POOR_SCAN_ALL) if c != code],
+        status=FlagStatus.RESOLVED,
+        reason="read successfully",
+    )
 
 
 async def ingest_document(
@@ -420,6 +473,7 @@ async def ingest_document(
         status=FlagStatus.RESOLVED,
         reason="read successfully",
     )
+    await _flag_poor_scan(session, document, parsed.pages)
     await audit.record(
         session,
         actor_id=None,

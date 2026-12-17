@@ -190,6 +190,8 @@ async def test_a_value_read_from_a_line_ocr_was_unsure_of_is_never_certain(
     )
 
     assert unsure_lines, "the blurred photograph must have lines OCR was unsure of"
+    # Only the blurred second page is named as too poor to read (FSD T-04).
+    assert "DI-W702" in await flag_codes(session, doc["id"])
     unsure = [f for f in fields if f.confidence is not None and f.confidence < MIN_CONFIDENCE]
     assert [f.name for f in unsure if f.certainty == "high"] == []
 
@@ -228,3 +230,4 @@ async def test_a_scan_ocr_cannot_read_does_not_look_read(
     assert [f.name for f in fields if f.certainty == "high"] == []  # nothing it read is trusted
     # And someone is told: nothing was found, or the page could not be read at all.
     assert {"DI-W604", "DI-E301", "DI-E401"} & codes
+    assert "DI-W703" in codes  # the whole scan is too poor to read

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.enums import DocumentStatus
 from app.db.models import AuditEvent, Document
 from app.db.seed import seed
-from app.services import intake_checks
+from app.services import flags, intake_checks
 from app.storage import Storage
 from tests.conftest import Rendered
 from tests.db.conftest import FakeQueue
@@ -152,6 +152,41 @@ async def test_an_unreadable_file_asks_for_a_clearer_copy_and_does_not_count(
     assert document["state"] == "unreadable"
     assert "clearer copy" in document["message"]
     assert {n["key"]: n["provided"] for n in view["still_needed"]}["bank_statements"] is False
+
+
+async def test_a_scan_too_poor_on_every_page_asks_for_a_clearer_copy(
+    docs_client: httpx.AsyncClient,
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    s3_storage: Storage,
+    fake_queue: FakeQueue,
+) -> None:
+    await seed(session, PASSWORD)
+    await session.commit()
+    case, me = await _start(docs_client, "faint@example.test")
+    files = documents(APPLICANT)
+    payslip = next(name for name in files if "payslip" in name)
+    await _upload(docs_client, case, me, {payslip: files[payslip]})
+    await _read_documents(fake_queue, s3_storage, session_factory)
+    stored = await session.scalar(sa.select(Document))
+    assert stored is not None
+
+    async def state_with(code: str) -> str:
+        await flags.raise_flag(
+            session,
+            case_id=stored.case_id,
+            entity_type="document",
+            entity_id=stored.id,
+            code=code,
+            severity="warning",
+            message="too poor",
+        )
+        await session.commit()
+        view = await _ok(await docs_client.get(case, headers=me))
+        return str(view["documents"][0]["state"])
+
+    assert await state_with("DI-W702") == "accepted"  # some pages: for staff to see
+    assert await state_with("DI-W703") == "unreadable"
 
 
 async def test_a_borrower_says_what_their_own_file_is_and_no_one_elses(

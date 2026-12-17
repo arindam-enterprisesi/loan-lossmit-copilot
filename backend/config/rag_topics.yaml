@@ -2,7 +2,7 @@
 # A passage names its topics in its metadata comment (data/sources/README.md); the linter refuses a
 # topic that is not listed here, so two people cannot spell one topic two ways. Code reads this file
 # and no model does. Bump `version` whenever a value changes (CLAUDE.md rule 4).
-version: "2026-12-09.1"
+version: "2026-12-17.1"
 label: illustrative
 source: >-
   Written for the demo from the topics the pipeline already raises (checklists.yaml, thresholds.yaml,
@@ -97,6 +97,8 @@ covers:
     DI-W501: exempt
     DI-W502: exempt
     DI-W701: exempt
+    DI-W702: exempt
+    DI-W703: exempt
     DI-E201: exempt
     DI-E301: exempt
     DI-E401: exempt

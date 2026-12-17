@@ -12,13 +12,17 @@ import pytest
 from PIL import Image
 
 from app.services.ingestion import (
+    BBox,
     NotImplementedOcr,
     ParsedDocument,
+    ParsedLine,
+    ParsedPage,
     PasswordProtectedError,
     UnreadableFileError,
     parse_file,
     parse_image,
     parse_pdf,
+    poor_pages,
 )
 from tests.conftest import Rendered
 from tests.data.helpers import read_pages
@@ -196,3 +200,19 @@ def test_the_stub_adapter_says_ocr_is_not_available() -> None:
     with pytest.raises(NotImplementedError, match="OCR is not available"):
         NotImplementedOcr().read_page(b"png", 10, 10)
     assert NotImplementedOcr().read_by.value == "tesseract"
+
+
+def _scored_page(page_no: int, *scores: float | None) -> ParsedPage:
+    lines = [ParsedLine("text", BBox(0, 0, 1, 1), score) for score in scores]
+    return ParsedPage(page_no, 10, 10, b"", lines)
+
+
+def test_only_the_pages_ocr_is_unsure_of_are_poor() -> None:
+    pages = [
+        _scored_page(1, 0.9, 0.4, 0.8),  # one bad line does not make a page bad
+        _scored_page(2, 0.3, 0.2),
+        _scored_page(3, 0.5),  # on the limit
+        _scored_page(4, None, None),  # a text layer: nothing was read by OCR
+        _scored_page(5),
+    ]
+    assert poor_pages(pages, 0.5) == [2, 3]

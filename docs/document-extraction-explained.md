@@ -68,6 +68,11 @@ document type is set in [document_fields.yaml](../backend/config/document_fields
 - **High:** found, Claude was sure, and the line was read clearly. Also anything a person has checked.
 - **Medium:** everything else.
 
+**Scans too poor to read** (code, no AI). Tesseract says how sure it is of each line. A page that averages
+0.50 or less is flagged "too poor to read, upload a clearer copy", and the file is still processed. If every
+page is like that, a borrower is told we could not read the file. The 0.50 is an illustrative setting in
+[ingestion.yaml](../backend/config/ingestion.yaml), set from two poor made-up scans.
+
 **Is anything missing?** Two different checks, both plain code:
 
 - Inside one document: "Net pay wasn't found in this document."

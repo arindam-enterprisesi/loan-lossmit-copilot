@@ -29,7 +29,8 @@ from app.services.credit_policy import get_pack
 from app.services.personal_loan import DOCUMENT_AGE
 from app.services.portal_config import RequiredDocument, get_portal_config
 
-FILE_PROBLEMS = ("DI-E201", "DI-E301")  # the file itself cannot be opened or read
+# The file itself cannot be opened or read (DI-W703: a scan too poor to read on every page).
+FILE_PROBLEMS = ("DI-E201", "DI-E301", "DI-W703")
 State = Literal["reading", "unreadable", "type_needed", "accepted", "not_needed"]
 
 
