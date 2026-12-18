@@ -2,7 +2,6 @@
 // against the real backend. Figures arrive as text from the server and are shown as they came.
 import { sessionEnded } from "./api";
 import { ApiError } from "./api-error";
-import { routedBody, routedPath } from "./model-routing";
 
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   const form = typeof FormData !== "undefined" && body instanceof FormData;
@@ -277,10 +276,7 @@ export const staffApi = {
   cases: (product: "mortgage" | "personal_loan") => send<{ items: CaseRow[] }>("GET", `/lending/cases?product=${product}`),
   file: (id: string) => send<StaffFile>("GET", `/lending/cases/${id}`),
   /** Every action answers with the file as it now is. */
-  act: (id: string, action: string, body?: unknown) => {
-    const path = `/lending/cases/${id}/${action}`;
-    return send<StaffFile>("POST", action === "memo" ? routedPath(path) : path, body); // "memo" starts the agents
-  },
+  act: (id: string, action: string, body?: unknown) => send<StaffFile>("POST", `/lending/cases/${id}/${action}`, body),
   simulate: (id: string, body: { amount: string; term_months: number }) =>
     send<Comparison>("POST", `/lending/cases/${id}/terms/simulate`, body),
   upload: (id: string, file: File) => {
@@ -321,11 +317,10 @@ export const chatApi = {
   pin: (id: string, pinned: boolean) => send<ChatSummary>("PATCH", `/chat/conversations/${id}`, { pinned }),
   remove: (id: string) => send<{ id: string }>("DELETE", `/chat/conversations/${id}`),
   ask: (question: string, conversationId: string | null) =>
-    send<{ conversation_id: string; answer: ChatMessage }>(
-      "POST",
-      "/chat/messages",
-      routedBody({ question, conversation_id: conversationId }),
-    ),
+    send<{ conversation_id: string; answer: ChatMessage }>("POST", "/chat/messages", {
+      question,
+      conversation_id: conversationId,
+    }),
 };
 
 export const LANE_LABEL: Record<string, string> = {
