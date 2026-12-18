@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/layout/page-header";
+import { casePath } from "@/components/lending/pb-nav";
 import { NoCases } from "@/components/shared/no-cases";
 import { FlagChip } from "@/components/shared/flag-chip";
 import {
@@ -55,7 +57,9 @@ export default async function CasesPage({ params }: { params: Promise<{ pillar: 
                     <div className="text-xs font-semibold uppercase tracking-wide text-gold">
                       {c.case_ref ?? MOCK_CASE_REFS[c.id] ?? c.id.slice(0, 8)}
                     </div>
-                    <div className="font-semibold text-navy">{c.title}</div>
+                    <Link href={casePath(c.id, c.case_ref ?? "")} className="font-semibold text-navy underline">
+                      {c.title}
+                    </Link>
                   </TableCell>
                   <TableCell>{c.profile?.borrower_names.join(", ") ?? "—"}</TableCell>
                   <TableCell>{c.profile ? humanize(c.profile.employment_type) : "—"}</TableCell>
