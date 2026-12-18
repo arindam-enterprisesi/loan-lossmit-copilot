@@ -8,6 +8,7 @@ action is audited. Functions flush; the caller commits.
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
@@ -442,6 +443,81 @@ def met_key(condition: ReviewCondition) -> str:
     return f"condition:{hashlib.sha256(words.encode()).hexdigest()}"
 
 
+# A condition that asks for one of the checks a person records is met only once that check is on
+# the file, whatever note is written against it.
+_CHECK_WORDS: dict[CheckKind, tuple[str, re.Pattern[str]]] = {
+    kind: (name, re.compile(pattern, re.IGNORECASE))
+    for kind, name, pattern in (
+        (CheckKind.EMPLOYER, "employer", r"\b(employer|employment) (check|verification)\b"),
+        (CheckKind.SANCTIONS_AML, "sanctions and AML", r"\bsanctions\b|\bAML\b|anti-money"),
+        (
+            CheckKind.EXISTING_EXPOSURE,
+            "existing borrowing",
+            r"\bexisting (exposure|borrowing)( with the bank)? check\b"
+            r"|\brecord\b.*\bexisting (exposure|borrowing)\b",
+        ),
+        (CheckKind.OTHER_INCOME, "other income", r"\bother income check\b"),
+    )
+}
+
+
+def checks_named(words: str) -> frozenset[CheckKind]:
+    """The recorded checks a condition's wording asks for."""
+    return frozenset(kind for kind, (_, pattern) in _CHECK_WORDS.items() if pattern.search(words))
+
+
+# What a consolidation condition is about, however it is worded.
+_CONSOLIDATION_TOPICS: dict[str, re.Pattern[str]] = {
+    topic: re.compile(pattern, re.IGNORECASE)
+    for topic, pattern in (
+        ("settlement", r"\b(settle\w*|paid)\b.*\bdirectly\b|\bdirectly\b.*\b(creditors?|lender)\b"),
+        ("revolving", r"\brevolving\b"),
+        (
+            "increase",
+            r"\b(increase|rise)\b[\w ]{0,30}\bdebt\b|\bdebt\b[\w ]{0,10}\b(increase|rise|goes up)",
+        ),
+    )
+}
+
+# The conditions code writes, in the same words on every run so none is listed twice.
+SETTLE_CONDITION = "Confirm that the debts this loan pays off are paid directly to the creditors."
+REVOLVING_CONDITION = (
+    "Confirm that revolving limits on the cards or overdrafts paid off are closed or reduced."
+)
+_INCREASE_START = "Explain the increase in total debt of BBD "
+
+
+def increase_condition(amount: str) -> str:
+    return f"{_INCREASE_START}{amount} and how it is affordable."
+
+
+def topics_of(words: str) -> frozenset[str]:
+    return frozenset(t for t, pattern in _CONSOLIDATION_TOPICS.items() if pattern.search(words))
+
+
+def is_outdated_increase(words: str, current: set[str]) -> bool:
+    """Code's own question about an amount the debt no longer goes up by."""
+    return words.startswith(_INCREASE_START) and words not in current
+
+
+async def recorded_checks(session: AsyncSession, case_id: uuid.UUID) -> frozenset[CheckKind]:
+    rows = await session.scalars(
+        sa.select(VerificationCheck.kind).where(VerificationCheck.case_id == case_id)
+    )
+    return frozenset(rows)
+
+
+def met_note(
+    condition: ReviewCondition,
+    notes: dict[tuple[str, str], FileNote],
+    recorded: frozenset[CheckKind],
+) -> FileNote | None:
+    """The note that marks a condition met, if it counts."""
+    if checks_named(condition.edited_text or condition.text) - recorded:
+        return None
+    return notes.get((FileNoteKind.CONDITION_MET.value, met_key(condition)))
+
+
 async def mark_condition_met(
     session: AsyncSession, user: CurrentUser, case: Case, condition_id: uuid.UUID, note: str
 ) -> FileNote:
@@ -452,6 +528,15 @@ async def mark_condition_met(
         raise UnderwritingError("not_found", "Condition not found on the current memo.", 404)
     if condition.decision not in (ConditionDecision.ACCEPTED, ConditionDecision.EDITED):
         raise UnderwritingError("not_accepted", "Only an accepted condition can be met.")
+    asked = checks_named(condition.edited_text or condition.text)
+    missing = asked - await recorded_checks(session, case.id)
+    if missing:
+        names = ", ".join(name for kind, (name, _) in _CHECK_WORDS.items() if kind in missing)
+        raise UnderwritingError(
+            "check_not_recorded",
+            f"Record the {names} check under Checks and exceptions first. "
+            "This condition is met only once the check is on the file.",
+        )
     return await _note(
         session,
         user,
@@ -916,9 +1001,10 @@ async def outcome_blockers(
             conditions = await _conditions(session, report)
             if any(c.decision == ConditionDecision.PENDING for c in conditions):
                 blockers.append("Accept or reject every suggested condition.")
+            recorded = await recorded_checks(session, case.id)
             if any(
                 c.decision in (ConditionDecision.ACCEPTED, ConditionDecision.EDITED)
-                and (FileNoteKind.CONDITION_MET.value, met_key(c)) not in notes
+                and met_note(c, notes, recorded) is None
                 for c in conditions
             ):
                 blockers.append("Mark each accepted condition as met.")

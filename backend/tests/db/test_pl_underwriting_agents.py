@@ -159,7 +159,11 @@ async def test_the_agents_research_try_terms_and_write_a_checked_memo(
     assert report.kind == ReportKind.CREDIT_MEMO
     narrative = report.sections["narrative"]
     assert narrative["summary"] == "The file has points to review."
-    assert narrative["points_to_review"] == ["Unsecured borrowing is above the limit."]
+    # Code's own account of the consolidation comes first; nothing is marked paid off yet.
+    debts, *written = narrative["points_to_review"]
+    assert debts.startswith("No existing debt is counted as paid off by this loan.")
+    assert "Total debt goes up by BBD 15,000.00." in debts
+    assert written == ["Unsecured borrowing is above the limit."]
     assert report.guardrail_results["removed"]
     asked = [
         "\n".join(m.text for m in seen) for seen in models.models["underwriting_writer"].calls_seen
@@ -180,12 +184,17 @@ async def test_the_agents_research_try_terms_and_write_a_checked_memo(
         await session.scalars(sa.select(Finding).where(Finding.report_id == report.id))
     ).all()
     assert findings and all(f.evidence for f in findings)
-    (condition,) = (
+    conditions = (
         await session.scalars(
-            sa.select(ReviewCondition).where(ReviewCondition.report_id == report.id)
+            sa.select(ReviewCondition)
+            .where(ReviewCondition.report_id == report.id)
+            .order_by(ReviewCondition.position)
         )
     ).all()
-    assert condition.decision.value == "pending"
+    # Code's two for a consolidation, then the Writer's own.
+    assert len(conditions) == 3
+    assert conditions[-1].text == DRAFT["conditions"][0]["text"]
+    assert all(c.decision.value == "pending" for c in conditions)
     ran = set(
         (
             await session.scalars(sa.select(AgentRun.agent).where(AgentRun.run_id == report.run_id))
@@ -259,7 +268,20 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
     report = file["report"]
     assert report["current"] is True
     assert {a["agent"] for a in report["agents"]} >= {"supervisor", "writer", "critic"}
-    (condition,) = report["conditions"]
+    # Code writes the consolidation conditions, then comes the Writer's own.
+    *coded, condition = report["conditions"]
+    assert [c["text"] for c in coded] == [
+        "Confirm that the debts this loan pays off are paid directly to the creditors.",
+        "Explain the increase in total debt of BBD 15,000.00 and how it is affordable.",
+    ]
+    for c in coded:
+        await _ok(
+            await docs_client.post(
+                f"{url}/memo/conditions/{c['id']}",
+                headers=admin,
+                json={"decision": "rejected", "reason": "Not needed here."},
+            )
+        )
 
     # Nothing is signed off while a suggestion is still waiting.
     early = await docs_client.post(f"{url}/memo/sign-off", headers=admin, json={})
@@ -280,7 +302,7 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
             json={"decision": "edited", "text": "Provide card statements.", "reason": "Clearer."},
         )
     )
-    (changed,) = file["report"]["conditions"]
+    changed = file["report"]["conditions"][-1]
     assert changed["text"] == condition["text"]  # the agents' words are kept
     assert changed["edited_text"] == "Provide card statements."
     file = await _ok(
@@ -288,7 +310,7 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
             f"{url}/memo/conditions", headers=admin, json={"text": "Confirm the account to credit."}
         )
     )
-    assert [c["source"] for c in file["report"]["conditions"]] == ["agent", "user"]
+    assert [c["source"] for c in file["report"]["conditions"]][-2:] == ["agent", "user"]
 
     await _ok(await docs_client.post(f"{url}/memo/sign-off", headers=admin, json={}))
     late = await docs_client.post(item, headers=admin, json={"decision": "accepted"})
@@ -297,7 +319,7 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
     # An accepted condition holds Proceed back until someone marks it met.
     file = await _ok(await docs_client.get(url, headers=admin))
     assert "Mark each accepted condition as met." in file["outcome_blockers"]["proceed"]
-    for item_row in file["report"]["conditions"]:
+    for item_row in [c for c in file["report"]["conditions"] if c["decision"] != "rejected"]:
         file = await _ok(
             await docs_client.post(
                 f"{url}/memo/conditions/{item_row['id']}/met",
@@ -305,7 +327,7 @@ async def test_running_the_copilot_is_a_job_and_conditions_are_the_reviewers(
                 json={"text": "Statements received."},
             )
         )
-    assert all(c["met"] for c in file["report"]["conditions"])
+    assert all(c["met"] for c in file["report"]["conditions"] if c["decision"] != "rejected")
     assert "Mark each accepted condition as met." not in file["outcome_blockers"]["proceed"]
 
     # Running the copilot again keeps the accepted conditions, and what was marked met.
@@ -333,3 +355,58 @@ def test_a_sentence_in_which_the_model_counted_is_dropped() -> None:
 def test_the_credit_policy_is_not_in_the_mortgage_guideline_library() -> None:
     assert policy_store().passage(PASSAGE) is not None
     assert get_rag_store().passage(PASSAGE) is None
+
+
+async def test_a_check_condition_needs_the_check_and_consolidation_names_the_balance(
+    docs_client: httpx.AsyncClient,
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    s3_storage: Storage,
+    fake_queue: FakeQueue,
+) -> None:
+    case_id = await _submitted(docs_client, session, session_factory, s3_storage, fake_queue)
+    admin = _staff("admin")
+    url = f"{LENDING}/cases/{case_id}"
+    file = await _ok(await docs_client.get(url, headers=admin))
+    loan = next(d for d in file["debts"] if d["balance"] == "9500.00")
+    marked = {"key": loan["key"], "paid_off": True, "note": "Settlement letter seen."}
+    await _ok(await docs_client.post(f"{url}/debts", headers=admin, json=marked))
+
+    async def run_memo(condition: str) -> dict[str, Any]:
+        draft = {**DRAFT, "conditions": [{**DRAFT["conditions"][0], "text": condition}]}
+        models = PlModels()
+        models.models["underwriting_writer"] = script(*[reply(text=json.dumps(draft))] * 3)
+        fake_queue.calls.clear()
+        await _ok(await docs_client.post(f"{url}/memo", headers=admin))
+        ((_, args, _),) = fake_queue.calls
+        with model_override(models):
+            await run_agents_job(
+                session_factory, uuid.UUID(args[0]), user_id("admin"), "personal_loan", None
+            )
+        return await _ok(await docs_client.get(url, headers=admin))
+
+    file = await run_memo("Record the sanctions and AML check.")
+    first = file["report"]["sections"]["narrative"]["points_to_review"][0]
+    assert "pays off BBD 9,500.00" in first
+    assert "Total debt goes up by BBD 5,500.00." in first
+
+    *coded, condition = file["report"]["conditions"]
+    for c in [*coded, condition]:
+        item = f"{url}/memo/conditions/{c['id']}"
+        await _ok(await docs_client.post(item, headers=admin, json={"decision": "accepted"}))
+    early = await docs_client.post(f"{item}/met", headers=admin, json={"text": "Screened."})
+    assert early.json()["code"] == "check_not_recorded"
+
+    # Asked for again in other words, it is not listed twice.
+    file = await run_memo("Record the sanctions and AML check, including identity.")
+    # Nothing is listed twice: the same conditions as before, all still accepted.
+    assert [c["decision"] for c in file["report"]["conditions"]] == ["accepted"] * 3
+    condition = file["report"]["conditions"][-1]
+    assert condition["text"] == "Record the sanctions and AML check."
+    assert condition["met"] is None
+
+    check = {"kind": "sanctions_aml", "result": "clear", "note": "Lists searched."}
+    file = await _ok(await docs_client.post(f"{url}/checks", headers=admin, json=check))
+    item = f"{url}/memo/conditions/{condition['id']}/met"
+    file = await _ok(await docs_client.post(item, headers=admin, json={"text": "Screened."}))
+    assert file["report"]["conditions"][-1]["met"]

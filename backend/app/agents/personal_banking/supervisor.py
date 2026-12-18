@@ -163,6 +163,8 @@ def make_research_node(case: PlCase) -> Any:
             if results and not any(r["ok"] for r in results):
                 raise ResearchFailed("every sub-agent task failed")
             merged = merge_research(results, ctx.store)
+            if case.no_loan_fits:  # code's own finding, whatever the Supervisor asked for
+                merged["what_if"].append(case.no_loan_fits)
             merged["plan"] = {
                 "source": source,
                 "rounds": 1,

@@ -82,15 +82,23 @@ def test_the_memo_spec_checks_the_wording_against_the_open_checks() -> None:
 
     issues = code_checks(spec, {"summary": "Income is verified.", **empty}, get_agents_config())
 
-    assert spec.prompt_id == "pl-writer@2"
+    assert spec.prompt_id == "pl-writer@3"
     assert [i["kind"] for i in issues] == ["unrecorded check"]
 
 
 def test_the_writer_is_told_how_to_word_what_the_checks_found() -> None:
-    writer = " ".join((load_prompt("pl-writer@2").system or "").split())
+    writer = " ".join((load_prompt("pl-writer@3").system or "").split())
 
     assert "every rule result that is not within policy" in writer
     assert 'do not write "verified", "confirmed" or "corroborated"' in writer
     assert "unless a rule line in <dossier> says so" in writer
     assert "The bank statement shows take-home pay, not gross pay" in writer
     assert 'written "Record the ... check"' in writer
+
+
+def test_the_writer_is_told_to_say_in_the_summary_when_no_loan_fits() -> None:
+    writer = " ".join((load_prompt("pl-writer@3").system or "").split())
+
+    assert 'a what-if scenario about "the smallest loan the policy allows"' in writer
+    assert "no choice of amount or term changes that" in writer
+    assert "Any other what-if scenario is not the file's result" in writer

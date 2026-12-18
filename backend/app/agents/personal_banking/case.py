@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -45,9 +46,24 @@ from app.services.credit_policy import (
     parameter_line,
     parameter_meaning,
 )
-from app.services.personal_loan import WITHIN, Figure, Inputs, evaluate, money
+from app.services.personal_loan import (
+    WITHIN,
+    Evaluation,
+    Figure,
+    Inputs,
+    evaluate,
+    money,
+    smallest_loan,
+)
 from app.services.pl_memo import PRIORITY, STATUS_WORDS
-from app.services.pl_underwriting import Assessment
+from app.services.pl_underwriting import (
+    REVOLVING_CONDITION,
+    SETTLE_CONDITION,
+    Assessment,
+    checks_named,
+    increase_condition,
+    topics_of,
+)
 from app.services.report_writer import FindingDraft
 
 log = logging.getLogger(__name__)
@@ -132,6 +148,114 @@ def build_dossier(
     return dossier
 
 
+# --- what a consolidation loan does to the borrower's debt -----------------------------------
+
+DEBT_CHANGE = "consolidation.debts"
+
+
+def debt_change(assessment: Assessment) -> tuple[str, str] | None:
+    """(title, sentences) on the balance a consolidation loan pays off and whether total debt
+    rises, made from the calculator's figures. None for any other loan."""
+    evaluation, inputs = assessment.evaluation, assessment.facts.inputs
+    paid = evaluation.figure("balance_paid_off")
+    rise = evaluation.figure("total_debt_rise")
+    if paid is None or rise is None or inputs.amount is None:
+        return None
+    if paid:
+        first = (
+            f"This loan of BBD {money(inputs.amount)} pays off BBD {money(paid)} of existing "
+            f"balances; their payments of BBD {money(inputs.settled_payments)} a month stop."
+        )
+    else:
+        first = "No existing debt is counted as paid off by this loan."
+    if not rise:
+        return "Debts paid off by this loan", f"{first} Total debt does not go up."
+    sentences = [first, f"Total debt goes up by BBD {money(rise)}."]
+    after = evaluation.figure("unsecured_exposure")
+    if after is not None and inputs.unsecured_balance is not None:
+        sentences.append(
+            f"Unsecured borrowing goes from BBD {money(inputs.unsecured_balance)} "
+            f"to BBD {money(after)}."
+        )
+    return "Total debt goes up with this loan", " ".join(sentences)
+
+
+# Findings whose conditions code writes; the Writer's own are left out.
+_CONSOLIDATION_CODES = ("R-CONSOLIDATION", DEBT_CHANGE)
+_REVOLVING = ("credit_card", "overdraft")
+
+
+def with_consolidation_conditions(
+    drafted: list[dict[str, Any]], assessment: Assessment, findings: list[CodedFinding]
+) -> list[tuple[str, str]]:
+    """(text, priority) of the memo's suggested conditions. For a consolidation, code writes the
+    policy's conditions in fixed words and drops the Writer's versions, which came back reworded
+    on every run."""
+    own = {f.id for f in findings if f.code in _CONSOLIDATION_CODES}
+    if not own:
+        return [(c["text"], c["priority"]) for c in drafted]
+    texts = [SETTLE_CONDITION]
+    if any(d["paid_off"] and d["kind"] in _REVOLVING for d in assessment.facts.debts):
+        texts.append(REVOLVING_CONDITION)
+    rise = assessment.evaluation.figure("total_debt_rise")
+    if rise:
+        texts.append(increase_condition(money(rise)))
+    conditions = [(text, str(ReviewPriority.ATTENTION.value)) for text in texts]
+    for c in drafted:
+        ids = set(c.get("finding_ids") or [])
+        only_consolidation = ids and ids <= own and not checks_named(c["text"])
+        if not topics_of(c["text"]) and not only_consolidation:
+            conditions.append((c["text"], c["priority"]))
+    return conditions
+
+
+# A sentence putting figures on how total debt changes: a debt word, a word of change and an
+# amount, or a total "from" one amount "to" another. A sentence that only asks why debt goes up
+# states no figure to get wrong, and monthly payments moving between amounts are not matched.
+_DEBT_WORD = re.compile(r"\b(debt|borrowing|exposure|owed|owes)\b", re.IGNORECASE)
+_CHANGE_WORD = re.compile(
+    r"\b(ris(e|es|ing|en)|rose|increas(e|es|ed|ing)|go(es|ne)? up|grow(s|ing|n)?|more than)\b",
+    re.IGNORECASE,
+)
+_TOTAL_MOVES = re.compile(
+    r"\b(total debt|borrowing|exposure|owed)\b.*\bfrom BBD [\d,.]+.*\bto BBD", re.IGNORECASE
+)
+
+
+_AMOUNT = re.compile(r"\bBBD [\d,]+")
+
+
+def _without_debt_change(text: str) -> str:
+    return " ".join(
+        s
+        for s in re.split(r"(?<=[.!?])\s+", text)
+        if not (
+            _TOTAL_MOVES.search(s)
+            or (_DEBT_WORD.search(s) and _CHANGE_WORD.search(s) and _AMOUNT.search(s))
+        )
+    )
+
+
+def with_debt_change(narrative: dict[str, Any], findings: list[CodedFinding]) -> dict[str, Any]:
+    """The narrative with code's own account of a consolidation first under what to review, and
+    the Writer's sentences on how total debt changes taken out. The Writer has read a monthly
+    payment as a balance, and what is left after a payoff as what was owed before, with real
+    figures that pass the figure check, so this is never left to it."""
+    found = next((f for f in findings if f.code == DEBT_CHANGE), None)
+    if found is None:
+        return narrative
+    lists = {
+        key: [t for t in map(_without_debt_change, narrative.get(key, [])) if t]
+        for key in ("strengths", "points_to_review")
+    }
+    return {
+        **narrative,
+        "summary": _without_debt_change(narrative["summary"]),
+        "strengths": lists["strengths"],
+        "points_to_review": [found.draft.detail, *lists["points_to_review"]],
+    }
+
+
 def build_findings(assessment: Assessment) -> list[CodedFinding]:
     evaluation_id = str(assessment.row.id)
     calculation = {"type": "calculation", "id": evaluation_id}
@@ -171,6 +295,16 @@ def build_findings(assessment: Assessment) -> list[CodedFinding]:
                     "A person records this check on the file.",
                     [{"type": "rule", "id": f"check.{kind}"}],
                 ),
+            )
+        )
+    debts = debt_change(assessment)
+    if debts is not None:
+        title, detail = debts
+        items.append(
+            (
+                ReviewPriority.ATTENTION,
+                DEBT_CHANGE,
+                FindingDraft(ReviewPriority.ATTENTION, title, detail, [calculation]),
             )
         )
     items.sort(key=lambda item: _ORDER[item[0]])
@@ -328,6 +462,90 @@ class LoanWhatIfArgs(BaseModel):
     term_months: int | None = Field(default=None, gt=0, le=360, description="Term to try.")
 
 
+def scenario_figures(result: Evaluation, changed: Inputs) -> dict[str, dict[str, str]]:
+    """The figures of a what-if scenario with their working, and the checks not within policy."""
+    figures: dict[str, dict[str, str]] = {
+        f.name: {"value": shown(f), "working": f.working, "unit": f.unit}
+        for f in result.figures
+        if f.name in WHAT_IF_FIGURES
+    }
+    if changed.amount is not None and changed.term_months:
+        figures["terms"] = {
+            "value": f"{money(changed.amount)} over {changed.term_months} months",
+            "working": "the terms tried",
+            "unit": "text",
+        }
+    outside = [f"{r.title} ({STATUS_WORDS[r.status]})" for r in result.results
+               if r.status != WITHIN]  # fmt: skip
+    figures["checks_not_within"] = {
+        "value": "; ".join(outside) or "none",
+        "working": "every policy check run again on these terms",
+        "unit": "status",
+    }
+    return figures
+
+
+# The figure each check that moves with the amount and the term is worked out from.
+_LIMIT_FIGURE = {
+    "R-DSR": "debt_service_ratio",
+    "R-RESIDUAL": "residual_income",
+    "R-EXPOSURE": "unsecured_exposure",
+}
+
+
+def no_loan_fits(
+    findings: list[CodedFinding], inputs: Inputs, pack: PolicyPack
+) -> dict[str, Any] | None:
+    """A scenario, made by code, for when no amount or term brings a check within policy: the
+    smallest loan the policy allows, on its longest term, still leaves it outside. None when some
+    choice of amount or term could, so the what-if analyst's own tries stand alone."""
+    limit = smallest_loan(pack, inputs)
+    if limit is None or not limit.still_not_within:
+        return None
+    failing = {r.rule_id for r in limit.still_not_within}
+    asked = [f.id for f in findings if f.code in failing]
+    if not asked:
+        return None
+    figures = scenario_figures(limit.evaluation, limit.inputs)
+    wanted = ["terms", "instalment", *(_LIMIT_FIGURE.get(r, "") for r in sorted(failing))]
+    wanted.append("checks_not_within")
+    terms = figures["terms"]["value"]
+    sentences = " ".join(f"{r.title}: {r.detail}" for r in limit.still_not_within)
+    check = "a check" if len(limit.still_not_within) == 1 else "checks"
+    explanation = (
+        f"Even the smallest loan the policy allows, BBD {terms}, still leaves {check} not within "
+        f"policy. {sentences} No choice of amount or term changes that."
+    )
+    names = " and ".join(r.title.lower() for r in limit.still_not_within)
+    sentence = (
+        f"Even the smallest loan the policy allows, BBD {terms}, still leaves {names} not "
+        "within policy; no choice of amount or term changes that."
+    )
+    return {
+        "findings": asked,
+        "label": "the smallest loan the policy allows, on its longest term",
+        "explanation": clean_text(explanation),
+        "sentence": clean_text(sentence),  # for the summary, if the Writer left it out
+        "figures": [
+            {
+                "ref": f"what_if.limit.{name}",
+                "value": clean_text(figures[name]["value"]),
+                "working": clean_text(figures[name]["working"]),
+            }
+            for name in wanted
+            if name in figures
+        ],
+    }
+
+
+def with_no_loan_fits(narrative: dict[str, Any], scenario: dict[str, Any] | None) -> dict[str, Any]:
+    """The memo's narrative with the summary saying that no loan fits, if the Writer left it out.
+    The sentence is the code's own, so its figures are the calculator's."""
+    if not scenario or "smallest loan" in narrative["summary"].lower():
+        return narrative
+    return {**narrative, "summary": f"{narrative['summary']} {scenario['sentence']}".strip()}
+
+
 def what_if_tool(inputs: Inputs, pack: PolicyPack) -> BaseTool:
     """``loan_what_if`` for this case: it reads the case's own inputs, so it is built per case."""
 
@@ -353,24 +571,7 @@ def what_if_tool(inputs: Inputs, pack: PolicyPack) -> BaseTool:
         )
         result = evaluate(pack, changed)
         number = next(ctx.scenario_numbers)
-        figures: dict[str, dict[str, str]] = {
-            f.name: {"value": shown(f), "working": f.working, "unit": f.unit}
-            for f in result.figures
-            if f.name in WHAT_IF_FIGURES
-        }
-        if changed.amount is not None and changed.term_months:
-            figures["terms"] = {
-                "value": f"{money(changed.amount)} over {changed.term_months} months",
-                "working": "the terms tried",
-                "unit": "text",
-            }
-        outside = [f"{r.title} ({STATUS_WORDS[r.status]})" for r in result.results
-                   if r.status != WITHIN]  # fmt: skip
-        figures["checks_not_within"] = {
-            "value": "; ".join(outside) or "none",
-            "working": "every policy check run again on these terms",
-            "unit": "status",
-        }
+        figures = scenario_figures(result, changed)
         refs = {name: f"what_if.{number}.{name}" for name in figures}
         text = "\n".join(
             clean_text(f"{refs[name]} | {f['value']} | {f['working']}")
@@ -397,6 +598,8 @@ class PlCase:
     dossier: Dossier
     what_if: BaseTool
     sections: str  # the policy library's passage IDs and headings
+    # Made by code when no amount or term brings a check within policy (see ``no_loan_fits``).
+    no_loan_fits: dict[str, Any] | None = None
 
     def slice(self, wanted: list[str]) -> str:
         """The findings a task is for, and the figures of the file."""
@@ -429,4 +632,5 @@ def build_case(dossier: Dossier, findings: list[CodedFinding], inputs: Inputs) -
         dossier=dossier,
         what_if=what_if_tool(inputs, get_pack()),
         sections="\n".join(sections),
+        no_loan_fits=no_loan_fits(findings, inputs, get_pack()),
     )

@@ -29,6 +29,9 @@ from app.agents.personal_banking.case import (
     build_findings,
     policy_store,
     prepare_policy_store,
+    with_consolidation_conditions,
+    with_debt_change,
+    with_no_loan_fits,
 )
 from app.agents.personal_banking.critic import critic_work
 from app.agents.personal_banking.graph import build_graph
@@ -86,7 +89,7 @@ def spec_for(
 
     return DraftSpec(
         task="underwriting_writer",
-        prompt_id="pl-writer@2",
+        prompt_id="pl-writer@3",
         output_model=PlDraft,
         variables=variables,
         evidence=f"{dossier_text}\n\nFindings:\n{rendered}\n\nGuidance:\n{guidance}",
@@ -163,11 +166,17 @@ async def run_pl_underwriting(
 
         async def finalize(state: ReportState) -> uuid.UUID:
             draft = state["draft"]
+            narrative = None
+            if draft:
+                narrative = with_no_loan_fits(_narrative(draft), agent_case.no_loan_fits)
+                narrative = with_debt_change(narrative, findings)
             return await write(
-                _narrative(draft) if draft else None,
+                narrative,
                 [
-                    ConditionDraft(text=c["text"], priority=ReviewPriority(c["priority"]))
-                    for c in (draft or {}).get("conditions", [])
+                    ConditionDraft(text=text, priority=ReviewPriority(priority))
+                    for text, priority in with_consolidation_conditions(
+                        (draft or {}).get("conditions", []), assessment, findings
+                    )
                 ],
                 state["research"] or {},
                 {

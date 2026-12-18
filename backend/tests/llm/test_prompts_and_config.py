@@ -105,7 +105,7 @@ def test_the_loss_mitigation_prompts_load_with_their_variables(
 def test_the_personal_loan_critic_accepts_the_conditions_the_writer_is_told_to_write() -> None:
     """The Writer words a condition about the officer's own checks "Record the ... check". The
     Critic once flagged exactly those (pl-critic@2), and the redraft dropped them."""
-    writer = " ".join((load_prompt("pl-writer@2").system or "").split())
+    writer = " ".join((load_prompt("pl-writer@3").system or "").split())
     critic = " ".join((load_prompt("pl-critic@3").system or "").split())
     assert 'written "Record the ... check"' in writer
     assert 'A condition worded "Record the ... check" is addressed to the officer' in critic

@@ -324,6 +324,7 @@ async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> di
     report = await pl_underwriting.latest_report(session, case)
     report_view = None
     if report is not None:
+        recorded = await pl_underwriting.recorded_checks(session, case.id)
         report_view = {
             "id": str(report.id),
             "kind": report.kind.value,
@@ -342,7 +343,7 @@ async def staff_file(session: AsyncSession, user: CurrentUser, case: Case) -> di
                     "priority": c.priority.value,
                     "source": c.source.value,
                     "by": names.get(c.decided_by) if c.decided_by else None,
-                    "met": _noted(notes.get(("condition_met", pl_underwriting.met_key(c))), names),
+                    "met": _noted(pl_underwriting.met_note(c, notes, recorded), names),
                 }
                 for c in await pl_memo.conditions_of(session, report)
             ],

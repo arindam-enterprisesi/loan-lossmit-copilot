@@ -10,7 +10,7 @@ takes everything it needs as arguments.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -191,6 +191,24 @@ class _Run:
         return value
 
 
+def _consolidation(run: _Run, amount: Decimal) -> None:
+    """The balance this loan pays off and how much more is owed afterwards. A monthly payment is
+    not a balance, so both are named. Debts too large for the loan to pay off are not counted."""
+    i = run.inputs
+    fits = i.settled_balance <= amount
+    paid = i.settled_balance if fits else ZERO
+    if paid:
+        working = (
+            "balances of the debts this loan pays off; "
+            f"their BBD {money(i.settled_payments)} a month of payments stops"
+        )
+    else:
+        working = "no existing debt is counted as paid off by this loan"
+    run.figure("balance_paid_off", paid, "bbd", working)
+    run.figure("total_debt_rise", amount - paid, "bbd",
+               f"{money(amount)} this loan - {money(paid)} of balances paid off")  # fmt: skip
+
+
 def _grade(run: _Run) -> str:
     """The worst of score band, credit history and income stability (not the debt ratio, which
     depends on the instalment, which depends on the rate)."""
@@ -307,6 +325,9 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
                     f"{money(debts)} - {money(i.settled_payments)} on debts this loan pays off",
                 )  # fmt: skip
 
+    if i.purpose == "debt_consolidation" and i.amount is not None:
+        _consolidation(run, i.amount)
+
     title = "Total debt service ratio"
     if instalment is None or gross is None or gross <= 0 or debts is None:
         run.cannot("R-DSR", title, "v0.9 s8", "instalment, verified gross income or debts")
@@ -366,8 +387,11 @@ def _affordability(run: _Run, rate: Decimal | None) -> tuple[Decimal | None, Dec
     if i.amount is None or multiple is None or i.net_income is None:
         run.cannot("R-EXPOSURE", title, "v0.9 s9.3", "verified net income or the multiple")
     else:
+        # After a payoff, what is left must not read as what was owed before the loan.
+        cleared = i.unsecured_balance - unsecured
+        owed = f"still owed after {money(cleared)} is paid off" if cleared else "already owed"
         exposure = run.figure("unsecured_exposure", unsecured + i.amount, "bbd",
-                              f"{money(unsecured)} already owed + {money(i.amount)} this loan: "
+                              f"{money(unsecured)} {owed} + {money(i.amount)} this loan: "
                               "the total including this loan")  # fmt: skip
         monthly = net if net is not None else i.net_income
         ceiling = monthly * multiple
@@ -485,6 +509,41 @@ def _person_checks(run: _Run) -> tuple[str, ...]:
         run.add("R-EXISTING", "Existing borrowing with the bank", EXCEPTION,
                 "A person recorded an issue.", "v0.9 s7")  # fmt: skip
     return tuple(k.value for k in REQUIRED_CHECKS if k not in recorded)
+
+
+# The checks that move with the amount and the term.
+TERMS_RULES = ("R-DSR", "R-STRESS", "R-RESIDUAL", "R-EXPOSURE")
+NOT_WITHIN = frozenset({REVIEW, EXCEPTION, OUTSIDE, PROHIBITED})
+
+
+@dataclass(frozen=True)
+class SmallestLoan:
+    """The smallest loan the policy allows, on the longest term it allows, and the checks that
+    move with the amount and the term that are still not within policy on it."""
+
+    inputs: Inputs
+    evaluation: Evaluation
+    still_not_within: tuple[RuleResult, ...]
+
+
+def smallest_loan(pack: PolicyPack, inputs: Inputs) -> SmallestLoan | None:
+    """Whether any amount or term could bring the affordability checks within policy.
+
+    The instalment is smallest on the smallest amount and the longest term, so if a check is
+    still not within policy there, no other choice of amount or term brings it within policy.
+    ``still_not_within`` is empty when every such check passes. None when the policy does not
+    give the two limits."""
+    amount = pack.value("amount_min", inputs.reference_date)
+    months = pack.value("term_max_months", inputs.reference_date)
+    if amount is None or months is None:
+        return None
+    smallest = replace(inputs, amount=amount, term_months=int(months))
+    evaluation = evaluate(pack, smallest)
+    return SmallestLoan(
+        smallest,
+        evaluation,
+        tuple(r for r in evaluation.results if r.rule_id in TERMS_RULES and r.status in NOT_WITHIN),
+    )
 
 
 def evaluate(pack: PolicyPack, inputs: Inputs) -> Evaluation:

@@ -79,6 +79,12 @@ async def write_memo(
         for c in (await conditions_of(session, earlier) if earlier else [])
         if c.decision in (ConditionDecision.ACCEPTED, ConditionDecision.EDITED)
     ]
+    current = {c.text for c in conditions}
+    carried = [
+        c
+        for c in carried
+        if not pl_underwriting.is_outdated_increase(c.edited_text or c.text, current)
+    ]
     pack = get_pack()
     result = assessment.evaluation
     inputs = assessment.facts.inputs
@@ -145,7 +151,22 @@ async def write_memo(
             )
         )
     known = {words for c in carried for words in (c.text, c.edited_text)}
-    fresh = [c for c in conditions if c.text not in known]
+    # What an accepted condition already asks for is not asked for again in other words.
+    asked: set[Any] = set()
+    topics: set[str] = set()
+    for kept in carried:
+        words = kept.edited_text or kept.text
+        asked |= pl_underwriting.checks_named(words)
+        topics |= pl_underwriting.topics_of(words)
+    fresh = []
+    for condition in conditions:
+        named = pl_underwriting.checks_named(condition.text)
+        about = pl_underwriting.topics_of(condition.text)
+        repeat = (condition.text.startswith("Record ") and named and named <= asked) or (
+            about and about <= topics
+        )
+        if condition.text not in known and not repeat:
+            fresh.append(condition)
     for position, condition in enumerate(fresh, start=len(carried) + 1):
         session.add(
             ReviewCondition(
